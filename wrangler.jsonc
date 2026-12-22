@@ -50,7 +50,7 @@
     { "tag": "v2", "new_sqlite_classes": ["LeanCompute"] }
   ],
   "r2_buckets": [{ "binding": "DATA", "bucket_name": "desq-data" }],
-  // the connector for Claude (cloud/connector.mjs): its connections and keys, the keys only as hashes. For your own
+  // the connector for Claude and ChatGPT (cloud/connector.mjs): its connections and keys, the keys only as hashes. For your own
   // copy make a namespace (npx wrangler kv namespace create desq-oauth) and put its id here. Only the owner can
   // connect until the variable CONNECTOR is "all"; "off" turns the connector off.
   "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "5689c90aaaca441eb4b3aa9212cfe995" }],

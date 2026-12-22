@@ -13,7 +13,7 @@ html.dq-morph a, html.dq-morph a:focus, html.dq-morph .linklike { text-decoratio
   html.dq-morph a:hover, html.dq-morph .linklike:hover, html.dq-morph button:hover, html.dq-morph summary:hover { text-decoration: none !important; }
   html.dq-morph :is(.note, .lobby-intro, .prose, .set-row, .muted, p, li) > a:not(.btn):hover { color: var(--ink); }
 }
-html.dq-morph ::selection { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+html.dq-morph :is(.editor-host, [contenteditable]:not([contenteditable='false']), input, textarea, select, pre, code, .dq-source, .selectable)::selection, html.dq-morph :is(.editor-host, [contenteditable]:not([contenteditable='false']), input, textarea, select, pre, code, .dq-source, .selectable) ::selection { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 
 /* the parts that stay still while a page moves */
 html.dq-morph .top { view-transition-name: dq-top; }

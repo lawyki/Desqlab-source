@@ -75,6 +75,7 @@ export const ICONS = {
   github: '<circle cx="4.5" cy="4" r="1.5"/><circle cx="4.5" cy="12" r="1.5"/><circle cx="11.5" cy="6" r="1.5"/><path d="M4.5 5.5v5M11.5 7.5c0 2-3 2-7 3"/>',
   layout: '<rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/><path d="M6 2.5v11M6 7h7.5"/>',
   pen: '<path d="M10.5 3 13 5.5 6 12.5H3.5V10z"/>',
+  size: '<path d="M2 12.5 5.5 3.5 9 12.5M3.2 9.4h4.6M10 12.5l2-5 2 5M10.7 10.8h2.6"/>',
   motion: '<path d="M2.5 8c1.5-3 3-3 4.5 0s3 3 4.5 0M13.5 5v6"/>',
   numbers: '<path d="M4 4.5 5.5 3v10M9 5a2 2 0 1 1 3.5 1.3L9 13h4"/>',
   palette: '<rect x="2.5" y="3.5" width="11" height="9" rx="1.5"/><path d="m4.5 6 1.5 1.5L4.5 9M7.5 9.5h4"/>',

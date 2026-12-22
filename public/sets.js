@@ -6,6 +6,7 @@ import { cleanSkills, markHelp, markMovedOn, recordFirstTry, firstTryOf, firstMa
 import { cleanDoc } from './assembly.js'
 import { cleanOrigin, cleanPlace } from './origins.js'
 import { cleanTitles, titlesOf } from './titles.js'
+import { cleanDate, cleanTime } from './examdays.js'
 
 export const SUBJECT_LIST = ['Mathematics (long)', 'Mathematics (short)', 'Physics', 'Chemistry', 'Biology', 'Other']
 export const COURSES = ['MAA02', 'MAA03', 'MAA04', 'MAA05', 'MAA06', 'MAA07', 'MAA08', 'MAA09', 'MAA10', 'MAA11', 'MAA12', 'MAA18', 'FY1', 'FY2', 'FY3', 'FY4', 'FY5', 'FY6', 'FY7', 'FY8']
@@ -46,6 +47,14 @@ function cleanFields(body = {}, base = {}) {
     out.timeLimitMin = body.timeLimitMin == null || body.timeLimitMin === '' || !(n > 0) ? null : Math.min(n, 24 * 60)
   }
   if ('exam' in body) out.exam = cleanExam(body.exam, base.exam)
+  // the day (and time) someone means to sit an exam set (public/examdays.js); a time needs a day
+  if ('examDay' in body || 'examTime' in body) {
+    const day = cleanDate('examDay' in body ? body.examDay : base.examDay)
+    const time = cleanTime('examTime' in body ? body.examTime : base.examTime)
+    delete out.examDay
+    delete out.examTime
+    if (day) Object.assign(out, { examDay: day, ...(time ? { examTime: time } : {}) })
+  }
   // tier 'purple': a university-level set (purple accent); always drill, so never an exam
   if ('tier' in body) {
     if (body.tier === 'purple') out.tier = 'purple'

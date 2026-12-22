@@ -45,6 +45,7 @@ import * as Lit from './lit.js'
 import * as MapCells from './mapcells.js'
 import * as LIntro from './lintro.js'
 import * as Nudges from './nudges.js'
+import * as CalendarUi from './calendarui.js'
 import * as TouchNav from './touchnav.js'
 import * as Morph from './morph.js'
 
@@ -3143,6 +3144,7 @@ const openExams0 = async () => {
   await openPage('exams', 'exams')
   renderExams()
   restoreScroll(viewKey())
+  if (state.member) CalendarUi.loadDays()
 }
 const openConnections = () => Morph.morph(openConnections0, { view: 'connect' })
 const openConnections0 = async () => {
@@ -7899,7 +7901,7 @@ function renderExams() {
     }
     return `<div class="card exam-card exm-wait" style="--i:${i}"><span class="row"><span class="tile" aria-hidden="true">${ic('exam')}</span><span><b class="t">${esc(s.title || 'Untitled set')}</b><span class="muted small">${n ? `${plural(n, 'task', 'tasks')} · ${max} points · ${time}` : `no tasks yet · ${time}`}</span></span></span>
       <p class="muted">${n ? 'Not taken yet. Works like the matriculation exam: one sitting, one submit.' : 'Add tasks in the set, or write the paper in Assembly.'}</p>
-      <div class="row"><a class="btn primary" href="#set=${esc(s.id)}">${n ? 'Open and start' : 'Open the set'}</a>${n ? paperBtn(s) : ''}</div></div>`
+      <div class="row"><a class="btn primary" href="#set=${esc(s.id)}">${n ? 'Open and start' : 'Open the set'}</a>${n ? paperBtn(s) : ''}${state.member ? CalendarUi.dayButton(s) : ''}</div></div>`
   }).join('')
   const papers = state.tasks.filter((t) => t.subject === Assembly.SUBJECT && t.examPaper && !t.examSetId)
   // the band is a lit panel in the space's colours: it stays still, the two tiles in it are the buttons
@@ -7914,7 +7916,7 @@ function renderExams() {
   const drafts = papers.length
     ? `<section class="exm-drafts"><div class="sech"><h2>Papers in Assembly</h2><span class="muted small">not made into an exam yet</span></div><div class="exm-draft-list">${papers.slice(0, 6).map((t) => `<a class="exm-draft" href="#${esc(t.id)}" data-open-paper="${esc(t.id)}"><span class="exm-pg" aria-hidden="true">¶</span><b>${esc(t.title || 'Exam paper')}</b><span class="muted small">${esc(fmtDate(t.updatedAt))}</span></a>`).join('')}</div></section>`
     : ''
-  host.innerHTML = `${band}${drafts}<section class="exm-list"><div class="sech"><h2>Your exams</h2>${sets.length ? `<span class="muted small">${plural(sets.length, 'exam', 'exams')}</span>` : ''}</div>
+  host.innerHTML = `${band}${state.member ? CalendarUi.daysHtml(sets) : ''}${drafts}<section class="exm-list"><div class="sech"><h2>Your exams</h2>${sets.length ? `<span class="muted small">${plural(sets.length, 'exam', 'exams')}</span>` : ''}</div>
     ${sets.length ? `<div class="lgrid">${cards}</div>` : '<p class="note">No exams yet. Make one above: a set here, or a paper in Assembly.</p>'}</section>`
 }
 // an exam paper in Assembly, for the space that is open (its tasks become tasks of this space)
@@ -8017,15 +8019,18 @@ const IMPORT_EXAMPLE = {
 function renderConnections() {
   renderClaudePill()
   if (state.config?.connector) loadConnector()
+  CalendarUi.renderCard()
   if (!drive.sync) {
     $('#drive-pill').className = 'pill'
     $('#drive-pill').textContent = state.config?.googleClientId ? 'Not set up' : 'Cloud version only'
   } else renderDrive()
 }
+// ChatGPT has a card of its own; every other connected app is listed with Claude
+const claudeApps = () => (state.connector?.connections || []).filter((x) => !x.chatgpt)
 const lastImport = () => state.tasks.reduce((m, t) => (String(t.importedAt || '') > m ? String(t.importedAt) : m), '')
 function renderClaudePill() {
   const last = lastImport()
-  const connected = Boolean(state.connector?.connections?.length)
+  const connected = claudeApps().length > 0
   $('#claude-pill').className = `pill${connected || last ? ' ok' : ''}`
   $('#claude-pill').textContent = connected ? 'Connected' : last ? `Last import ${timeShort(last)}` : 'No imports yet'
 }
@@ -8033,7 +8038,7 @@ function renderClaudeMini() {
   // what is connected is asked for once, after the notebook is on the page
   if (state.config?.connector && !state.connector) loadConnector()
   const last = lastImport()
-  const connected = Boolean(state.connector?.connections?.length)
+  const connected = claudeApps().length > 0
   const el = $('#claude-mini-state')
   el.textContent = connected ? 'connected' : last ? timeShort(last) : 'not yet'
   el.className = `m cst${connected || last ? ' ok' : ''}`
@@ -8050,16 +8055,23 @@ function loadConnector() {
     })
     .finally(() => (connectorLoading = null)))
 }
+const connectedRows = (apps) =>
+  apps
+    .map((x) => `<li><span class="connector-app"><b translate="no">${esc(x.name)}</b><small class="muted"><span>${x.canAdd ? 'Reads and adds tasks' : 'Reads only'}</span> · <span translate="no">${esc(timeShort(x.at))}</span></small></span><button type="button" class="btn small ghost" data-disconnect="${esc(x.id)}">Disconnect</button></li>`)
+    .join('')
 function renderConnector() {
   const c = state.connector
   $('#connector').classList.toggle('hidden', !c?.open)
+  $('#chatgpt').classList.toggle('hidden', !c?.open)
   renderClaudePill()
   renderClaudeMini()
   if (!c?.open) return
   $('#connector-url').textContent = c.url
-  $('#connector-list').innerHTML = c.connections
-    .map((x) => `<li><span class="connector-app"><b translate="no">${esc(x.name)}</b><small class="muted"><span>${x.canAdd ? 'Reads and adds tasks' : 'Reads only'}</span> · <span translate="no">${esc(timeShort(x.at))}</span></small></span><button type="button" class="btn small ghost" data-disconnect="${esc(x.id)}">Disconnect</button></li>`)
-    .join('')
+  const chatgpt = c.connections.filter((x) => x.chatgpt)
+  $('#connector-list').innerHTML = connectedRows(claudeApps())
+  $('#chatgpt-list').innerHTML = connectedRows(chatgpt)
+  $('#chatgpt-pill').className = `pill${chatgpt.length ? ' ok' : ''}`
+  $('#chatgpt-pill').textContent = chatgpt.length ? 'Connected' : 'Not connected'
 }
 async function disconnectApp(btn) {
   btn.disabled = true
@@ -8171,8 +8183,20 @@ async function renderAbout() {
 }
 
 function bindPages() {
+  CalendarUi.init({
+    api, esc, toast, timeShort,
+    confirm: askConfirm,
+    lang: I18n.uiLang,
+    hasCalendar: () => Boolean(state.config?.calendar),
+    sets: () => state.sets,
+    minutesOf: Sets.examMinutes,
+    saveSet: async (id, body) => replaceSet(await store.updateSet(id, body)),
+    redrawExams: () => state.examsView && renderExams(),
+  })
   $('#exams-body').addEventListener('click', (e) => {
     if (e.target.closest('#exam-new')) return newExamSet()
+    const day = e.target.closest('[data-exam-day]')
+    if (day) return CalendarUi.openDay(day)
     if (e.target.closest('#exam-in-assembly')) return newExamPaper()
     const paper = e.target.closest('[data-exam-paper]')
     if (paper) return examPaperFromSet(paper.dataset.examPaper)
@@ -8184,18 +8208,21 @@ function bindPages() {
     const sub = e.target.closest('[data-submit-exam]')
     if (sub) submitExam(sub.dataset.submitExam)
   })
-  $('#connector-copy').onclick = async () => {
+  const copyAddress = async (done) => {
     try {
       await navigator.clipboard.writeText($('#connector-url').textContent)
-      toast('Address copied. Paste it in Claude.')
+      toast(done)
     } catch {
       toast('Could not copy. Select the address and copy it by hand.')
     }
   }
-  $('#connector-list').addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-disconnect]')
-    if (btn) disconnectApp(btn)
-  })
+  $('#connector-copy').onclick = () => copyAddress('Address copied. Paste it in Claude.')
+  $('#chatgpt-copy').onclick = () => copyAddress('Address copied. Paste it in ChatGPT.')
+  for (const list of ['#connector-list', '#chatgpt-list'])
+    $(list).addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-disconnect]')
+      if (btn) disconnectApp(btn)
+    })
   $('#copy-import').onclick = async () => {
     const text = JSON.stringify(IMPORT_EXAMPLE, null, 2)
     try {
@@ -8607,7 +8634,7 @@ function paletteCommands() {
   act('Map of the lobbies', () => palette.open({ mapMode: true }), { keys: 'Tab', words: 'map areas lobbies overview subject world' })
   if (state.member) {
     act('Exams', () => openExams(), { words: 'exam mock timer sitting' })
-    act('Connections: Google Drive, your Claude, GitHub', () => openConnections(), { words: 'drive google claude import export api github source' })
+    act('Connections: Google Drive, your Claude, calendar, GitHub', () => openConnections(), { words: 'drive google claude calendar outlook apple import export api github source' })
     act('Settings page', () => openSettings(), { words: 'settings page theme language goal account sign out preferences' })
   } else act('Sign in', () => openSignIn(), { words: 'sign in account google log login register create' })
   act('Settings', () => palette.open({ settingsMode: true }), { words: 'settings preferences options theme language dark light suomi finnish layout writing account' })
@@ -8712,10 +8739,20 @@ function paletteCommands() {
 
 async function switchSpace(space) {
   if (space === state.space) return
-  depart()
+  const still = depart()
   setSpace(space)
-  if (state.current && spaceOf(state.current.subject) !== state.space) closeTask()
+  // Leave a task, set or lobby of the other space, so each space only shows its own. A set's page also stands open
+  // while its exam's first task is on its way: leaving it here calls that task off.
+  const lobby = state.lobbyView && (await loadLobby(state.lobbyView).catch(() => null))
+  if (!still()) return
+  const set = state.setView && state.sets.find((s) => s.id === state.setView)
+  const other = (subject) => spaceOf(subject) !== state.space
+  if ((state.current && other(state.current.subject)) || (set && other(set.subject)) || (lobby && lobbySpace(lobby) !== state.space)) closeTask()
   else if (state.view === 'empty') renderHome()
+  else if (state.lobbiesView) renderLobbies()
+  else if (state.examsView) renderExams()
+  else if (state.progressView) renderProgress()
+  else if (state.reviewView) renderReview()
   renderList()
 }
 // the spaces' signs, as in the header's switch
@@ -8755,6 +8792,8 @@ function paletteSettings(scope = 'palette') {
           control: page ? { type: 'menu', menu: 'lang-menu', value: langName(state.lang) } : { type: 'seg', value: state.lang, set: (v) => setLang(v), options: langs().filter((l) => !l.auto || l.id === state.lang).map((l) => [l.id, l.name]) } },
         { id: 'space', label: 'Space', desc: 'Mathematics, Physics, or Assembly for documents', svg: ICONS.space, words: 'mathematics physics assembly world subject switch',
           control: { type: 'seg', value: state.space, set: (v) => switchSpace(v), options: Object.keys(SPACES).map((k) => [k, SPACE_NAME[k]]) } },
+        { id: 'size', label: 'Page size', desc: 'How large everything on the page is, in this browser', svg: ICONS.size, words: 'zoom size larger smaller bigger text font scale percent',
+          control: { type: 'seg', value: String(DesqSize.get()), set: (v) => DesqSize.set(v), options: DesqSize.SIZES.map((n) => [String(n), `${n}${state.lang === 'fi' ? ' ' : ''}%`]) } },
         { id: 'motion', label: 'Calm motion', desc: 'Turn off the animations of panels, cards and headers', svg: ICONS.motion, words: 'animation animations motion reduce reduced still calm',
           control: sw(stillOn(), (on) => { setPref(MOTION_KEY, on ? 'still' : ''); applyMotion() }) },
       ],
@@ -8849,11 +8888,12 @@ function paletteSettings(scope = 'palette') {
         ]),
   ]
   // what needs a wide window is not offered on a phone
+  if (!DesqSize.offered()) sections[0].rows = sections[0].rows.filter((r) => r.id !== 'size')
   if (isPhone()) for (const sec of sections) sec.rows = sec.rows.filter((r) => !['sidebar', 'focus', 'arrange', 'perlobby', 'tex'].includes(r.id))
   return sections
 }
 // every look-and-feel choice of this browser back to the default (not the notebook, not the sign-in)
-const PREF_KEYS = ['desq-theme', 'desq-viz-look', 'desq-viz-look-lock', 'desq-viz-gpu', 'desq-lang', 'desq-motion', 'desq-double-space', 'desq-free-scroll', 'desq-templates', 'desq-latex-source', 'desq-source-side', 'desq-sidebar', 'desq-goal', 'desq-formula-open', 'desq-nudges', 'desq-nudges-quiet']
+const PREF_KEYS = ['desq-theme', 'desq-size', 'desq-viz-look', 'desq-viz-look-lock', 'desq-viz-gpu', 'desq-lang', 'desq-motion', 'desq-double-space', 'desq-free-scroll', 'desq-templates', 'desq-latex-source', 'desq-source-side', 'desq-sidebar', 'desq-goal', 'desq-formula-open', 'desq-nudges', 'desq-nudges-quiet']
 function resetPrefs() {
   if (!confirm('Reset the settings of this browser? Theme, language, writing and layout choices go back to the defaults. Your tasks stay as they are.')) return
   for (const k of PREF_KEYS) setPref(k, '')
@@ -8948,18 +8988,9 @@ function bindShell() {
     goHome()
   })
   // the space switch: in the logo's menu, and in the sidebar on phones
-  document.querySelectorAll('.spaces').forEach((g) => g.addEventListener('click', async (e) => {
+  document.querySelectorAll('.spaces').forEach((g) => g.addEventListener('click', (e) => {
     const b = e.target.closest('button[data-space]')
-    if (!b || b.dataset.space === state.space) return
-    depart()
-    setSpace(b.dataset.space)
-    // leave a task from the other space so each space only shows its own work
-    if (state.current && spaceOf(state.current.subject) !== state.space) closeTask()
-    else if (state.view === 'empty') renderHome()
-    else if (state.lobbiesView) renderLobbies()
-    else if (state.examsView) renderExams()
-    else if (state.progressView) renderProgress()
-    renderList()
+    if (b) switchSpace(b.dataset.space)
   }))
   setupSpaceMenu()
   // pages that open out of what was pressed (public/morph.js); no browser zoom, no select-all outside writing
@@ -10689,7 +10720,7 @@ function bindDriveBrowser() {
   // once connected it leads to Connections.
   $('#claude-connect').classList.toggle('hidden', !state.config?.connector)
   $('#claude-connect').onclick = () => {
-    if (state.connector?.connections?.length) return openConnections()
+    if (claudeApps().length) return openConnections()
     const q = new URLSearchParams({ modal: 'add-custom-connector', connectorName: 'Desq', connectorUrl: location.origin + '/mcp' })
     window.open('https://claude.ai/customize/connectors?' + q, '_blank', 'noopener')
   }

@@ -44,9 +44,9 @@ Without both, the check is off. The pass is also asked for before anything wakes
 - Every formula is drawn with a clean MathJax (`server/mathjax/desq-fresh.js`): a `\def` in one never changes another.
 - The settings of the browser tests (`ALLOW_PUBLIC`, `GRADER_MOCK`, `TURNSTILE_TEST`, `DEV_*`) do nothing except on `localhost`.
 
-## The connector for Claude
+## The connector for Claude and ChatGPT
 
-Claude can be connected to a Desq notebook: it reads tasks, answers, gradings, sets and progress, and adds new tasks. The person copies the address (`https://<your address>/mcp`) from Connections, adds it in Claude as a custom connector, signs in to Desq and presses Allow. The code is `cloud/connector.mjs` (sign-in, the Allow page, limits) and `cloud/connect-tools.mjs` (the tools).
+Claude and ChatGPT can be connected to a Desq notebook: they read tasks, answers, gradings, sets and progress, and add new tasks. The person copies the address (`https://<your address>/mcp`) from Connections, adds it in Claude as a custom connector (in ChatGPT: Plugins, Add, Add custom MCP server), signs in to Desq and presses Allow. The code is `cloud/connector.mjs` (sign-in, the Allow page, limits) and `cloud/connect-tools.mjs` (the tools).
 
 1. Make a KV namespace for the connections: `npx wrangler kv namespace create desq-oauth`, and put its id in `wrangler.jsonc` under `kv_namespaces` (binding `OAUTH_KV`).
 2. Set the variable `DESQ_ORIGIN` if your address is not `https://www.desqlab.com`: the connector's address is part of every key.
@@ -57,8 +57,17 @@ What it can and cannot do:
 - **Tools**: `search_tasks`, `open_task`, `list_sets`, `open_set`, `get_progress` and `add_tasks`. None of them changes or deletes anything, grades, typesets or uses your Claude key. On the Allow page the person can leave adding out.
 - **Held back**: the marking guidelines of a task until its first graded try, and every task and result of an exam until it is submitted.
 - **Keys**: an access key lasts an hour and is renewed by the app; a connection ends after 60 days without use, or with Disconnect in Connections. The namespace holds keys only as hashes.
-- **Who can ask**: only the apps listed in `CLIENTS` in `cloud/connector.mjs` (Claude and Claude Code), each checked by the file on its maker's site. There is no open registration.
+- **Who can ask**: only the apps listed in `CLIENTS` in `cloud/connector.mjs` (Claude, Claude Code and ChatGPT), each checked by the file on its maker's site. There is no open registration.
 - **Limits** for each account: 1000 requests and 200 new tasks a day, 20 tasks in one go, and the per-minute limit `ANON_LIMIT`.
+
+## The calendar link
+
+Everyone who signs in can show their exam days and coming reviews in the calendar they already use. "Turn on the calendar" in Connections makes a private address, `https://<your address>/calendar/<random>.ics`, that Google Calendar, Apple Calendar or Outlook subscribes to. It needs no setup. The code is `cloud/calendar.mjs`.
+
+- **What it shows**: the names and times of exam days, and on a day when skills come back in Review, how many. Never tasks, answers, scores or the names of skills, and it sets no alarms.
+- **Who can read it**: whoever has the address, because calendar apps cannot sign in. "Make a new link" and "Turn off" end the old address at once. It then shows an empty calendar for 60 days, so that calendar apps take the entries away.
+- **How fast**: each calendar app decides when it looks again. Outlook says about every 3 hours, sometimes over a day; Google does not say.
+- Do not add `/calendar/` to robots.txt: a calendar app that obeys it could not read the address.
 
 ## The address
 

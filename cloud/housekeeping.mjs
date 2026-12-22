@@ -63,13 +63,16 @@ export async function takeShared(bucket, prefix, limit, shared, sharedPrefix, to
 //   browser at the new address has long had its copy
 // - the use counters of past days (meta/used/ and the earlier meta/free-grades*/, the owner's and every user's)
 // - sign-in sessions that ran out: a session in use is written again every day, one not written for 61 days is over
+// - calendar links that were turned off or replaced (sys/calendar-ended/), 60 days after that: until then they show
+//   an empty calendar, so that calendar apps take the old entries away (cloud/calendar.mjs)
 // Tasks, sets, pictures, the trash and the version history are never touched here.
 const HANDOFF_KEEP_MS = 30 * 24 * 3600 * 1000
 const SESSION_OVER_MS = 61 * 24 * 3600 * 1000
+const CALENDAR_KEEP_MS = 60 * 24 * 3600 * 1000
 export async function cleanUp(bucket, now = Date.now()) {
   const today = new Date(now).toISOString().slice(0, 10)
   const yesterday = new Date(now - 24 * 3600 * 1000).toISOString().slice(0, 10)
-  const removed = { handovers: 0, sessions: 0, counters: 0 }
+  const removed = { handovers: 0, sessions: 0, calendars: 0, counters: 0 }
   // every key under the prefix that `old` says yes to, at most 20 000 a night
   const sweep = async (prefix, old) => {
     let n = 0
@@ -85,6 +88,7 @@ export async function cleanUp(bucket, now = Date.now()) {
   }
   removed.handovers = await sweep('moves/', (o) => o.uploaded && now - new Date(o.uploaded).getTime() > HANDOFF_KEEP_MS)
   removed.sessions = await sweep('sys/sessions/', (o) => o.uploaded && now - new Date(o.uploaded).getTime() > SESSION_OVER_MS)
+  removed.calendars = await sweep('sys/calendar-ended/', (o) => o.uploaded && now - new Date(o.uploaded).getTime() > CALENDAR_KEEP_MS)
   // a counter key names its day: .../<YYYY-MM-DD>/... or ...-<YYYY-MM-DD>
   const pastDay = (o) => {
     const day = o.key.match(/(\d{4}-\d{2}-\d{2})(?:\/|$)/)?.[1]

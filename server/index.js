@@ -902,6 +902,45 @@ app.put('/api/prefs', (req, res) => {
   res.json({ ok: true })
 })
 
+// the exam days written by hand on the Exams page (public/examdays.js); the calendar link itself needs the cloud version
+const examDaysLib = import('../public/examdays.js')
+const EXAM_DAYS_FILE = path.join(DATA_DIR, 'exam-days.json')
+const readExamDays = () => {
+  try {
+    return JSON.parse(fs.readFileSync(EXAM_DAYS_FILE, 'utf8')).days || []
+  } catch {
+    return []
+  }
+}
+const writeExamDays = (res, days) => {
+  fs.writeFileSync(EXAM_DAYS_FILE + '.tmp', JSON.stringify({ days }))
+  fs.renameSync(EXAM_DAYS_FILE + '.tmp', EXAM_DAYS_FILE)
+  res.json({ days })
+}
+app.get('/api/exam-days', (req, res) => res.json({ days: readExamDays() }))
+app.post(
+  '/api/exam-days',
+  route(async (req, res) => {
+    const { cleanDay, MAX_DAYS } = await examDaysLib
+    const day = cleanDay(req.body, `${new Date().toISOString().slice(0, 10)}-${crypto.randomBytes(4).toString('hex')}`)
+    if (!day) return res.status(400).json({ error: 'Pick a day first.' })
+    const days = readExamDays()
+    if (days.length >= MAX_DAYS) return res.status(409).json({ error: `There is room for ${MAX_DAYS} exam days. Remove some old ones first.` })
+    writeExamDays(res, [...days, day])
+  }),
+)
+app.put(
+  '/api/exam-days/:id',
+  route(async (req, res) => {
+    const day = (await examDaysLib).cleanDay(req.body, req.params.id)
+    if (!day) return res.status(400).json({ error: 'Pick a day first.' })
+    const days = readExamDays()
+    if (!days.some((d) => d.id === day.id)) return res.status(404).json({ error: 'not found' })
+    writeExamDays(res, days.map((d) => (d.id === day.id ? day : d)))
+  }),
+)
+app.delete('/api/exam-days/:id', (req, res) => writeExamDays(res, readExamDays().filter((d) => d.id !== req.params.id)))
+
 app.get('/api/config', (req, res) => {
   res.json({
     hasApiKey: Boolean(process.env.ANTHROPIC_API_KEY) || process.env.GRADER_MOCK === '1',

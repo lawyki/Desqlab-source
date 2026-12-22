@@ -1,7 +1,6 @@
 /* The page that asks before an AI app is connected to a notebook (cloud/connector.mjs), on the public pages' tokens. */
 .allow { max-width: 480px; margin: 0 auto; padding: clamp(28px, 9vh, 88px) 20px 40px; }
-.allow-brand { display: inline-block; margin-bottom: 26px; font-weight: 650; text-decoration: none; }
-.allow-brand i { font-style: normal; font-weight: 400; color: var(--muted); }
+.allow-brand { display: inline-block; margin-bottom: 26px; color: var(--ink); text-decoration: none; }
 .allow h1 { font-size: 24px; line-height: 1.25; }
 .allow p { margin: 0 0 16px; }
 .allow-warn { padding: 10px 14px; background: var(--accent-soft); border-radius: var(--r-ctl); }

@@ -37,6 +37,7 @@ import * as Typeset from '../public/typeset.js'
 import { clientKey, crossSiteWrite, staticCacheControl, gradeTooLarge, withoutTestSettings, plainPath, limitedBody, TooLarge } from './guard.mjs'
 import * as Human from './human.mjs'
 import * as Connector from './connector.mjs'
+import * as Calendar from './calendar.mjs'
 import { USED, countUnder, takeOne, takeShared, cleanUp } from './housekeeping.mjs'
 
 export class DesqCompute extends Container {
@@ -1956,7 +1957,7 @@ async function route(request, env, ctx) {
   // nothing in the notebook is changed by a request another site's page made the browser send
   if (path.startsWith('/api/') && crossSiteWrite(request, url.host)) return json({ error: 'This request came from another site.' }, 403)
 
-  // the connector for Claude (cloud/connector.mjs): the MCP server, its keys and its Allow page
+  // the connector for Claude and ChatGPT (cloud/connector.mjs): the MCP server, its keys and its Allow page
   if (Connector.isConnectorPath(path)) {
     return Connector.connectorRoute(path, request, env, ctx, {
       origin: mv.origin,
@@ -1964,6 +1965,19 @@ async function route(request, env, ctx) {
       prefixFor: (email) => prefixFor(email, env),
       notebook: (prefix) => connectorNotebook(env, prefix, ctx),
       underRateLimit: (weight, key) => underRateLimit(env, request, weight, key),
+    })
+  }
+
+  // the private calendar link (cloud/calendar.mjs): no sign-in, a calendar app has none
+  if (Calendar.isCalendarPath(path)) {
+    const later = ctx?.waitUntil ? (p) => ctx.waitUntil(p) : () => {}
+    return Calendar.calendarRoute(path, request, env, {
+      origin: mv.origin,
+      scoped: (prefix) => scoped(env.DATA, prefix),
+      rows: (bucket) => listTasks({ ...env, DATA: bucket }, { later }),
+      sets: (bucket) => listSets({ ...env, DATA: bucket }, later),
+      allowed: (key) => underRateLimit(env, request, 1, key),
+      later,
     })
   }
 
@@ -2182,6 +2196,7 @@ async function route(request, env, ctx) {
       signedInWith: who.via,
       // Claude can be connected to this account's notebook (cloud/connector.mjs)
       connector: Connector.openFor(env, isOwner),
+      calendar: true, // exam days and reviews as a calendar link (cloud/calendar.mjs)
       // Drive sync with no tab open: set up on this server, and connected for this user
       driveOffline: DriveToken.offlineReady(env),
       driveConnected: DriveToken.offlineReady(env) && (await DriveToken.hasStoredToken(scopedEnv)),
@@ -2198,6 +2213,8 @@ async function route(request, env, ctx) {
       if (!isOwner && !(await underWriteLimit(env, prefix))) return json({ error: TOO_MANY }, 429)
       request = await limitedBody(request, path === '/api/import' ? IMPORT_BODY_MAX : BODY_MAX)
     }
+    if (path === '/api/calendar' || path.startsWith('/api/calendar/')) return await Calendar.calendarApi(path, request, scopedEnv, mv.origin)
+    if (path === '/api/exam-days' || path.startsWith('/api/exam-days/')) return await Calendar.examDaysApi(path, request, scopedEnv)
     const res = await handleData(path, request, scopedEnv, ctx)
     if (res) return res
   } catch (e) {

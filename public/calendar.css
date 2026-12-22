@@ -1,0 +1,43 @@
+/* the Calendar card on Connections and "Exam days" on the Exams page (public/calendarui.js) */
+.tile.cal-mark, :root .tile.cal-mark { color: #fff; background: linear-gradient(145deg, #4d8dff, #1f56d8); box-shadow: 0 1px 2px rgb(12 46 130 / 0.28); }
+:root[data-theme='dark'] .tile.cal-mark { background: linear-gradient(145deg, #437fe8, #1c4cc0); box-shadow: none; }
+.cal-mark .ic { width: 60%; height: 60%; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+#conn-cal > .conn-body > p { margin-bottom: 12px; }
+.cal-add, .cal-foot { display: flex; flex-wrap: wrap; gap: 8px; }
+.cal-foot { margin-top: 14px; }
+.cal-note { margin: 8px 0 0; font-size: var(--fs-sm); line-height: var(--lh-ui); }
+.cal-h { margin: 20px 0 8px; font-family: inherit; font-size: var(--fs-md); font-weight: 600; }
+.cal-row { display: flex; align-items: center; gap: 16px; padding: 6px 0; }
+.cal-row > span { flex: 1; min-width: 0; }
+.cal-row b { display: block; font-weight: 600; }
+.cal-row small { color: var(--muted); font-size: var(--fs-sm); }
+
+.xd { margin-top: 28px; }
+.xd .sech { align-items: center; }
+.xd .sech .btn { margin-left: auto; }
+.xd-link { color: var(--accent-text); text-decoration: none; }
+.xd-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.xd-list li { display: flex; align-items: center; gap: 14px; padding: 10px 14px; border-radius: var(--r-card); background: var(--panel); box-shadow: var(--sh-1); }
+.xd-d { display: grid; place-content: center; flex: none; width: 46px; height: 46px; border-radius: var(--r-ctl); background: var(--hover); text-align: center; line-height: 1.05; }
+.xd-d b { font-size: 19px; font-variant-numeric: tabular-nums; }
+.xd-d span { font-size: 11px; color: var(--muted); }
+.xd-t { flex: 1; min-width: 0; }
+.xd-t b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.xd-in { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.examday-card { width: min(420px, 100%); }
+#examday-form { display: flex; flex-direction: column; gap: 14px; }
+.examday-set { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+#examday-form label { display: flex; flex: 1; flex-direction: column; gap: 5px; min-width: 0; font-size: var(--fs-sm); color: var(--ink-2); }
+#examday-form input { width: 100%; min-width: 0; height: 40px; padding: 0 12px; border: 0; border-radius: var(--r-ctl); background: var(--hover); color: var(--ink); font: inherit; font-size: 16px; }
+:root[data-theme='dark'] #examday-form input { color-scheme: dark; }
+.examday-times { display: flex; gap: 12px; }
+#examday-error { margin: 0; color: var(--err); font-size: var(--fs-sm); }
+#examday-error:empty { display: none; }
+#examday-remove { margin-right: auto; }
+@media (max-width: 480px) {
+  .xd-list li { flex-wrap: wrap; gap: 6px 12px; }
+  .xd-t { flex-basis: calc(100% - 60px); }
+  .xd-in { margin-left: 58px; }
+  .xd-list li .btn { margin-left: auto; }
+}

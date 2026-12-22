@@ -1,4 +1,4 @@
-// The Desq connector: an MCP server at /mcp that Claude can be connected to (docs/cloud.md, "The connector").
+// The Desq connector: an MCP server at /mcp that Claude and ChatGPT can be connected to (docs/cloud.md, "The connector").
 // This file is the way in: who may connect, the Allow page and the access keys. The tools are in connect-tools.mjs.
 //
 // - An AI app opens /oauth/authorize; the person signs in to Desq as always, sees which app asks and what it may do,
@@ -14,9 +14,11 @@ import { serveMcp } from './connect-tools.mjs'
 import { crossSiteWrite } from './guard.mjs'
 import { USED, takeOne } from './housekeeping.mjs'
 
+const CHATGPT = 'https://chatgpt.com/oauth/client.json'
 const CLIENTS = new Set([
   'https://claude.ai/oauth/mcp-oauth-client-metadata', // claude.ai, the desktop app and the phone apps
   'https://claude.ai/oauth/claude-code-client-metadata', // Claude Code, which answers on this computer (localhost)
+  CHATGPT, // ChatGPT uses this one address because the answers here name their issuer (RFC 9207)
 ])
 export const READ = 'notebook.read'
 export const ADD = 'tasks.add'
@@ -32,6 +34,17 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
 // DEV_CONNECT_CLIENT (local tests only): one more client, stored in the local KV
 const clientAllowed = (env, id) => CLIENTS.has(id) || Boolean(env.DEV_CONNECT_CLIENT && id === env.DEV_CONNECT_CLIENT)
+// Which app a token request is from. An app that signs its requests (ChatGPT) may leave client_id out: then it is the
+// issuer in the signed part, read here only to look the app up. The library checks the signature.
+function clientOf(form) {
+  if (form.has('client_id')) return form.get('client_id')
+  try {
+    const part = form.get('client_assertion').split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
+    return JSON.parse(atob(part)).iss
+  } catch {
+    return null
+  }
+}
 // the account in the store's own names: no address, and ":" is not allowed in them
 const userIdOf = (prefix) => (prefix === '' ? 'owner' : prefix.replace(/\W+/g, '-').replace(/-$/, ''))
 
@@ -73,7 +86,7 @@ export async function connectorRoute(path, request, env, ctx, app) {
     if (!(await app.underRateLimit(1))) return json({ error: 'temporarily_unavailable', error_description: 'Too many requests at once. Wait a minute.' }, 429)
     // the library would fetch the file of any client that is named: only the known ones get that far
     const text = await request.clone().text()
-    if (text.length > 20000 || !clientAllowed(env, new URLSearchParams(text).get('client_id'))) return json({ error: 'invalid_client', error_description: 'This app is not one Desq knows.' }, 401)
+    if (text.length > 20000 || !clientAllowed(env, clientOf(new URLSearchParams(text)))) return json({ error: 'invalid_client', error_description: 'This app is not one Desq knows.' }, 401)
   }
   return authServer(app.origin).fetch(request, env, ctx)
 }
@@ -151,11 +164,12 @@ function page(title, body, { status = 200, headers = new Headers(), to = '' } = 
   <link rel="stylesheet" href="/public-pages.css" />
   <link rel="stylesheet" href="/allow.css" />
   <link rel="stylesheet" href="/corners.css" />
+  <link rel="stylesheet" href="/wordmark.css" />
   <script type="module" src="/allow.js"></script>
 </head>
 <body>
 <main class="allow">
-  <a class="allow-brand" href="/" translate="no">Desq<i>lab</i></a>
+  <a class="allow-brand wm" href="/" translate="no">Desq<i>lab</i></a>
 ${body}
 </main>
 </body>
@@ -175,7 +189,7 @@ async function allowPage(request, env, app) {
     const prefix = who ? await app.prefixFor(who.email) : null
     if (request.method === 'POST') return await decide(request, env, oauth, who, prefix)
 
-    if (!clientAllowed(env, new URL(request.url).searchParams.get('client_id'))) return message('Desq does not know this app', 'Only Claude can be connected to Desq for now. Nothing was connected.', 400)
+    if (!clientAllowed(env, new URL(request.url).searchParams.get('client_id'))) return message('Desq does not know this app', 'Only Claude and ChatGPT can be connected to Desq for now. Nothing was connected.', 400)
     const asked = await oauth.parseAuthRequest(request)
     if (!who) {
       return page(
@@ -186,7 +200,7 @@ async function allowPage(request, env, app) {
   <p id="problem" class="allow-problem" role="alert"></p>`,
       )
     }
-    if (!openFor(env, prefix === '')) return message('Not open for this account yet', 'Connecting Claude to Desq is being tried out first. Nothing was connected.', 403)
+    if (!openFor(env, prefix === '')) return message('Not open for this account yet', 'Connecting AI apps to Desq is being tried out first. Nothing was connected.', 403)
     const d = await oauth.describeConsent(asked)
     const begun = await oauth.beginConsent(asked)
     const target = new URL(d.redirectUri)
@@ -226,13 +240,13 @@ async function decide(request, env, oauth, who, prefix) {
   }
   // the account that presses Allow is the one the page named (another tab may have signed in as someone else)
   if (!who || who.email !== form.get('account')) return message('Nothing was connected', 'The account changed while this page was open. Start again from the app you want to connect.', 400)
-  if (!openFor(env, prefix === '')) return message('Not open for this account yet', 'Connecting Claude to Desq is being tried out first. Nothing was connected.', 403)
+  if (!openFor(env, prefix === '')) return message('Not open for this account yet', 'Connecting AI apps to Desq is being tried out first. Nothing was connected.', 403)
   const yes = await oauth.approveConsent(request, handle, { scope: [READ, ...(form.get('add') === '1' ? [ADD] : [])] })
   const client = await oauth.lookupClient(yes.request.clientId)
   const { redirectTo } = await oauth.completeAuthorization({
     request: yes.request,
     userId: userIdOf(prefix),
-    metadata: { name: String(client?.clientName || 'Claude').slice(0, 80) },
+    metadata: { name: String(client?.clientName || 'AI app').slice(0, 80) },
     scope: yes.request.scope,
     props: { email: who.email },
   })
@@ -262,7 +276,7 @@ export async function connectorApi(path, request, env, origin, prefix) {
         // allowed, but the app never came to fetch its key: gone by itself in ten minutes
         .filter((g) => !g.expiresAt || g.expiresAt - g.createdAt > DAY_S)
         .sort((a, b) => b.createdAt - a.createdAt)
-        .map((g) => ({ id: g.id, name: g.metadata?.name || 'Claude', at: new Date(g.createdAt * 1000).toISOString(), canAdd: g.scope.includes(ADD) })),
+        .map((g) => ({ id: g.id, name: g.metadata?.name || 'AI app', chatgpt: g.clientId === CHATGPT, at: new Date(g.createdAt * 1000).toISOString(), canAdd: g.scope.includes(ADD) })),
     })
   }
   const m = path.match(/^\/api\/connector\/([A-Za-z0-9_-]{1,100})$/)

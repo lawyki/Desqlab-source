@@ -87,7 +87,7 @@ export async function renderHome(host, alive) {
   const parts = partRows()
   host.innerHTML = `<div class="asm-home">
     <section class="asm-band lit lit-ink">${lattice()}
-      <div class="asm-band-text"><p class="eyebrow">Assembly · documents</p><h1>Put your work together.</h1>
+      <div class="asm-band-text"><p class="eyebrow">Assembly™ · documents</p><h1>Put your work together.</h1>
       <p class="lead">Build notes, reports and solution sheets from the answers and formulas you already have. Typeset them, then export a PDF.</p>
       <div class="row"><button type="button" class="btn primary lg" data-asm-new="blank">New document</button></div></div>
     </section>

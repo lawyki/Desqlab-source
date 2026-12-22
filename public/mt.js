@@ -2,7 +2,7 @@
 // (Chrome and Edge on a computer: https://developer.chrome.com/docs/ai/translator-api). It runs on the reader's own
 // machine: no text is sent to Desq, Google or anyone else, so the page policy (cloud/pages.mjs) needs no new address.
 // The browser downloads a language the first time it is chosen, and only after a click or a key.
-const KEEP = new Set(['Desq', 'Desqlab', 'Assembly', 'Lens', 'Trace', 'Lobby', 'Lobbies']) // names stay as they are
+const KEEP = new Set(['Desq', 'Desqlab', 'Assembly', 'Assembly™', 'Lens', 'Trace', 'Lobby', 'Lobbies']) // names stay as they are
 export const canTranslate = () => 'Translator' in globalThis
 
 // worth asking about: words, not a code (MAA02, III), a formula or an address

@@ -93,11 +93,13 @@ body[data-space='physics'] {
 
 /* ---------------------------------------------------------------- type */
 body { font-family: var(--font); }
-h1, h2, h3, .wm, .quest b, .sech h2, .page-head h1, .view h1, .lobby-card .lc-title, .stat b, .ring-in b, .hero h1, .hello h1 { font-family: var(--disp); }
+h1, h2, h3, .quest b, .sech h2, .page-head h1, .view h1, .lobby-card .lc-title, .stat b, .ring-in b, .hero h1, .hello h1 { font-family: var(--disp); }
 h1, h2, h3 { text-wrap: balance; letter-spacing: -0.015em; }
 .fm, .tile { font-family: var(--mth); }
 .tile.mono { font-family: ui-monospace, Menlo, monospace; }
-::selection { background: var(--accent-soft); color: var(--ink); }
+/* only where text can be selected (polish.css): written for the whole page, the browser works it out for every element,
+   each time a page opens (a quarter of the pause) */
+:is(.editor-host, [contenteditable]:not([contenteditable='false']), input, textarea, select, pre, code, .dq-source, .selectable)::selection, :is(.editor-host, [contenteditable]:not([contenteditable='false']), input, textarea, select, pre, code, .dq-source, .selectable) ::selection { background: var(--accent-soft); color: var(--ink); }
 :focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 /* a field in focus has one ring, on its own edge: the ring takes the border's place (no second line, no gap) */
 input:focus-visible, textarea:focus-visible, select:focus-visible, [contenteditable]:focus-visible { outline: none; box-shadow: var(--ring); }
@@ -130,8 +132,6 @@ body[data-space='physics'] .logo .gp { display: block; }
   .brand:hover { background: none; }
   .brand:hover .logo { transform: rotate(-4deg) scale(1.04); }
 }
-.wm { font-weight: 600; font-size: 20px; letter-spacing: -0.02em; }
-.wm i { font-weight: 500; }
 .avatar { background: var(--accent-soft); color: var(--accent-text); width: 32px; height: 32px; }
 
 /* ---------------------------------------------------------------- controls */

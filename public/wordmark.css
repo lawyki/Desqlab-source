@@ -1,0 +1,8 @@
+/* The name beside the mark, "Desqlab", the same on every page. The font holds only the letters of the name: Space
+   Grotesk with its plain D (the usual one has spurs on the stem that read as a fault at this size), see
+   fonts/README.txt. "Desq" is bold, "lab" regular and grey, with a hair of air between them, or the q's stem and the
+   l stand against each other. No ™ here: it goes where a text names Desq or Assembly. */
+@font-face { font-family: 'Desq Mark'; font-style: normal; font-weight: 300 700; font-display: swap; src: url(fonts/desq-mark.woff2) format('woff2'); }
+.wm { font-family: 'Desq Mark', 'Space Grotesk', 'Inter', sans-serif; font-weight: 700; font-size: 20px; letter-spacing: -0.015em; white-space: nowrap; }
+.wm i { margin-left: 0.05em; font-style: normal; font-weight: 400; color: var(--muted); }
+.pub-brand .wm { font-size: 17px; }

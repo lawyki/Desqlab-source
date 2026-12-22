@@ -39,7 +39,7 @@
 /* ---------------------------------------------------------------- the tile: the area's symbol on its colour */
 .tile { background: var(--tile, var(--acs)); color: var(--tile-on, var(--act)); font-family: var(--mth); font-weight: 500; }
 :is([class^='a-'], [class*=' a-']):not(.a-none) .tile:not(.a-none), .tile:is([class^='a-'], [class*=' a-']):not(.a-none), .uni .tile {
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28), 0 1px 2px rgb(var(--shc) / 0.14), 0 8px 14px -8px var(--ac);
+  box-shadow: 0 1px 2px rgb(var(--shc) / 0.14), 0 8px 14px -8px var(--ac);
 }
 :root[data-theme='dark'] .tile { box-shadow: none !important; }
 .tile .g { display: block; white-space: nowrap; line-height: 1; }
@@ -373,7 +373,7 @@ html:lang(fi) .by-lang:lang(en), html:not(:lang(fi)) .by-lang:lang(fi) { display
 .task-list li.grp.lobby-node.grp-end { border-radius: 12px; }
 .task-list li.grp.lobby-node .s-title { display: flex; align-items: center; gap: 8px; color: var(--act); font-weight: 650; min-width: 0; }
 .task-list li.grp.lobby-node .s-title .ldot { display: none; }
-.task-list li.grp.lobby-node .tile.s { width: 22px; height: 22px; border-radius: 6px; font-size: 12px; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28); }
+.task-list li.grp.lobby-node .tile.s { width: 22px; height: 22px; border-radius: 6px; font-size: 12px; box-shadow: none; }
 .task-list li.grp.active, .task-list li.grp.here { box-shadow: inset 0 0 0 100px color-mix(in srgb, var(--panel) 70%, transparent); }
 .task-list li.grp .lvcap.s { min-width: 22px; height: 18px; border-radius: 5px; font-size: 9.5px; }
 :root[data-theme='dark'] .task-list li.grp { background-color: rgb(var(--a-rgb) / 0.08); }

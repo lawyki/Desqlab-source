@@ -13,6 +13,7 @@
   <link rel="apple-touch-icon" href="apple-touch-icon.png?v=6" sizes="180x180" />
   <link rel="stylesheet" href="public-pages.css" />
   <link rel="stylesheet" href="corners.css" />
+  <link rel="stylesheet" href="wordmark.css" />
   <script>
     // the same theme as the app: the saved choice (light unless dark or the system's was chosen)
     try {
@@ -30,7 +31,7 @@
 </header>
 <main class="band">
 <article class="doc">
-  <h1>Desq privacy</h1>
+  <h1>Desq™ privacy</h1>
   <p class="sub">Updated 22 December 2026.</p>
 
   <h2>Controller</h2>
@@ -39,8 +40,9 @@
   <h2>What Desq handles, and why</h2>
   <ul>
     <li><strong>Without signing in</strong>, your notebook stays in your browser. A task you grade, check, typeset or run in Lean is sent for that request only and not kept.</li>
-    <li><strong>Signed in with Google</strong>, Desq keeps your email address and your notebook (tasks, answers, images, gradings, versions, settings) until you delete it. Deleted tasks go to Desq's trash first. Signing in is needed only to keep a notebook on the server.</li>
-    <li><strong>If you connect an AI app</strong>, such as Claude, Desq keeps that connection (the app's name, its date, what you allowed, and access keys as hashes) until you disconnect it or it goes unused for 60 days, and counts its requests per day.</li>
+    <li><strong>Signed in with Google</strong>, Desq keeps your email address and your notebook (tasks, answers, images, gradings, versions, exam days, settings) until you delete it. Deleted tasks go to Desq's trash first. Signing in is needed only to keep a notebook on the server.</li>
+    <li><strong>If you connect an AI app</strong>, such as Claude or ChatGPT, Desq keeps that connection (the app's name, its date, what you allowed, and access keys as hashes) until you disconnect it or it goes unused for 60 days, and counts its requests per day.</li>
+    <li><strong>If you turn on the calendar link</strong>, Desq keeps the link, your time zone, and the name and time of the calendar app that last read it, until you turn it off. Anyone who has the link can read your exam days (names and times) and how many skills come back on a day, but not your tasks, answers or scores. The calendar app you add it to, such as Google Calendar, Apple Calendar or Outlook, keeps a copy under its provider's own terms. After you turn it off or replace it, a hash of the old link is kept for 60 days, so that it shows an empty calendar.</li>
     <li><strong>For limits and safety</strong>: daily use counts under a one-way hash of your network address (deleted after a day or two), the person check, and the hosting's request logs (a few days).</li>
   </ul>
   <p>Legal bases: providing the service you use (GDPR Art. 6(1)(b)), and the legitimate interest in keeping it secure and free of misuse (Art. 6(1)(f)). No ads, no selling, no profiling. AI gradings are practice feedback and have no legal or similar effect on you.</p>

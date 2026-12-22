@@ -186,8 +186,6 @@ body::before { content: none; display: none; }
 .pub-brand { display: inline-flex; align-items: center; gap: 8px; padding: 2px 6px 2px 2px; border-radius: var(--r-ctl); text-decoration: none; color: var(--ink); }
 @media (hover: hover) { .pub-brand:hover { background: var(--hover); } }
 .pub-brand .logo { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: var(--r-sm); background: var(--accent); color: #fff; font-size: 16px; line-height: 1; box-shadow: inset 0 1px rgba(255, 255, 255, 0.25), inset 0 -1px rgba(0, 0, 0, 0.18); }
-.pub-brand .wm { font-weight: 680; font-size: 16px; letter-spacing: -0.015em; }
-.pub-brand .wm i { font-style: normal; font-weight: 450; color: var(--muted); }
 .pub-top .grow { flex: 1; }
 .ibtn { width: 32px; height: 32px; display: inline-grid; place-items: center; flex: none; padding: 0; border: 0; border-radius: var(--r-ctl); background: none; color: var(--ink-2); cursor: pointer; }
 @media (hover: hover) { .ibtn:hover { background: var(--hover); color: var(--ink); } }
@@ -248,7 +246,7 @@ body::before { content: none; display: none; }
 }
 body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
 body::before { display: none; }
-h1, h2, h3, .pub-brand .wm, .card h2, .card h3 { font-family: 'Space Grotesk', 'Inter', sans-serif; letter-spacing: -0.01em; }
+h1, h2, h3, .card h2, .card h3 { font-family: 'Space Grotesk', 'Inter', sans-serif; letter-spacing: -0.01em; }
 /* surfaces part by tone and a soft shadow, never by an outline */
 .card, details, details[open], .btn, .strip a, .seg { border-color: transparent; }
 @media (hover: hover) { .btn:hover, .strip a:hover { border-color: transparent; } }

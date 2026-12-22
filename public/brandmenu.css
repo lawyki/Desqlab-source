@@ -13,7 +13,7 @@
 .brand .wm { transition: opacity 0.18s var(--ease), transform 0.3s var(--out); }
 .brand-more { display: inline-grid; place-items: center; width: 22px; height: 26px; margin-left: -4px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); cursor: pointer; transition: color 0.2s var(--ease), background-color 0.2s var(--ease), transform 0.3s var(--out), opacity 0.18s var(--ease); }
 .brand-more .ic { width: 14px; height: 14px; }
-.brand-more:hover { color: var(--ink); background: var(--hover); }
+@media (hover: hover) { .brand-more:hover { color: var(--ink); background: var(--hover); } }
 .brandbox.open .brand-more { transform: rotate(180deg); }
 
 /* open: the logo shifts and turns, the name makes way */
@@ -31,7 +31,8 @@
 .sm-list button:nth-child(2) { animation-delay: 0.03s; }
 .sm-list button:nth-child(3) { animation-delay: 0.06s; }
 @keyframes sm-row { from { opacity: 0; transform: translateY(-6px); } }
-.sm-list button:hover, .sm-list button:focus-visible { background: var(--hover); outline: none; }
+.sm-list button:focus-visible { background: var(--hover); outline: none; }
+@media (hover: hover) { .sm-list button:hover { background: var(--hover); outline: none; } }
 .sm-list button:focus-visible { box-shadow: var(--ring); }
 .sm-list button[aria-pressed='true'] { background: color-mix(in srgb, var(--accent-soft) 70%, transparent); }
 .sm-tile { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: var(--r-ctl); color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(0, 0, 0, 0.14), 0 4px 10px -6px rgba(0, 0, 0, 0.45); transition: transform 0.3s var(--out); }
@@ -39,7 +40,7 @@
 .sm-math { background: linear-gradient(150deg, #337fc0, #154784 72%); }
 .sm-physics { background: linear-gradient(150deg, #8b55e0, #5a23ab 72%); }
 .sm-assembly { background: linear-gradient(150deg, #2a2c33, #111216 72%); color: #f5c02a; }
-.sm-list button:hover .sm-tile { transform: rotate(-6deg) scale(1.05); }
+@media (hover: hover) { .sm-list button:hover .sm-tile { transform: rotate(-6deg) scale(1.05); } }
 .sm-t { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .sm-t b { font: 600 14px/1.25 var(--disp); }
 .sm-t span { font-size: 12px; line-height: 1.35; color: var(--muted); }
@@ -47,7 +48,8 @@
 .sm-list button[aria-pressed='true'] .sm-k { color: var(--accent-text); }
 .sm-foot { display: flex; gap: 2px; margin-top: 4px; padding-top: 4px; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 7%, transparent); }
 .sm-row { display: flex; align-items: center; gap: 8px; flex: 1; min-height: 34px; padding: 0 10px; border: 0; border-radius: var(--r-ctl); background: none; color: var(--ink-2); font: inherit; font-size: 12.5px; text-decoration: none; cursor: pointer; transition: background-color 0.15s var(--ease), color 0.15s var(--ease); }
-.sm-row:hover, .sm-row:focus-visible { background: var(--hover); color: var(--ink); outline: none; }
+.sm-row:focus-visible { background: var(--hover); color: var(--ink); outline: none; }
+@media (hover: hover) { .sm-row:hover { background: var(--hover); color: var(--ink); outline: none; } }
 .sm-row .ic { width: 15px; height: 15px; flex: none; }
 @media (max-width: 900px) { .sm-row[data-sm='sidebar'] { display: none; } }
 @media (max-width: 760px) { .space-menu { left: -6px; top: 44px; width: min(300px, calc(100vw - 24px)); } .brandbox.open .brand .wm { opacity: 1; transform: none; } }

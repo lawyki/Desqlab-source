@@ -46,7 +46,7 @@ body.doc-open .only-doc { display: inline-flex !important; }
 .doc-outline.hidden, .doc-progress.hidden { display: none; }
 .do-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .do-list button { width: 100%; min-height: 32px; display: flex; align-items: center; gap: 10px; padding: 4px 10px; border: 0; border-radius: var(--r-ctl); background: none; color: var(--ink-2); font: inherit; font-weight: 500; text-align: left; cursor: pointer; transition: background-color 0.18s var(--press), color 0.18s var(--press), box-shadow 0.18s; }
-.do-list button:hover { background: var(--hover); }
+@media (hover: hover) { .do-list button:hover { background: var(--hover); } }
 .do-list button.on { background: var(--panel); color: var(--ink); font-weight: 600; box-shadow: var(--sh-1); }
 .do-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .do-list .m, .do-sum .m, .dp-row .m { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; flex: none; }
@@ -59,7 +59,7 @@ body.doc-open .only-doc { display: inline-flex !important; }
 .do-dots { display: flex; flex-wrap: wrap; gap: 6px; }
 .do-empty { margin: 0; padding: 0 2px; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
 .dp-row { display: flex; flex-direction: column; gap: 6px; padding: 6px 10px; border-radius: var(--r-ctl); color: var(--ink); text-decoration: none; transition: background-color 0.18s var(--press); }
-.dp-row:hover { background: var(--hover); }
+@media (hover: hover) { .dp-row:hover { background: var(--hover); } }
 .dp-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 .dp-bar { height: 4px; border-radius: var(--r-pill); background: var(--track); overflow: hidden; }
 .dp-bar i { display: block; height: 100%; border-radius: inherit; background: var(--asm-join); transition: width 0.5s var(--out); }
@@ -90,7 +90,7 @@ body.doc-open .only-doc { display: inline-flex !important; }
 .asm-templates { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 12px; }
 .asm-tpl { min-height: 72px; display: flex; flex-direction: column; gap: 4px; padding: 12px; border: 0; border-radius: var(--r-card); background: var(--panel); box-shadow: var(--sh-1); color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: transform 0.25s var(--out), box-shadow 0.25s var(--out); animation: asm-up 0.45s var(--out) both; animation-delay: calc(0.08s + var(--i) * 0.04s); }
 .asm-tpl b { font-weight: 600; }
-.asm-tpl:hover, .asm-doc:hover { transform: translateY(-2px); box-shadow: var(--sh-2); }
+@media (hover: hover) { .asm-tpl:hover, .asm-doc:hover { transform: translateY(-2px); box-shadow: var(--sh-2); } }
 .asm-tpl:active, .asm-doc:active, .asm-part:active { transform: translateY(0) scale(0.99); }
 .asm-shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 12px; }
 .asm-doc { display: flex; flex-direction: column; gap: 12px; padding: 12px; border-radius: var(--r-card); background: var(--panel); box-shadow: var(--sh-1); color: var(--ink); text-decoration: none; transition: transform 0.25s var(--out), box-shadow 0.25s var(--out); animation: asm-up 0.45s var(--out) both; }
@@ -110,11 +110,11 @@ body.doc-open .only-doc { display: inline-flex !important; }
 .asm-state.ok { color: var(--ok); }
 .asm-parts { flex: 1 1 280px; min-width: 0; padding: 16px; border-radius: var(--r-card); background: var(--panel); box-shadow: var(--sh-1); animation: asm-up 0.45s var(--out) 0.12s both; }
 .asm-part { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px; border: 0; border-radius: var(--r-ctl); background: var(--bg); color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: background-color 0.18s var(--press), transform 0.2s var(--out); }
-.asm-part:hover { background: var(--hover); }
+@media (hover: hover) { .asm-part:hover { background: var(--hover); } }
 .asm-part-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .asm-part-text b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .asm-part-go { width: 24px; height: 24px; display: grid; place-items: center; border-radius: var(--r-sm); color: var(--muted); font-size: 16px; transition: background-color 0.18s, color 0.18s; }
-.asm-part:hover .asm-part-go { background: var(--accent-soft); color: var(--ink); }
+@media (hover: hover) { .asm-part:hover .asm-part-go { background: var(--accent-soft); color: var(--ink); } }
 .asm-empty { margin: 0; padding: 16px; border-radius: var(--r-card); background: var(--panel-2); color: var(--muted); font-size: 13px; line-height: 1.5; }
 .asm-parts .asm-empty { background: var(--bg); }
 .asm-note { margin: 0; }
@@ -124,18 +124,17 @@ body.doc-open .only-doc { display: inline-flex !important; }
   .asm-join { display: none; }
   .asm-lattice { opacity: 0.7; }
 }
-/* the space tiles of a part: where it came from */
-.tile.s { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: var(--r-sm); font-size: 16px; color: #fff; background: #3c3e45; }
-.tile.s.sp-math { background: #025da1; }
-.tile.s.sp-physics { background: #692fc1; }
-:root[data-theme='dark'] .tile.s.sp-math { background: #2f7fc4; }
-:root[data-theme='dark'] .tile.s.sp-physics { background: #8456d6; }
+.tile.s { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: var(--r-sm); font-size: 16px; }
+/* the tile of a part: Assembly's yellow with the symbol of where it came from in ink, in either theme. Not a
+   .tile.s: calm.css tints those in the colour of their area. */
+.asm-tile { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: var(--r-sm); font: 500 16px/1 var(--mth); background: var(--asm-amber); color: #15161a; }
 
 /* ---------------------------------------------------------------- a document: the paper */
 body.doc-open :is(#prompt-block, #parts, .part-add, #guidelines-block, #task-points, #edit-task, #lang-btn, #rb-print, #save-image, #copy-link, .set-nav, #answer-block .block-head h2, #step-badges),
 body.doc-open #task-details .meta-row > label, body.doc-open #origin-link { display: none !important; }
 body.doc-open #lang-btn + .grow, body.doc-open .ribbon .sep:has(+ #lang-btn) { display: none; }
 body.doc-open #phone-tabs [data-ptab='grade'] { display: none; }
+body.doc-open #phone-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 body.doc-open #answer-block { background: var(--paper); color: var(--paper-ink); box-shadow: var(--sh-2); border-radius: var(--r-sm); --pp-t: clamp(20px, 5vw, 56px); --pp-x: clamp(16px, 6vw, 64px); --pp-b: clamp(24px, 5vw, 56px); padding: var(--pp-t) var(--pp-x) var(--pp-b); max-width: 720px; width: 100%; box-sizing: border-box; margin: 0 auto; min-height: 60vh; animation: asm-in 0.4s var(--out); }
 body.doc-open #answer-block .block-head { margin: 0 0 12px; padding: 0; min-height: 0; }
 body.doc-open #answer-block .hint { color: #5d5f67; }
@@ -180,11 +179,13 @@ body.doc-open #answer-host.dq-stack > .dq-source { --ink: var(--paper-ink); --in
 .dq-cap:not(:has(+ .dq-part)) { margin-bottom: 12px; padding-bottom: 10px; border-radius: var(--r-ctl); }
 .dq-part.dq-display { text-align: center; padding-top: 6px; padding-bottom: 6px; }
 .doc-src { position: absolute; z-index: 2; height: 24px; padding: 0 10px; border: 0; border-radius: var(--r-pill); background: #17181c; color: #fff; font: 600 12px var(--font); cursor: pointer; box-shadow: var(--sh-1); animation: asm-pop 0.18s var(--out) both; }
-.doc-src:hover { background: #2b2d33; }
+@media (hover: hover) { .doc-src:hover { background: #2b2d33; } }
 @keyframes asm-pop { from { opacity: 0; transform: scale(0.92); } }
 
 /* ---------------------------------------------------------------- a document: the parts rail (in the results column) */
 .doc-rail { display: none; }
+/* the list scrolls, so nothing in the panel gives way: the filter field was pressed flat between long lists */
+.doc-rail > * { flex: none; }
 body.doc-open #results > :not(#doc-rail) { display: none !important; }
 body.doc-open .doc-rail { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 16px; overflow-y: auto; }
 .dr-head { display: flex; align-items: center; gap: 12px; }
@@ -196,16 +197,19 @@ body.doc-open .doc-rail { flex: 1; min-height: 0; display: flex; flex-direction:
 .dr-card { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--r-card); background: var(--bg); animation: asm-up 0.35s var(--out) both; }
 .dr-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .dr-top b { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dr-top .tile.s { width: 24px; height: 24px; font-size: 14px; }
-.dr-prev { min-height: 24px; max-height: 96px; overflow: hidden; padding: 8px 10px; border-radius: var(--r-sm); background: var(--panel); font-family: var(--mth); font-size: 14px; line-height: 1.5; color: var(--ink); }
-.dr-prev img { max-width: 100%; vertical-align: middle; }
+.dr-top .asm-tile { width: 24px; height: 24px; font-size: 14px; }
+/* the start of an answer: .dr-clip ends between two rows (clipPreview in assemblyui.js), never through one */
+.dr-prev { min-height: 24px; padding: 8px 10px; border-radius: var(--r-sm); background: var(--panel); font-family: var(--mth); font-size: 14px; line-height: 1.5; color: var(--ink); }
+.dr-clip { overflow: hidden; max-height: 88px; }
+.dr-prev.more::after { content: '⋯'; display: block; height: 14px; margin-top: 2px; font: 14px/14px var(--font); color: var(--muted); }
+.dr-prev img { max-width: 100%; max-height: 144px; vertical-align: middle; }
 .dr-prev.wait { background: linear-gradient(100deg, var(--panel) 30%, var(--hover) 50%, var(--panel) 70%) 0 0 / 300% 100%; animation: asm-wait 1.4s linear infinite; }
 .dr-prev :is(.dq-part, .dq-cap, .dq-heading, .dq-display) { all: unset; display: block; }
 .dr-foot { display: flex; align-items: center; gap: 8px; }
 .dr-foot .muted { flex: 1; min-width: 0; }
 .dr-open { color: var(--muted); font-size: 12.5px; }
 .dr-place { background: var(--accent-soft); color: var(--ink); font-weight: 600; box-shadow: none; transition: background-color 0.2s var(--press), color 0.2s var(--press), transform 0.15s var(--out); }
-.dr-place:hover { background: var(--asm-amber); color: #15161a; }
+@media (hover: hover) { .dr-place:hover { background: var(--asm-amber); color: #15161a; } }
 .dr-place:active { transform: scale(0.96); }
 .dr-place.placed { background: var(--ok-soft); color: var(--ok); }
 .dr-place[aria-busy='true'] { opacity: 0.6; pointer-events: none; }

@@ -3,9 +3,11 @@
 // matter (ä finds a, a finds ä); every word of the query has to occur somewhere in the task; "quoted words" go
 // together. Shared by the Worker and the local server (the index of a notebook) and by the app (matching, snippets).
 
-export const FIELDS = ['title', 'source', 'prompt', 'promptFi', 'answer', 'guidelines']
-export const FIELD_LABEL = { title: 'Title', source: 'Source', prompt: 'Statement', promptFi: 'Statement (FI)', answer: 'Answer', guidelines: 'Marking guidelines' }
-const WEIGHT = { title: 10, source: 4, prompt: 2, promptFi: 2, answer: 1, guidelines: 1 }
+import { titlesOf } from './titles.js'
+
+export const FIELDS = ['title', 'titleOther', 'source', 'prompt', 'promptFi', 'answer', 'guidelines']
+export const FIELD_LABEL = { title: 'Title', titleOther: 'Title', source: 'Source', prompt: 'Statement', promptFi: 'Statement (FI)', answer: 'Answer', guidelines: 'Marking guidelines' }
+const WEIGHT = { title: 10, titleOther: 10, source: 4, prompt: 2, promptFi: 2, answer: 1, guidelines: 1 }
 
 const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'" }
 const decode = (s) =>
@@ -36,6 +38,10 @@ export function htmlText(html) {
   return decode(s).replace(/\u2063/g, '').replace(/[ \t ]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim()
 }
 
+const titleOther = (t) => {
+  const x = titlesOf(t) || {}
+  return [...new Set([x.en, x.fi])].filter((s) => s && s !== t.title).join(' · ')
+}
 // what search needs of a task
 export function searchDoc(task) {
   const parts = Array.isArray(task.parts) ? task.parts : []
@@ -45,6 +51,7 @@ export function searchDoc(task) {
     id: task.id,
     updatedAt: task.updatedAt || '',
     title: task.title || '',
+    titleOther: titleOther(task), // the title in the other language (public/titles.js)
     source: task.source || '',
     prompt: join(task.promptHtml, 'promptHtml'),
     promptFi: join(task.promptHtmlFi, 'promptHtmlFi'),

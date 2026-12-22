@@ -6,6 +6,7 @@
 // text with $latex$ to HTML), so this module also runs in Node for the tests.
 
 import { modelName } from './modelname.js'
+import { titleIn } from './titles.js'
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
 const pts = (n) => `${Number(n) || 0} p`
@@ -53,7 +54,7 @@ function answerHtml(html, safe) {
 function taskHtml(task, { number, paper, withGrading, gradingHidden, lang, safe, rich }) {
   const parts = Array.isArray(task.parts) && task.parts.length ? task.parts : null
   const max = parts ? parts.reduce((a, p) => a + (Number(p.maxPoints) || 0), 0) : task.maxPoints
-  const head = `<h2>${number ? `<span class="pr-n">${number}.</span> ` : ''}${esc(task.title || 'Untitled task')}<span class="pr-pts">${pts(max || 12)}</span></h2>${task.source && !paper ? `<p class="pr-muted pr-small">${esc(task.source)}</p>` : ''}`
+  const head = `<h2>${number ? `<span class="pr-n">${number}.</span> ` : ''}${esc(titleIn(task, lang) || 'Untitled task')}<span class="pr-pts">${pts(max || 12)}</span></h2>${task.source && !paper ? `<p class="pr-muted pr-small">${esc(task.source)}</p>` : ''}`
   const statement = (o) => (blank(statementOf(o, lang)) ? '' : `<div class="pr-statement">${safe(statementOf(o, lang))}</div>`)
   let body = statement(task)
   if (parts) {

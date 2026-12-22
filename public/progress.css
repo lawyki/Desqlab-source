@@ -17,7 +17,7 @@
 .pgl-head .tile { width: 40px; height: 40px; font-size: 17px; flex: none; }
 .pgl-title { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.25; }
 .pgl-title a { color: inherit; text-decoration: none; }
-.pgl-title a:hover { text-decoration: underline; }
+@media (hover: hover) { .pgl-title a:hover { text-decoration: underline; } }
 .pgl-title b { font-size: 16px; font-weight: var(--fw-head, 600); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
 .pgl-sum { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .pgl-sum b { font-size: 22px; font-weight: var(--fw-num, 600); letter-spacing: -0.01em; color: var(--act, var(--text)); }
@@ -49,7 +49,7 @@
 .pgl-ownlist .pgl-trow { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1.4fr); }
 .pgl-trow + .pgl-trow { border-top: 1px solid rgb(var(--shc) / 0.05); }
 .pgl-tn { color: var(--text); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-a.pgl-tn:hover { text-decoration: underline; }
+@media (hover: hover) { a.pgl-tn:hover { text-decoration: underline; } }
 .pgl-tc { display: flex; align-items: center; gap: 6px; min-width: 0; font-variant-numeric: tabular-nums; }
 .pgl-tc .bar { flex: 1; height: 4px; min-width: 14px; }
 .pgl-tc .m { font-size: 11.5px; color: var(--muted); }
@@ -61,7 +61,7 @@ a.pgl-tn:hover { text-decoration: underline; }
 
 .pgt-wait { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 12px 2px 0; }
 .pgt-wait .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 4px; border-radius: 99px; background: var(--panel); color: var(--text); text-decoration: none; box-shadow: 0 0 0 1px rgb(var(--shc) / 0.06); opacity: 0.85; transition: opacity 0.15s, background-color 0.15s; }
-.pgt-wait .chip:hover { opacity: 1; background: var(--acs, var(--panel-2)); }
+@media (hover: hover) { .pgt-wait .chip:hover { opacity: 1; background: var(--acs, var(--panel-2)); } }
 .pgt-wait .chip .m { color: var(--muted); font-variant-numeric: tabular-nums; }
 .pgt-wait .tile.s { width: 20px; height: 20px; font-size: 11px; }
 
@@ -96,7 +96,7 @@ a.pgl-tn:hover { text-decoration: underline; }
 .exm-act > span:last-child { display: flex; flex-direction: column; gap: 2px; }
 .exm-act b { font-weight: 600; font-size: 15px; }
 .exm-act > span:last-child > span { font-size: 12.5px; color: var(--muted); }
-.exm-act:hover { transform: translateY(-2px); box-shadow: var(--sh-2, 0 8px 24px -12px rgb(0 0 0 / 0.3)); }
+@media (hover: hover) { .exm-act:hover { transform: translateY(-2px); box-shadow: var(--sh-2, 0 8px 24px -12px rgb(0 0 0 / 0.3)); } }
 .exm-act:active { transform: translateY(0) scale(0.99); }
 .exm-act:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .exm-act-ic { flex: none; display: inline-grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; font: 600 19px/1 var(--disp, inherit); }
@@ -112,7 +112,7 @@ a.pgl-tn:hover { text-decoration: underline; }
 .exam-card .row:last-child { flex-wrap: wrap; }
 .exm-drafts .exm-draft-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .exm-draft { display: inline-flex; align-items: center; gap: 10px; padding: 8px 14px 8px 8px; border-radius: 12px; background: var(--panel); color: var(--text); text-decoration: none; box-shadow: var(--sh-1, none); transition: transform 0.2s var(--out, ease); }
-.exm-draft:hover { transform: translateY(-1px); }
+@media (hover: hover) { .exm-draft:hover { transform: translateY(-1px); } }
 
 /* Assembly: the exam strip on a paper's rail */
 .dr-exam { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 2px 0 4px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, #f5c02a 14%, var(--panel)); }
@@ -134,5 +134,5 @@ a.pgl-tn:hover { text-decoration: underline; }
 .pg-how { margin-top: 6px; max-width: 640px; }
 .pg-how > summary { display: inline-flex; cursor: pointer; font-size: 12.5px; color: var(--accent-text, var(--accent)); list-style: none; }
 .pg-how > summary::-webkit-details-marker { display: none; }
-.pg-how > summary:hover { text-decoration: underline; }
+@media (hover: hover) { .pg-how > summary:hover { text-decoration: underline; } }
 .pg-how p { margin: 6px 0 0; line-height: 1.55; }

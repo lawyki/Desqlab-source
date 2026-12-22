@@ -17,10 +17,12 @@
 .arow { isolation: isolate; overflow: hidden; }
 .arow::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: radial-gradient(380px 150px at 40px 50%, color-mix(in oklch, var(--ac) 13%, transparent), transparent 72%); opacity: 0.9; transition: opacity 0.4s var(--ease); }
 :root[data-theme='dark'] .arow::before { background: radial-gradient(380px 150px at 40px 50%, rgb(var(--a-rgb) / 0.12), transparent 72%); }
-.arow:hover::before { opacity: 1; }
+@media (hover: hover) { .arow:hover::before { opacity: 1; } }
 .ahead .tile { transition: transform 0.4s var(--out), box-shadow 0.4s var(--out); }
-.arow:hover .ahead .tile { transform: translateY(-1px) rotate(-3deg); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3), 0 0 0 5px color-mix(in oklch, var(--ac) 14%, transparent), 0 10px 18px -10px var(--ac); }
-:root[data-theme='dark'] .arow:hover .ahead .tile { box-shadow: 0 0 0 5px rgb(var(--a-rgb) / 0.16), 0 0 22px -4px rgb(var(--a-rgb) / 0.5) !important; }
+@media (hover: hover) {
+  .arow:hover .ahead .tile { transform: translateY(-1px) rotate(-3deg); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3), 0 0 0 5px color-mix(in oklch, var(--ac) 14%, transparent), 0 10px 18px -10px var(--ac); }
+  :root[data-theme='dark'] .arow:hover .ahead .tile { box-shadow: 0 0 0 5px rgb(var(--a-rgb) / 0.16), 0 0 22px -4px rgb(var(--a-rgb) / 0.5) !important; }
+}
 /* a planned area: its tile drained of most colour, its row without the glow */
 .arow.planned::before { opacity: 0.35; }
 .arow.planned .ahead .tile { background: color-mix(in oklch, var(--ac) 30%, var(--panel)); color: color-mix(in oklch, var(--ac) 80%, var(--ink)); box-shadow: none; }
@@ -30,20 +32,22 @@
 /* ready lobbies: raised; hover lifts with the area's glow, a press sinks it */
 a.alob:not(.planned) { background: var(--panel); box-shadow: var(--sh-1); transition: transform 0.35s var(--out), box-shadow 0.35s var(--out), background-color 0.3s var(--ease); }
 a.alob:not(.planned)::after { content: ''; position: absolute; top: 10px; right: 11px; width: 7px; height: 7px; border: solid var(--act, var(--ink)); border-width: 1.6px 1.6px 0 0; transform: translateX(-4px) rotate(45deg); opacity: 0; transition: opacity 0.25s var(--ease), transform 0.35s var(--out); }
-a.alob:not(.planned):hover { transform: translateY(-3px); box-shadow: var(--sh-2), 0 14px 28px -16px color-mix(in oklch, var(--ac) 60%, transparent); }
-a.alob:not(.planned):hover::after { opacity: 0.7; transform: translateX(0) rotate(45deg); }
+@media (hover: hover) {
+  a.alob:not(.planned):hover { transform: translateY(-3px); box-shadow: var(--sh-2), 0 14px 28px -16px color-mix(in oklch, var(--ac) 60%, transparent); }
+  a.alob:not(.planned):hover::after { opacity: 0.7; transform: translateX(0) rotate(45deg); }
+}
 a.alob:not(.planned):active { transform: translateY(-1px) scale(0.985); box-shadow: var(--sh-1); transition-duration: 0.08s; }
-:root[data-theme='dark'] a.alob:not(.planned):hover { box-shadow: var(--sh-2), 0 0 0 1px rgb(var(--a-rgb) / 0.18), 0 14px 32px -14px rgb(var(--a-rgb) / 0.45); }
+@media (hover: hover) { :root[data-theme='dark'] a.alob:not(.planned):hover { box-shadow: var(--sh-2), 0 0 0 1px rgb(var(--a-rgb) / 0.18), 0 14px 32px -14px rgb(var(--a-rgb) / 0.45); } }
 /* the topic cells of a ready lobby take a little more of the area's colour on hover */
 a.alob:not(.planned) .cells i { transition: background-color 0.3s var(--ease), transform 0.35s var(--out); }
-a.alob:not(.planned):hover .cells i:not(.c2):not(.c3) { background: color-mix(in oklch, var(--ac) 22%, var(--track)); }
+@media (hover: hover) { a.alob:not(.planned):hover .cells i:not(.c2):not(.c3) { background: color-mix(in oklch, var(--ac) 22%, var(--track)); } }
 .amap .alob .cells i { animation: map-cell 0.5s var(--out) backwards; }
 .amap .alob .cells i:nth-child(2n) { animation-delay: 0.04s; }
 .amap .alob .cells i:nth-child(3n) { animation-delay: 0.08s; }
 @keyframes map-cell { from { transform: scaleY(0.2); opacity: 0; } }
 /* planned: flat and quiet, no lift; it still opens (the owner keeps his own sets there) */
 a.alob.planned { background: transparent; box-shadow: none; transition: background-color 0.3s var(--ease); }
-a.alob.planned:hover { transform: none; box-shadow: none; background: color-mix(in srgb, var(--panel) 55%, transparent); }
+@media (hover: hover) { a.alob.planned:hover { transform: none; box-shadow: none; background: color-mix(in srgb, var(--panel) 55%, transparent); } }
 a.alob.planned:active { background: color-mix(in srgb, var(--panel) 35%, transparent); }
 a.alob.planned .t { color: var(--muted); font-weight: 500; }
 a.alob.planned.no-tasks .t { color: color-mix(in srgb, var(--muted) 82%, transparent); }
@@ -63,11 +67,13 @@ a.alob.planned.no-tasks .t { color: color-mix(in srgb, var(--muted) 82%, transpa
   radial-gradient(130% 100% at 100% 0%, rgb(var(--a-rgb) / 0.14), transparent 70%); }
 .lobby-card .awm { opacity: 0.16; transition: transform 0.6s var(--out), opacity 0.4s var(--ease); }
 .lobby-card .lc-top .tile { transition: transform 0.4s var(--out), box-shadow 0.4s var(--out); }
-.lobby-card:not(.planned):hover { transform: translateY(-4px); box-shadow: var(--sh-2), 0 20px 36px -22px color-mix(in oklch, var(--ac) 70%, transparent); }
-.lobby-card:not(.planned):hover .awm { transform: translate(-6px, 4px) rotate(-4deg); opacity: 0.22; }
-.lobby-card:not(.planned):hover .lc-top .tile { transform: rotate(-4deg) scale(1.04); }
+@media (hover: hover) {
+  .lobby-card:not(.planned):hover { transform: translateY(-4px); box-shadow: var(--sh-2), 0 20px 36px -22px color-mix(in oklch, var(--ac) 70%, transparent); }
+  .lobby-card:not(.planned):hover .awm { transform: translate(-6px, 4px) rotate(-4deg); opacity: 0.22; }
+  .lobby-card:not(.planned):hover .lc-top .tile { transform: rotate(-4deg) scale(1.04); }
+}
 .lobby-card:not(.planned):active { transform: translateY(-1px) scale(0.99); transition-duration: 0.08s; }
-:root[data-theme='dark'] .lobby-card:not(.planned):hover { box-shadow: var(--sh-2), 0 0 0 1px rgb(var(--a-rgb) / 0.16), 0 20px 40px -20px rgb(var(--a-rgb) / 0.45); }
+@media (hover: hover) { :root[data-theme='dark'] .lobby-card:not(.planned):hover { box-shadow: var(--sh-2), 0 0 0 1px rgb(var(--a-rgb) / 0.16), 0 20px 40px -20px rgb(var(--a-rgb) / 0.45); } }
 /* planned: dimmed, flat, no lift; the tag sits on the progress line, apart from the name */
 .lobby-card.planned { background: color-mix(in srgb, var(--panel) 55%, transparent); box-shadow: none; }
 .lobby-card.planned > :not(.awm) { opacity: 0.72; }
@@ -77,17 +83,16 @@ a.alob.planned.no-tasks .t { color: color-mix(in srgb, var(--muted) 82%, transpa
 :root[data-theme='dark'] .lobby-card.planned .lc-top .tile { background: rgb(var(--a-rgb) / 0.18); color: var(--act); }
 .lobby-card.planned::before { opacity: 0.4; }
 .lobby-card.planned .awm { opacity: 0.08; }
-.lobby-card.planned:hover { background: var(--panel); }
-.lobby-card.planned:hover > :not(.awm) { opacity: 0.9; }
+@media (hover: hover) {
+  .lobby-card.planned:hover { background: var(--panel); }
+  .lobby-card.planned:hover > :not(.awm) { opacity: 0.9; }
+}
 .lobby-card .lc-state { flex: none; padding: 0 8px; border-radius: 999px; font-size: 10.5px; font-weight: 600; line-height: 20px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); background: var(--panel); box-shadow: var(--sh-1); }
 :root[data-theme='dark'] .lc-state { background: var(--hover); box-shadow: none; }
 /* the area's head above its cards: the pictogram tile, a planned area quieter */
 .asec.planned .asec-h .tile { background: color-mix(in oklch, var(--ac) 30%, var(--panel)); color: color-mix(in oklch, var(--ac) 80%, var(--ink)); box-shadow: none; }
 :root[data-theme='dark'] .asec.planned .asec-h .tile { background: rgb(var(--a-rgb) / 0.16); color: var(--act); }
 
-@media (hover: none) {
-  a.alob:not(.planned):hover, .lobby-card:not(.planned):hover { transform: none; }
-}
 @media (prefers-reduced-motion: reduce) {
   .amap .alob .cells i { animation: none; }
   a.alob, .lobby-card, .lobby-card .awm, .ahead .tile { transition: none; }

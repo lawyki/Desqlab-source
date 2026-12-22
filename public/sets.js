@@ -5,6 +5,7 @@ import { leanSummary, studentSteps } from './lean.js'
 import { cleanSkills, markHelp, markMovedOn, recordFirstTry, firstTryOf, firstMajors, majorsOf, shapeOf } from './learning.js'
 import { cleanDoc } from './assembly.js'
 import { cleanOrigin, cleanPlace } from './origins.js'
+import { cleanTitles, titlesOf } from './titles.js'
 
 export const SUBJECT_LIST = ['Mathematics (long)', 'Mathematics (short)', 'Physics', 'Chemistry', 'Biology', 'Other']
 export const COURSES = ['MAA02', 'MAA03', 'MAA04', 'MAA05', 'MAA06', 'MAA07', 'MAA08', 'MAA09', 'MAA10', 'MAA11', 'MAA12', 'MAA18', 'FY1', 'FY2', 'FY3', 'FY4', 'FY5', 'FY6', 'FY7', 'FY8']
@@ -356,6 +357,7 @@ export function taskStatus(t) {
     packRef: t.packRef || undefined,
     originKind: cleanOrigin(t.originKind) || undefined,
     importedAt: typeof t.importedAt === 'string' ? t.importedAt : undefined, // the last time /api/import brought it (Today's activity)
+    titles: titlesOf(t) || undefined, // the title in English and Finnish (public/titles.js)
     // an exam paper in Assembly, and the exam set made from it (Exams lists the papers; no version bump: only new
     // documents can be papers)
     examPaper: t.doc && (t.doc.template === 'exam' || t.doc.exam) ? true : undefined,
@@ -378,6 +380,9 @@ export function creationFields(task, body) {
   const skills = cleanSkills(body.skills)
   if (skills) task.skills = skills
   else delete task.skills
+  const titles = cleanTitles(body.titles, task.title)
+  if (titles) task.titles = titles
+  else delete task.titles
   // where the task comes from (public/origins.js): book, yo or web; Desq's own tasks have none
   const origin = cleanOrigin(body.originKind)
   if (origin) task.originKind = origin

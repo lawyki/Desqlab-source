@@ -20,6 +20,7 @@ const TOOL = {
           properties: {
             number: { type: 'string', description: 'The task number or label as in the file (e.g. "3", "2.4", "B7"); "1", "2", ... if the file has none.' },
             title: { type: 'string', description: 'A short English title describing the task, e.g. "Extreme values of a cubic".' },
+            titleFi: { type: 'string', description: 'The same title in Finnish (only when statementFi is asked for).' },
             statement: { type: 'string', description: 'The full task statement. Formulas in LaTeX between $...$. Paragraphs separated by a blank line.' },
             statementFi: { type: 'string', description: 'The same statement in Finnish (only when asked for), with correct Finnish math terms.' },
             maxPoints: { type: 'integer', description: 'Points for the task if the file says; otherwise 12.' },
@@ -55,7 +56,7 @@ function system(bilingual) {
 - One task per exercise. Keep the sub-parts of one exercise (a), b), c) ...) together in the same task: the shared introduction goes in statement and each sub-part in parts, with its own statement, points and solution.
 - Copy each statement faithfully and completely, with all numbers and conditions. Do not solve anything and do not invent tasks. Skip pure theory, examples that are already worked through, and headings.
 - Write every formula in LaTeX between $...$ (standard LaTeX that MathJax understands: \\frac, \\sqrt, ^, _, \\int, \\lim, \\cdot, \\le ...). Plain words stay outside the $...$.
-- ${bilingual ? 'statement is in English (translate it if the file is in Finnish or another language) and statementFi is the same task in Finnish, with the correct Finnish math terms (derivaatta, kulmakerroin, määrätty integraali, nollakohta, määrittelyjoukko ...).' : 'statement is in the language of the file. Leave statementFi out.'}
+- ${bilingual ? 'statement is in English (translate it if the file is in Finnish or another language) and statementFi is the same task in Finnish, with the correct Finnish math terms (derivaatta, kulmakerroin, määrätty integraali, nollakohta, määrittelyjoukko ...); titleFi is the title in Finnish.' : 'statement is in the language of the file. Leave statementFi and titleFi out.'}
 - If the file also gives the answer, a solution or marking notes for a task, put them in solution; otherwise leave solution empty. Never put them in the statement.
 - If a task refers to a figure you cannot reproduce, describe the figure briefly in the statement in square brackets.
 - If the file has no tasks at all, return an empty list.
@@ -107,6 +108,7 @@ export function cleanFound(t, i, bilingual) {
   return {
     number: String(t.number || i + 1).slice(0, 20),
     title: String(t.title || `Task ${i + 1}`).slice(0, 200),
+    titleFi: bilingual ? String(t.titleFi || '').slice(0, 200) : '',
     statement: String(t.statement || ''),
     statementFi: bilingual ? String(t.statementFi || '') : '',
     maxPoints: parts.length > 1 && sum > 0 ? Math.min(60, sum) : Math.max(1, Math.min(60, Math.round(Number(t.maxPoints) || 12))),

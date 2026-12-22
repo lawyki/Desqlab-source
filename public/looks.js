@@ -10,6 +10,7 @@
 //   lookLocked(), lockLook(on)          lookSwitch() -> element, Paper · Night
 //   NIGHT: the colours of the Night look, for drawing on a canvas
 //   latticePicture({ S, sample, ... }) -> a canvas drawn as dots on the lattice
+import { holdScroll } from './holdscroll.js'
 
 const KEY = 'desq-viz-look' // a look picked by hand, with the theme it was picked in: 'night@light'
 export const LOCK_KEY = 'desq-viz-look-lock' // the look that stays, whatever the theme: 'paper' or 'night'
@@ -141,6 +142,7 @@ export function pickMenu(btn, items, pick) {
   const m = document.createElement('div')
   m.className = 'viz-menu'
   m.setAttribute('role', 'menu')
+  holdScroll(m)
   m.innerHTML = items.map(([id, name, note]) => `<button type="button" role="menuitem" data-pick="${id}"><b>${name}</b><span>${note}</span></button>`).join('')
   const r = btn.getBoundingClientRect()
   m.style.left = `${Math.max(8, Math.min(window.innerWidth - 248, r.right - 240))}px`

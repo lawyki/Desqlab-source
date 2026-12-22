@@ -27,7 +27,7 @@ export function quietLinks(route = () => null) {
     a.removeAttribute('href')
   }
   const at = (e, sel) => e.target.closest?.(sel)
-  document.addEventListener('pointerover', (e) => quiet(at(e, 'a[href]')), { passive: true })
+  document.addEventListener('pointerover', (e) => e.pointerType !== 'touch' && quiet(at(e, 'a[href]')), { passive: true })
   document.addEventListener('pointerout', (e) => {
     const a = at(e, 'a[data-qhref]')
     // while the browser carries a page across (morph.js) the pointer is over its pictures, not off the link

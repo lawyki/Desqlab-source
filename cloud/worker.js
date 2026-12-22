@@ -21,6 +21,8 @@ import * as Session from './session.mjs'
 import { driveClient, syncPass } from '../public/drivesync.js'
 import { FIELDS as VERSION_FIELDS, KEY_RE, isFork, keyToIso, planSave, pruneKeys } from '../public/versions.js'
 import { searchDoc } from '../public/search.js'
+import { cleanTitles, titlesOf, needsTitles } from '../public/titles.js'
+import { makeTitles, TITLES_AT_ONCE } from '../server/titles.mjs'
 import { readDerived } from './derived.mjs'
 import { isAppPath } from '../public/paths.js'
 import { sentMatchesSaved, NOT_SAVED } from '../public/answer.js'
@@ -1409,6 +1411,27 @@ async function handleData(path, request, env, ctx) {
     return pair(target(saved.task))
   }
 
+  // the titles of these tasks in English and Finnish (public/titles.js), for those that have only one. The title itself
+  // and updatedAt stay as they are: nothing is synced to Drive again, and an edit being typed is not a clash.
+  if (path === '/api/titles' && method === 'POST') {
+    if (!env.isOwner) return json({ error: 'Translation is only available to the notebook owner.' }, 403)
+    const body = await request.json().catch(() => ({}))
+    const ids = [...new Set(Array.isArray(body.ids) ? body.ids : [])].filter((id) => typeof id === 'string' && ID_RE.test(id)).slice(0, TITLES_AT_ONCE)
+    const tasks = (await readJsonKeys(env, ids.map(taskKey))).filter((t) => t?.id)
+    const made = await makeTitles(tasks.filter(needsTitles), { apiKey: env.ANTHROPIC_API_KEY || (env.DEV_ANTHROPIC_URL ? 'dev' : ''), model: env.TRANSLATE_MODEL || env.CLAUDE_MODEL, baseUrl: env.DEV_ANTHROPIC_URL })
+    const titles = {}
+    for (const t of tasks) if (!needsTitles(t) && titlesOf(t)) titles[t.id] = titlesOf(t)
+    await eachOf([...made.keys()], async (id) => {
+      const saved = await saveTask(env, id, (t) => {
+        const now = cleanTitles(made.get(id), t.title) // the title was edited meanwhile: these are not its titles
+        if (!now) return false
+        t.titles = now
+      })
+      if (saved.task && titlesOf(saved.task)) titles[id] = titlesOf(saved.task)
+    })
+    return json({ titles })
+  }
+
   // a study file from the user's own Google Drive -> separate tasks (the browser reads the file and sends its content)
   if (path === '/api/drive-import' && method === 'POST') {
     const body = await request.json().catch(() => ({}))
@@ -1469,6 +1492,8 @@ async function handleData(path, request, env, ctx) {
           p.promptFiHash = await sha256Hex(p.promptHtmlFi)
         }
       }
+      const titles = x.titleFi ? cleanTitles({ en: x.title, fi: x.titleFi }, x.title) : null
+      if (titles) task.titles = titles
       if (task.promptHtmlFi) await markInSync(task)
       await writeTask(env, task)
       created.push(summary(task))
@@ -1725,6 +1750,9 @@ async function handleData(path, request, env, ctx) {
       const old = await readTask(env, t.id)
       if (t.gradingMode !== 'scored') delete t.gradingMode
       if (t.allowStepCheck !== true) delete t.allowStepCheck
+      const titles = cleanTitles(t.titles, t.title) || cleanTitles(old?.titles, t.title)
+      if (titles) t.titles = titles
+      else delete t.titles
       protectScored(old, t) // an official grading can't be changed or cleared
       // membership comes from the sets: keep the stored one unless this import says otherwise
       if (!t.setId && old?.setId) t.setId = old.setId

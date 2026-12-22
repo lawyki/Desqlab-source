@@ -20,7 +20,7 @@
 .lens-modes { padding: 2px; }
 .lens-modes button { min-height: 26px; padding: 0 10px; font-size: var(--fs-sm); }
 .lens-head .ibtn { width: 28px; height: 28px; color: var(--muted); }
-.lens-head .ibtn:hover { color: var(--ink); }
+@media (hover: hover) { .lens-head .ibtn:hover { color: var(--ink); } }
 
 .lens-body { display: flex; flex-direction: column; gap: 8px; padding: 4px 12px 12px; overflow-y: auto; min-height: 0; }
 .lens-body[hidden] { display: none; }
@@ -65,7 +65,7 @@
 .lens-it .viz-reading { order: 3; }
 
 .lens-grip { position: absolute; right: 2px; bottom: 2px; width: 16px; height: 16px; cursor: nwse-resize; touch-action: none; background: radial-gradient(circle, var(--muted) 1.1px, transparent 1.4px) 0 0 / 5px 5px; -webkit-mask: linear-gradient(135deg, transparent 50%, #000 50%); mask: linear-gradient(135deg, transparent 50%, #000 50%); opacity: 0.55; }
-.lens-grip:hover { opacity: 0.9; }
+@media (hover: hover) { .lens-grip:hover { opacity: 0.9; } }
 
 /* the Lens button in a task's ribbon and on a lobby page */
 .lens-btn .lens-mark, .lens-open .lens-mark { width: 16px; height: 16px; margin-right: 2px; }

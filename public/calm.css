@@ -77,7 +77,7 @@
 .cells i.c2 { background: var(--a-mid); }
 .plantag { box-shadow: none; background: var(--hover); color: var(--muted); }
 a.alob { transition: transform 0.3s var(--out), box-shadow 0.3s var(--out), background-color 0.3s var(--ease); }
-a.alob:hover { transform: translateY(-2px); box-shadow: var(--sh-2); }
+@media (hover: hover) { a.alob:hover { transform: translateY(-2px); box-shadow: var(--sh-2); } }
 
 /* ---------------------------------------------------------------- lobby cards (the Cards view) */
 .unitag { background: color-mix(in srgb, #653eae 12%, var(--panel)); color: #4f2d96; }
@@ -164,7 +164,7 @@ a.alob:hover { transform: translateY(-2px); box-shadow: var(--sh-2); }
 .lvcard .lh span:not(.lvcap):not(.st):not(.lvchip):not(.md) { color: var(--muted); opacity: 1; }
 .lvcard .lh .st { color: var(--ink-2); }
 .lvcard .lvset { transition: transform 0.3s var(--out), box-shadow 0.3s var(--out); }
-.lvcard .lvset:hover { transform: translateY(-1px); box-shadow: var(--sh-2); }
+@media (hover: hover) { .lvcard .lvset:hover { transform: translateY(-1px); box-shadow: var(--sh-2); } }
 .tnav .trowl.on { background: var(--hover); color: var(--ink); }
 .tnav .tk i.u { background: color-mix(in srgb, var(--lc) 35%, var(--track)); }
 
@@ -187,7 +187,7 @@ a.alob:hover { transform: translateY(-2px); box-shadow: var(--sh-2); }
   -webkit-mask-image: radial-gradient(70% 90% at 100% 100%, #000, transparent 70%); mask-image: radial-gradient(70% 90% at 100% 100%, #000, transparent 70%); }
 :root[data-theme='dark'] .quest.first::after { background-image: radial-gradient(circle, rgb(0 0 0 / 0.22) 1.1px, transparent 1.5px); }
 .quest.first .go { transition: transform 0.3s var(--out); display: inline-block; }
-.quest.first:hover .go { transform: translateX(3px); }
+@media (hover: hover) { .quest.first:hover .go { transform: translateX(3px); } }
 /* Your map: each tier has its own step of the area colour, far enough apart to tell at a glance. The mechanical
    tiers M and M2 sit on the grey field (technique), the ladder I, II, III on the panel, deeper with each rung. */
 .cell.lvt-m { --deep: color-mix(in srgb, var(--ac) 12%, var(--field)); --tone: color-mix(in srgb, var(--ac) 6%, var(--field)); }
@@ -207,7 +207,7 @@ a.alob:hover { transform: translateY(-2px); box-shadow: var(--sh-2); }
 @media (max-width: 760px) { .map-card .trow { grid-template-columns: minmax(0, 1fr) repeat(var(--lvn, 5), 28px); } .map-card .trow.h .lvh { justify-content: center; } }
 .cell.part, .cell.next { background: var(--field); }
 .cell.full, :root[data-theme='dark'] .cell.full { background: var(--deep); color: var(--ink); font-weight: 600; }
-.cell.full:hover { box-shadow: 0 6px 14px -8px rgb(var(--shc) / 0.35); }
+@media (hover: hover) { .cell.full:hover { box-shadow: 0 6px 14px -8px rgb(var(--shc) / 0.35); } }
 .cell.full.low .sc::before { background: var(--warn); }
 
 /* ---------------------------------------------------------------- glass where things float */

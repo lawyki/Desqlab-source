@@ -12,6 +12,7 @@
 // Desq), in the account (/api/prefs), so it follows the reader to every device.
 
 import { langs, langName } from './langs.js'
+import { holdScroll } from './holdscroll.js'
 
 const LKEY = 'desq-layout'
 const WIDE_Q = '(min-width: 1281px)'
@@ -660,6 +661,7 @@ function makeTopUi() {
   slot.prepend(topUi)
   const add = topUi.querySelector('.ts-add')
   const pop = topUi.querySelector('.ts-pop')
+  holdScroll(pop)
   add.addEventListener('click', () => {
     pop.hidden = !pop.hidden
     add.setAttribute('aria-expanded', String(!pop.hidden))
@@ -983,6 +985,7 @@ function makeUi() {
       }
     }
   })
+  holdScroll(ui.querySelector('.ar-pop'))
   ui.querySelector('.ar-pop').addEventListener('click', (e) => {
     const b = e.target.closest('[data-add]')
     if (!b) return

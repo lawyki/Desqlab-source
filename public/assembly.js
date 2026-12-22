@@ -274,3 +274,19 @@ export function examPaperHtml(tasks) {
     .map((t, i) => `${headingHtml(`${String(t.title || `Task ${i + 1}`).trim()} (${Number(t.maxPoints) || EXAM_POINTS} p)`)}<br>${String(t.promptHtml || '').replace(NO_MARKS, '') || ''}<br>`)
     .join('<br>')
 }
+
+// Where to end a preview so that no row is cut through. boxes: [top, bottom] of every piece of text and formula;
+// pieces that share height are one row (a fraction and the words beside it). Rows are taken while they end within
+// `room`; the first is always taken. { height, more }: the height that shows them, and whether rows are left out.
+export function wholeRows(boxes, room) {
+  const rows = []
+  for (const [top, bottom] of [...boxes].sort((a, b) => a[0] - b[0])) {
+    const last = rows[rows.length - 1]
+    // text boxes of neighbouring rows may touch by a pixel or two
+    if (last && top < last[1] - 3) last[1] = Math.max(last[1], bottom)
+    else rows.push([top, bottom])
+  }
+  let n = rows.length ? 1 : 0
+  while (n < rows.length && rows[n][1] <= room) n++
+  return { height: n ? Math.ceil(rows[n - 1][1]) : 0, more: n < rows.length }
+}

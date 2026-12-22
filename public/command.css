@@ -102,10 +102,11 @@ html.i18n-wait body { visibility: hidden; animation: i18n-show 0s linear 1.2s fo
 .settings-view .set-account .who { padding: 0; white-space: normal; }
 .set-account-acts { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .set-layout { display: grid; grid-template-columns: 184px minmax(0, 1fr); gap: 24px; align-items: start; }
-.set-nav { position: sticky; top: 12px; display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 0; margin: 0; }
+/* always under .settings-view: a task's Previous | Next strip (#set-nav) has the class set-nav too, and must not stick or stack */
+.settings-view .set-nav { position: sticky; top: 12px; display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 0; margin: 0; }
 .settings-view .set-nav a { width: auto; max-width: none; min-width: 0; margin: 0; overflow: visible; white-space: nowrap; justify-content: flex-start; display: flex; align-items: center; gap: 9px; padding: 7px 10px; border-radius: var(--r-ctl); font-size: var(--fs-md); color: var(--ink-2); text-decoration: none; transition: background-color 120ms var(--ease), color 120ms var(--ease); }
-.set-nav a .ic { color: var(--muted); }
-@media (hover: hover) { .set-nav a:hover { background: var(--hover); color: var(--ink); } }
+.settings-view .set-nav a .ic { color: var(--muted); }
+@media (hover: hover) { .settings-view .set-nav a:hover { background: var(--hover); color: var(--ink); } }
 .set-body { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .set-sec { padding: 6px 0; scroll-margin-top: 16px; }
 .set-sec-h { display: flex; align-items: center; gap: 8px; margin: 0; padding: 12px 18px 6px; font-size: var(--eb-fs); font-weight: var(--eb-fw); letter-spacing: var(--eb-ls); text-transform: uppercase; color: var(--muted); }
@@ -139,8 +140,8 @@ html.i18n-wait body { visibility: hidden; animation: i18n-show 0s linear 1.2s fo
 .set-fine { margin: 14px 2px 0; }
 @media (max-width: 900px) {
   .set-layout { grid-template-columns: minmax(0, 1fr); }
-  .set-nav { position: static; flex-direction: row; overflow-x: auto; gap: 4px; padding-bottom: 2px; }
-  .set-nav a { white-space: nowrap; }
+  .settings-view .set-nav { position: static; flex-direction: row; overflow-x: auto; gap: 4px; padding-bottom: 2px; }
+  .settings-view .set-nav a { white-space: nowrap; }
   .set-account { grid-template-columns: auto minmax(0, 1fr); }
   .set-account-acts { grid-column: 1 / -1; justify-content: flex-start; }
 }

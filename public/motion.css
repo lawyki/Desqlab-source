@@ -104,7 +104,8 @@ html.dq-still .btn:active:not(:disabled), html.dq-still .lit-pill:active { trans
    the logo's corner while its rows arrive from the left, each mark turning into place. Closing plays it back, faster.
    The logo's turn is a transition, so pointing away half-way simply turns it back. */
 .brand .logo { transition: transform 0.75s var(--out), box-shadow 0.5s var(--out), background-color 0.4s var(--ease); will-change: transform; }
-.brandbox.open .brand .logo, .brandbox.open .brand:hover .logo { transform: translate(3px, 10px) rotate(-372deg) scale(1.1); }
+.brandbox.open .brand .logo { transform: translate(3px, 10px) rotate(-372deg) scale(1.1); }
+@media (hover: hover) { .brandbox.open .brand:hover .logo { transform: translate(3px, 10px) rotate(-372deg) scale(1.1); } }
 .brandbox.closing .brand .logo { transition-duration: 0.55s; }
 .brand .wm, .brand-more { transition: opacity 0.22s var(--ease), transform 0.45s var(--out), color 0.2s var(--ease), background-color 0.2s var(--ease); }
 .brandbox.open .brand .wm, .brandbox.open .brand-more { opacity: 0; transform: translateX(18px); }
@@ -123,14 +124,15 @@ html.dq-still .btn:active:not(:disabled), html.dq-still .lit-pill:active { trans
 .brandbox.open .sm-foot { animation: dq-fade 0.4s var(--ease) 0.22s backwards; }
 .brandbox.closing .sm-list button, .brandbox.closing .sm-list .sm-tile, .brandbox.closing .sm-foot { animation: none; }
 .sm-list button { transition: background-color var(--m-touch) ease; }
-.sm-list button:hover .sm-tile { transform: rotate(-8deg) scale(1.06); }
+@media (hover: hover) { .sm-list button:hover .sm-tile { transform: rotate(-8deg) scale(1.06); } }
 .sm-tile { transition: transform 0.45s var(--out); }
 @media (max-width: 760px) {
   .space-menu { left: -6px; top: 46px; transform-origin: 16px -10px; }
-  .brandbox.open .brand .logo, .brandbox.open .brand:hover .logo { transform: rotate(-372deg) scale(1.08); }
+  .brandbox.open .brand .logo { transform: rotate(-372deg) scale(1.08); }
+  @media (hover: hover) { .brandbox.open .brand:hover .logo { transform: rotate(-372deg) scale(1.08); } }
   .brandbox.open .brand .wm { opacity: 1; transform: none; }
 }
-@media (prefers-reduced-motion: reduce) { .brandbox.open .brand .logo, .brandbox.open .brand:hover .logo { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .brandbox.open .brand .logo { transform: none; } @media (hover: hover) { .brandbox.open .brand:hover .logo { transform: none; } } }
 html.dq-still .brandbox.open .brand .logo { transform: none; }
 /* the marks in the menu carry the spaces' new colours */
 
@@ -138,7 +140,8 @@ html.dq-still .brandbox.open .brand .logo { transform: none; }
    pointing at the logo turns it once where it stands, and a slim column grows out of its underside holding the
    marks of the spaces, each turning into place, its name beside it. No panel of text, no keys, no footer links
    except the sidebar switch. The name of the app stays where it is. */
-.brandbox.open .brand .logo, .brandbox.open .brand:hover .logo { transform: rotate(-360deg) scale(1.06); }
+.brandbox.open .brand .logo { transform: rotate(-360deg) scale(1.06); }
+@media (hover: hover) { .brandbox.open .brand:hover .logo { transform: rotate(-360deg) scale(1.06); } }
 .brandbox.open .brand .wm { opacity: 1; transform: none; }
 .brandbox.open .brand-more { opacity: 1; transform: rotate(180deg); pointer-events: auto; }
 .space-menu { top: calc(100% + 6px); left: -6px; width: 206px; padding: 4px; border-radius: var(--r-card); transform-origin: 20px -22px; }
@@ -160,4 +163,4 @@ html.dq-still .brandbox.open .brand .logo { transform: none; }
 .sm-list button[aria-pressed='true'] { background: color-mix(in srgb, var(--accent-soft) 80%, transparent); }
 .sm-foot { margin-top: 3px; padding-top: 3px; }
 .sm-foot .sm-row { min-height: 32px; }
-@media (max-width: 760px) { .space-menu { left: -6px; top: calc(100% + 6px); transform-origin: 20px -22px; } .brandbox.open .brand .logo, .brandbox.open .brand:hover .logo { transform: rotate(-360deg) scale(1.06); } }
+@media (max-width: 760px) { .space-menu { left: -6px; top: calc(100% + 6px); transform-origin: 20px -22px; } .brandbox.open .brand .logo { transform: rotate(-360deg) scale(1.06); } @media (hover: hover) { .brandbox.open .brand:hover .logo { transform: rotate(-360deg) scale(1.06); } } }

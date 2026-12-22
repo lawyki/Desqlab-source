@@ -20,22 +20,22 @@
 .a-modern { --t1: #16ad83; --t2: #045c46; }
 
 .tile.tile.tile.tile:has(> .gi):not(:is(.aband, .arow, .lobby-card).lit .tile, .pgn-top .tile) {
-  --sheen: linear-gradient(118deg, transparent 57%, rgb(255 255 255 / 0.15) 57.6%);
+  --sheen: linear-gradient(118deg, transparent 57%, rgb(255 255 255 / 0.15) calc(57% + 1px));
   --cut: var(--t2);
   color: #fff; opacity: 1;
   background: var(--sheen), linear-gradient(150deg, var(--t1), var(--t2));
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.4), 0 6px 12px -8px var(--t2) !important;
 }
 :is(.a-calculus, .a-electromagnetism) .tile.tile.tile.tile:has(> .gi:not(.uni)):not(:is(.aband, .arow, .lobby-card).lit .tile, .pgn-top .tile), :is(.a-calculus, .a-electromagnetism).tile.tile.tile.tile:has(> .gi:not(.uni)):not(:is(.aband, .arow, .lobby-card).lit .tile, .pgn-top .tile) {
-  --sheen: linear-gradient(118deg, transparent 57%, rgb(255 255 255 / 0.3) 57.6%); --cut: #2a2000; color: #2a2000;
+  --sheen: linear-gradient(118deg, transparent 57%, rgb(255 255 255 / 0.3) calc(57% + 1px)); --cut: #2a2000; color: #2a2000;
 }
 .tile.tile.tile.tile:has(> .gi.uni):not(:is(.aband, .arow, .lobby-card).lit .tile, .pgn-top .tile) { --t1: #8f64de; --t2: #46218f; }
 /* an area: the cuts and the light */
 .tile.tile.tile.tile:has(> .gi.area):not(:is(.aband, .arow, .lobby-card).lit .tile, .pgn-top .tile) {
   --glow: 60%; --band: 0.3; --edge: 0.16; --facet: rgb(0 0 0 / 0.14);
   background:
-    linear-gradient(118deg, transparent 70%, rgb(255 255 255 / var(--band)) 70.6% 83%, rgb(255 255 255 / var(--edge)) 83.6%),
-    linear-gradient(62deg, var(--facet) 27%, transparent 27.6%),
+    linear-gradient(118deg, transparent 70%, rgb(255 255 255 / var(--band)) calc(70% + 1px) 83%, rgb(255 255 255 / var(--edge)) calc(83% + 1px)),
+    linear-gradient(62deg, var(--facet) 27%, transparent calc(27% + 1px)),
     linear-gradient(150deg, var(--t1), var(--t2));
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.55), 0 0 14px -3px color-mix(in srgb, var(--t1) var(--glow), transparent), 0 9px 19px -7px var(--t1) !important;
 }
@@ -47,8 +47,12 @@
 .lobby-card.lit .lc-name .lc-title { align-self: center; min-width: 0; }
 .lobby-card.lit .lc-name .tile { width: 44px; height: 44px; border-radius: 12px; background: rgb(255 255 255 / 0.16); color: #fff; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28), 0 10px 20px -12px rgb(var(--lit-deep) / 0.8); }
 
-/* ---------------------------------------------------------------- the drawing */
-.gi { display: block; width: 74%; height: 74%; overflow: visible; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+/* ---------------------------------------------------------------- the drawing
+   Sharp on a screen with one pixel per point too (lawyki's PC, 22 Dec 2026): the drawing is a whole, even number of pixels
+   wide, so it sits on the pixels of its (even) tile, the cuts of a tile fade over one pixel instead of making steps, and
+   the lines grow as the tile shrinks, so that a main line keeps close to two pixels. */
+.tile:has(> .gi) { container: gi / inline-size; }
+.gi { display: block; width: 78%; width: round(78%, 2px); height: auto; aspect-ratio: 1; overflow: visible; fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .gi .L { stroke: currentColor; stroke-width: 2.5; }
 .gi .L.m { stroke-width: 1.9; }
 .gi .B { stroke: currentColor; stroke-width: 1.7; opacity: 0.55; }
@@ -65,18 +69,32 @@
 .gi .D.cut { fill: var(--cut, rgb(var(--lit-deep, 10 85 196))); }
 .gi .G { stroke: currentColor; stroke-width: calc(0.5px * var(--k)); }
 .gi .G.bold { stroke-width: calc(1.5px * var(--k)); }
-.gi .G.glass { fill: url(#gi-x); stroke: url(#gi-x); }
-/* small tiles: thicker lines, no hairlines */
-.tile.s .gi .L { stroke-width: 3.7; }
-.tile.s .gi .L.m { stroke-width: 2.8; }
-.tile.s .gi .T { display: none; }
-.tile.s .gi .B { stroke-width: 2.4; opacity: 0.62; }
-.tile.s .gi .H { stroke-width: 2.3; stroke-dasharray: 3 4.2; }
-.tile.s .gi .D { stroke: currentColor; stroke-width: 1.2; }
-.tile.s .gi .D.q { stroke-width: 0.4; }
-.tile.s .gi .D.cut { stroke: none; }
-.tile.s .gi .G { stroke-width: calc(1.5px * var(--k)); }
-.tile.s .gi .G.bold { stroke-width: calc(3px * var(--k)); }
-.tile.s .gi .G.glass { fill: currentColor; stroke: currentColor; }
-.tile.s .gi .P { stroke-width: 2.2; }
-.tile.s .gi .P:not(.lo, .fade) { opacity: 1; }
+@container gi (max-width: 50px) {
+  .gi .L { stroke-width: 3; }
+  .gi .L.m { stroke-width: 2.4; }
+  .gi .B { stroke-width: 2.1; opacity: 0.62; }
+  .gi .T { stroke-width: 1.5; }
+  .gi .H { stroke-width: 2.1; opacity: 0.8; stroke-dasharray: 2.6 3.8; }
+  .gi .P { stroke-width: 1.5; }
+  .gi .G { stroke-width: calc(1px * var(--k)); }
+  .gi .G.bold { stroke-width: calc(1.7px * var(--k)); }
+}
+/* small tiles: no hairlines */
+@container gi (max-width: 36px) {
+  .gi .L { stroke-width: 3.9; }
+  .gi .L.m { stroke-width: 3; }
+  .gi .T { display: none; }
+  .gi .B { stroke-width: 2.8; opacity: 0.68; }
+  .gi .H { stroke-width: 2.6; stroke-dasharray: 3 4.4; }
+  .gi .D { stroke: currentColor; stroke-width: 1.4; }
+  .gi .D.q { stroke-width: 0.4; }
+  .gi .D.cut { stroke: none; }
+  .gi .G { stroke-width: calc(1.8px * var(--k)); }
+  .gi .G.bold { stroke-width: calc(2.6px * var(--k)); }
+  .gi .P { stroke-width: 2.2; }
+  .gi .P:not(.lo, .fade) { opacity: 1; }
+}
+@container gi (max-width: 25px) {
+  .gi .L { stroke-width: 4.1; }
+  .gi .L.m { stroke-width: 3.3; }
+}

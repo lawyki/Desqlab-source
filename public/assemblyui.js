@@ -6,6 +6,7 @@
 import * as A from './assembly.js'
 import * as Display from './display.js'
 import * as Formulas from './formulas.js'
+import { titleIn } from './titles.js'
 
 let deps = null
 const $ = (sel) => document.querySelector(sel)
@@ -34,6 +35,8 @@ async function pool(items, n, fn) {
   }))
 }
 const byNewest = (a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || '')
+const nameOf = (t) => titleIn(t, deps.lang())
+const partsOf = (task) => A.answerParts({ ...task, title: nameOf(task) })
 const docRows = () => deps.tasks().filter(A.isDoc).sort(byNewest)
 const partRows = () => deps.tasks().filter((t) => !A.isDoc(t) && t.answered).sort(byNewest)
 const scoreText = (r) => (r.lastScore != null ? `${r.lastScore} / ${r.maxPoints}` : 'not graded')
@@ -73,8 +76,8 @@ function docCard(row, task) {
 function partRow(r) {
   const sp = spaceOf(r.subject)
   return `<button type="button" class="asm-part" data-asm-from="${esc(r.id)}" title="Start a new document with this answer in it">
-    <span class="tile s sp-${sp}" aria-hidden="true">${GLYPH[sp]}</span>
-    <span class="asm-part-text"><b>${esc(r.title || 'Untitled task')}</b><span class="muted small">${SPACE[sp]} · ${esc(scoreText(r))}</span></span>
+    <span class="asm-tile" aria-hidden="true">${GLYPH[sp]}</span>
+    <span class="asm-part-text"><b>${esc(nameOf(r) || 'Untitled task')}</b><span class="muted small">${SPACE[sp]} · ${esc(scoreText(r))}</span></span>
     <span class="asm-part-go" aria-hidden="true">+</span></button>`
 }
 
@@ -148,7 +151,7 @@ export async function newDoc(template = 'blank', fromTask = null, opts = {}) {
     let html = opts.html ?? A.templateHtml(tpl.id)
     let doc = tpl.id === 'blank' && !opts.doc ? null : { ...(tpl.id === 'blank' ? {} : { template: tpl.id }), ...(opts.doc || {}) }
     if (fromTask) {
-      for (const part of A.answerParts(await getFull(fromTask))) {
+      for (const part of partsOf(await getFull(fromTask))) {
         const placed = A.placedHtml(part)
         if (!placed) continue
         html = html ? `${html}<br>${placed}<br>` : `${placed}<br>`
@@ -254,7 +257,7 @@ function goToHeading(i) {
 // ---------------------------------------------------------------- the parts rail
 const railRows = () => {
   const q = ui.query.trim().toLowerCase()
-  return partRows().filter((r) => !q || `${r.title} ${r.source || ''} ${r.subject}`.toLowerCase().includes(q))
+  return partRows().filter((r) => !q || `${r.title} ${nameOf(r)} ${r.source || ''} ${r.subject}`.toLowerCase().includes(q))
 }
 const formulaRows = () => {
   const fi = deps.lang() === 'fi'
@@ -299,14 +302,34 @@ function renderExamStrip() {
     <span class="dr-exam-go">${set ? `<a class="btn small exam-go" href="#set=${esc(set.id)}" data-exam-open="${esc(set.id)}">Open the exam</a>` : ''}
     <button type="button" class="btn small ${set ? 'ghost' : 'exam-go'}" data-exam-make${tasks.length ? '' : ' disabled'} title="Make a timed exam set in Exams, one task per section">${set ? 'Make another' : 'Make exam set'}</button></span></div>`
 }
+// A preview shows whole rows only: as many as fit in PREVIEW_H, and at least the first. Formulas get their size
+// after they are in the page, so it is worked out again whenever the lines change size.
+const PREVIEW_H = 88
+function clipPreview(lines) {
+  const clip = lines.parentElement
+  if (!clip || !lines.clientWidth) return
+  // a formula wider than the card is made smaller as a whole, not left in a box of its old height
+  for (const img of lines.querySelectorAll('img')) {
+    if (img.naturalHeight && (img.naturalWidth / img.naturalHeight) * img.offsetHeight > lines.clientWidth + 1) img.style.height = 'auto'
+  }
+  const top = lines.getBoundingClientRect().top
+  const range = document.createRange()
+  range.selectNodeContents(lines)
+  const boxes = [...range.getClientRects(), ...[...lines.querySelectorAll('img')].map((i) => i.getBoundingClientRect())]
+  const cut = A.wholeRows(boxes.filter((b) => b.width && b.height).map((b) => [b.top - top, b.bottom - top]), PREVIEW_H)
+  clip.style.maxHeight = cut.more ? `${cut.height}px` : 'none'
+  clip.parentElement.classList.toggle('more', cut.more)
+}
 function renderRailList() {
   const list = $('#dr-list')
   if (!list) return
   ui.seen?.disconnect()
+  ui.sized?.disconnect()
+  ui.sized = typeof ResizeObserver === 'function' ? new ResizeObserver((entries) => entries.forEach((e) => clipPreview(e.target))) : null
   if (ui.tab === 'formulas') {
     const rows = formulaRows()
     list.innerHTML = rows.length
-      ? rows.map((f) => `<article class="dr-card"><div class="dr-top"><span class="tile s sp-sheet" aria-hidden="true">∑</span><b>${esc(f.name)}</b></div>
+      ? rows.map((f) => `<article class="dr-card"><div class="dr-top"><span class="asm-tile" aria-hidden="true">∑</span><b>${esc(f.name)}</b></div>
         <div class="dr-prev"><img src="${esc(deps.formulaSrc(f.tex))}" alt="${esc(f.tex)}" loading="lazy" /></div>
         <div class="dr-foot"><span class="muted small">${esc(f.sec)}</span><button type="button" class="btn small dr-place" data-dr-formula="${esc(f.tex)}" data-name="${esc(f.name)}">Place</button></div></article>`).join('')
       : '<p class="asm-empty">No formula matches.</p>'
@@ -319,7 +342,7 @@ function renderRailList() {
   }
   list.innerHTML = rows.slice(0, 40).map((r) => {
     const sp = spaceOf(r.subject)
-    return `<article class="dr-card" data-task="${esc(r.id)}"><div class="dr-top"><span class="tile s sp-${sp}" aria-hidden="true">${GLYPH[sp]}</span><b>${esc(r.title || 'Untitled task')}</b></div>
+    return `<article class="dr-card" data-task="${esc(r.id)}"><div class="dr-top"><span class="asm-tile" aria-hidden="true">${GLYPH[sp]}</span><b>${esc(nameOf(r) || 'Untitled task')}</b></div>
       <div class="dr-prev wait"></div>
       <div class="dr-foot"><span class="muted small">${SPACE[sp]} · ${esc(scoreText(r))}</span><a class="dr-open" href="#${esc(r.id)}" data-dr-open="${esc(r.id)}" title="Open this task">Open</a><button type="button" class="btn small dr-place" data-dr-place="${esc(r.id)}">Place</button></div></article>`
   }).join('')
@@ -328,9 +351,12 @@ function renderRailList() {
   const show = async (card) => {
     const prev = card.querySelector('.dr-prev')
     try {
-      const parts = A.answerParts(await getFull(card.dataset.task))
+      const parts = partsOf(await getFull(card.dataset.task))
       const lines = parts.flatMap((p) => A.linesOf(p.html)).filter((l) => l.text || l.formulas || l.pictures).slice(0, 3)
-      prev.innerHTML = lines.length ? deps.safeHtml(lines.map((l) => l.html).join('<br>')) : '<span class="muted small">No answer</span>'
+      if (lines.length) {
+        prev.innerHTML = `<div class="dr-clip"><div class="dr-lines">${deps.safeHtml(lines.map((l) => l.html).join('<br>'))}</div></div>`
+        ui.sized?.observe(prev.querySelector('.dr-lines'))
+      } else prev.innerHTML = '<span class="muted small">No answer</span>'
     } catch {
       prev.innerHTML = '<span class="muted small">Could not load</span>'
     }
@@ -407,7 +433,7 @@ async function placeTask(id, button) {
   if (!cur) return
   button?.setAttribute('aria-busy', 'true')
   try {
-    const parts = A.answerParts(await getFull(id))
+    const parts = partsOf(await getFull(id))
     if (!parts.length) return deps.toast('This task has no answer to place.')
     if (deps.current() !== cur) return
     whenTextReady(() => {

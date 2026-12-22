@@ -12,15 +12,17 @@
 
 /* ---------------------------------------------------------------- the search pill (from D) */
 .top .palette-btn { background: var(--panel); box-shadow: 0 1px 2px rgb(var(--shc) / 0.06), 0 8px 18px -12px rgb(var(--shc) / 0.3); border: 0; height: 32px; padding: 0 10px 0 12px; border-radius: var(--r-pill); corner-shape: round; transition: box-shadow var(--m-move) var(--out), background-color var(--m-touch) var(--press); }
-.top .palette-btn:hover { box-shadow: 0 1px 2px rgb(var(--shc) / 0.08), 0 10px 22px -12px rgb(var(--shc) / 0.42); }
+@media (hover: hover) { .top .palette-btn:hover { box-shadow: 0 1px 2px rgb(var(--shc) / 0.08), 0 10px 22px -12px rgb(var(--shc) / 0.42); } }
 :root[data-theme='dark'] .top .palette-btn { background: var(--hover); box-shadow: none; }
 
 /* ---------------------------------------------------------------- the way back: a small pill that names where
    it leads; its arrow sits in a round chip that leans back on hover */
 .back-link.btn { display: inline-flex; align-items: center; gap: 10px; height: 34px; margin: 0 0 14px; padding: 0 14px 0 4px; border: 0; border-radius: var(--r-pill); corner-shape: round; background: var(--panel); color: var(--ink-2); font-weight: 600; box-shadow: 0 1px 2px rgb(var(--shc) / 0.06), 0 8px 18px -12px rgb(var(--shc) / 0.3); transition: color var(--m-touch) var(--press), box-shadow var(--m-move) var(--out); }
 .back-link.btn .ic { box-sizing: content-box; width: 14px; height: 14px; padding: 6px; margin: 0; border-radius: 50%; corner-shape: round; background: var(--accent-soft); color: var(--accent-text); stroke-width: 2; transition: transform var(--m-land) var(--out), background-color var(--m-touch) var(--press); }
-.back-link.btn:hover { color: var(--ink); background: var(--panel); box-shadow: 0 1px 2px rgb(var(--shc) / 0.08), 0 10px 22px -12px rgb(var(--shc) / 0.42); }
-.back-link.btn:hover .ic { transform: translateX(-2px); background: color-mix(in srgb, var(--accent-fill) 18%, var(--panel)); }
+@media (hover: hover) {
+  .back-link.btn:hover { color: var(--ink); background: var(--panel); box-shadow: 0 1px 2px rgb(var(--shc) / 0.08), 0 10px 22px -12px rgb(var(--shc) / 0.42); }
+  .back-link.btn:hover .ic { transform: translateX(-2px); background: color-mix(in srgb, var(--accent-fill) 18%, var(--panel)); }
+}
 .back-link.btn:active .ic { transform: translateX(-3px) scale(0.94); transition-duration: 70ms; }
 :root[data-theme='dark'] .back-link.btn { background: var(--hover); box-shadow: none; }
 
@@ -40,11 +42,13 @@
 :root .lobby-hall.lit-ink .lit-table .lt-legend .lvchip { color: #15161a; }
 :root .lobby-hall .lit-table .ltopic { border-radius: var(--r-card); box-shadow: none; transition: background-color var(--m-touch) var(--press); }
 :root .lobby-hall .lit-table .ltopic + .ltopic { box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.1); }
-:root .lobby-hall .lit-table .ltopic:hover { background: rgb(255 255 255 / 0.08); box-shadow: none; }
-:root .lobby-hall .lit-table .ltopic:hover + .ltopic { box-shadow: none; }
+@media (hover: hover) {
+  :root .lobby-hall .lit-table .ltopic:hover { background: rgb(255 255 255 / 0.08); box-shadow: none; }
+  :root .lobby-hall .lit-table .ltopic:hover + .ltopic { box-shadow: none; }
+}
 :root .lobby-hall .lit-table .ix { color: rgb(255 255 255 / 0.7); }
 :root .lobby-hall .lit-table .lt-title { color: inherit; }
-:root .lobby-hall .lit-table .lt-title:hover { text-decoration: none; }
+@media (hover: hover) { :root .lobby-hall .lit-table .lt-title:hover { text-decoration: none; } }
 :root .lobby-hall .lit-table .lt-blurb { color: rgb(255 255 255 / 0.72); }
 :root .lobby-hall.lit-ink .lit-table :is(.ix, .lt-blurb) { color: rgb(21 22 26 / 0.62); }
 :root .lobby-hall .lit-table .lt-mech { background: rgb(255 255 255 / 0.08); }
@@ -79,9 +83,9 @@
 :root .lobby-hall .lit-table .lt-mech .lcell.full.lv-m2 { background: #10161d; color: #fff; }
 :root .lobby-hall .lit-table .lt-mech .lcell.add { background: transparent; box-shadow: none; color: rgb(255 255 255 / 0.7); }
 :root .lobby-hall .lit-table .lt-act .ibtn { color: #fff; background: rgb(255 255 255 / 0.1); border-radius: 50%; corner-shape: round; transition: background-color var(--m-touch) var(--press), transform var(--m-land) var(--out); }
-:root .lobby-hall .lit-table .lt-act .ibtn:hover { background: rgb(255 255 255 / 0.22); transform: translateX(2px); }
+@media (hover: hover) { :root .lobby-hall .lit-table .lt-act .ibtn:hover { background: rgb(255 255 255 / 0.22); transform: translateX(2px); } }
 :root .lobby-hall .lit-table .lt-act .btn { background: rgb(255 255 255 / 0.16); color: #fff; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2); }
-:root .lobby-hall .lit-table .lt-act .btn:hover { background: rgb(255 255 255 / 0.26); }
+@media (hover: hover) { :root .lobby-hall .lit-table .lt-act .btn:hover { background: rgb(255 255 255 / 0.26); } }
 :root .lobby-hall.lit-ink .lit-table :is(.lcell, .lt-act .ibtn, .lt-act .btn) { color: #15161a; }
 @media (hover: hover) {
   :root .lobby-hall .lit-table .lcell:hover { filter: none; transform: translateY(-1px); background-color: color-mix(in srgb, var(--lc) 34%, rgb(255 255 255 / 0.16)); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2), 0 10px 18px -12px rgb(var(--lit-deep) / 0.9); }
@@ -117,7 +121,11 @@ html .brandbox .sm-t b { position: relative; font: 600 15px/1.2 var(--disp); let
    they cannot drift apart, and a line caught half way turns back from where it is instead of jumping */
 @property --sm-w { syntax: '<number>'; inherits: true; initial-value: 0; }
 html .brandbox .sm-t b { --sm-w: 0; transition: --sm-w 0.3s cubic-bezier(0.3, 0.1, 0.2, 1); }
-html .brandbox .sm-list:not(:has(button:hover)) button[aria-pressed='true'] .sm-t b, html .brandbox .sm-list button:hover .sm-t b { --sm-w: 1; transition: --sm-w 0.44s cubic-bezier(0.22, 0.75, 0.25, 1); }
+html .brandbox .sm-list button[aria-pressed='true'] .sm-t b { --sm-w: 1; transition: --sm-w 0.44s cubic-bezier(0.22, 0.75, 0.25, 1); }
+@media (hover: hover) {
+  html .brandbox .sm-list:has(button:hover) button[aria-pressed='true']:not(:hover) .sm-t b { --sm-w: 0; transition: --sm-w 0.3s cubic-bezier(0.3, 0.1, 0.2, 1); }
+  html .brandbox .sm-list button:hover .sm-t b { --sm-w: 1; transition: --sm-w 0.44s cubic-bezier(0.22, 0.75, 0.25, 1); }
+}
 html .brandbox .sm-t b::after, html .brandbox .sm-t b::before { content: ''; position: absolute; left: 0; right: 0; bottom: -5px; height: 2.5px; pointer-events: none; }
 html .brandbox .sm-t b::after { background: var(--sm-ac, var(--accent-fill)); clip-path: inset(0 calc((1 - var(--sm-w)) * 100%) 0 0 round 2px); }
 html .brandbox .sm-t b::before { z-index: 1; bottom: -5.5px; height: 3.5px; background: linear-gradient(90deg, #2f7bff, #8a3ffc 28%, #ff5fa2 52%, #ffb020 74%, #37d5ff); opacity: calc((1 - var(--sm-w)) * 5); clip-path: inset(0 calc((1 - var(--sm-w)) * 100%) 0 max(0px, calc(var(--sm-w) * 100% - 20px)) round 2px); }
@@ -127,18 +135,20 @@ html .brandbox .sm-list button::before { content: ''; position: absolute; inset:
 html .brandbox .sm-list button:nth-child(2) { --sm-ac: #8a3ffc; }
 html .brandbox .sm-list button:nth-child(3) { --sm-ac: #e0a800; }
 html .brandbox .sm-list button:nth-child(1) { --sm-ac: var(--accent-fill); }
-html .brandbox .sm-list button:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--hover) 80%, transparent); box-shadow: none; }
+html .brandbox .sm-list button:focus-visible { background: color-mix(in srgb, var(--hover) 80%, transparent); box-shadow: none; }
+@media (hover: hover) { html .brandbox .sm-list button:hover { background: color-mix(in srgb, var(--hover) 80%, transparent); box-shadow: none; } }
 html .brandbox .sm-list button:focus-visible { box-shadow: var(--ring); }
 html .brandbox .sm-foot { margin: 8px 0 0; padding: 0; box-shadow: none; animation: none; }
 html .brandbox .sm-row { min-height: 30px; padding: 0 10px 0 10px; font-size: 12.5px; color: var(--muted); background: none; }
-html .brandbox .sm-row:hover { background: color-mix(in srgb, var(--hover) 80%, transparent); color: var(--ink); }
+@media (hover: hover) { html .brandbox .sm-row:hover { background: color-mix(in srgb, var(--hover) 80%, transparent); color: var(--ink); } }
 
 /* the logo: it spins once and gives its place to the first mark; the name goes as the first name comes */
-html .brandbox.open .brand .logo, html .brandbox.open .brand:hover .logo { transform: rotate(-360deg) scale(0.9); opacity: 0; transition: transform 0.5s var(--out), opacity 0.12s linear 0.16s; }
+html .brandbox.open .brand .logo { transform: rotate(-360deg) scale(0.9); opacity: 0; transition: transform 0.5s var(--out), opacity 0.12s linear 0.16s; }
+@media (hover: hover) { html .brandbox.open .brand:hover .logo { transform: rotate(-360deg) scale(0.9); opacity: 0; transition: transform 0.5s var(--out), opacity 0.12s linear 0.16s; } }
 html .brandbox.closing .brand .logo { transition: transform 0.45s var(--out), opacity 0.1s linear; }
 html .brandbox.open .brand .wm { opacity: 0; transform: translateX(10px); transition: opacity 0.14s var(--press), transform 0.3s var(--out); }
 html .brandbox.open .brand-more { opacity: 0; pointer-events: none; }
-html .brandbox.open .brand:hover { background: none; }
+@media (hover: hover) { html .brandbox.open .brand:hover { background: none; } }
 
 /* the marks run down out of the logo, turning as they go; each name is uncovered from its mark outwards */
 html .brandbox.open .sm-list .sm-tile { animation: sm-run 0.66s var(--out) both; animation-delay: calc(var(--i) * 40ms); }
@@ -153,7 +163,7 @@ html .brandbox.closing .sm-list .sm-t, html .brandbox.closing .sm-foot { animati
 @keyframes sm-out { to { opacity: 0; transform: translateX(-6px); } }
 /* the mark you point at turns once, like the logo did */
 html .brandbox .sm-list .sm-tile { rotate: 0deg; transition: rotate 0s; }
-html .brandbox .sm-list button:hover .sm-tile { rotate: -360deg; transition: rotate 1.05s cubic-bezier(0.12, 0.8, 0.22, 1); }
+@media (hover: hover) { html .brandbox .sm-list button:hover .sm-tile { rotate: -360deg; transition: rotate 1.05s cubic-bezier(0.12, 0.8, 0.22, 1); } }
 @media (max-width: 760px) {
   html .brandbox .space-menu { top: 0; left: 0; }
 }
@@ -218,8 +228,8 @@ body[data-space='physics'] .pg-art .w { background: linear-gradient(90deg, #4d1a
   .sidebar .nav > :is(a, button).on:hover { background: var(--panel); }
 }
 .sidebar .nav > :is(a, button) > .ic { transition: transform var(--m-land, 0.4s) var(--out); }
-.sidebar .nav > :is(a, button):hover > .ic { transform: translateX(2px); }
-@media (prefers-reduced-motion: reduce) { .nav-lamp { transition: opacity 0.1s; } .sidebar .nav > :is(a, button):hover > .ic { transform: none; } }
+@media (hover: hover) { .sidebar .nav > :is(a, button):hover > .ic { transform: translateX(2px); } }
+@media (prefers-reduced-motion: reduce) { .nav-lamp { transition: opacity 0.1s; } @media (hover: hover) { .sidebar .nav > :is(a, button):hover > .ic { transform: none; } } }
 
 /* ---------------------------------------------------------------- the formula sheet has one button: the reader's own
    quick action (beside TeX beside) when it is pinned and in view, otherwise the task bar's. Pressed looks like every
@@ -273,9 +283,9 @@ a[data-qhref] { cursor: pointer; }
 .new-row .btn::after { content: ''; position: absolute; z-index: -1; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0;
   background: linear-gradient(105deg, transparent 30%, rgb(255 255 255 / 0.28) 50%, transparent 70%); transform: translateX(-60%); transition: opacity 0.3s var(--ease), transform 0.6s var(--out); }
 .new-row .btn:not(.primary)::after { background: linear-gradient(105deg, transparent 30%, color-mix(in srgb, var(--accent-fill) 10%, transparent) 50%, transparent 70%); }
-.new-row .btn:hover::after { opacity: 1; transform: translateX(60%); }
+@media (hover: hover) { .new-row .btn:hover::after { opacity: 1; transform: translateX(60%); } }
 .new-row .btn .ic { transition: transform 0.42s var(--out); }
-.new-row #new-task:hover .ic { transform: rotate(90deg); }
+@media (hover: hover) { .new-row #new-task:hover .ic { transform: rotate(90deg); } }
 .new-row .btn:active:not(:disabled) { transform: scale(0.97); transition-duration: 80ms; }
 html.dq-still .new-row .btn::after, html.dq-still .new-row .btn .ic { transition: none; }
 @media (prefers-reduced-motion: reduce) { .new-row .btn::after, .new-row .btn .ic { transition: none; } }
@@ -319,9 +329,9 @@ html.dq-still .new-row .btn::after, html.dq-still .new-row .btn .ic { transition
 .pgn-wk b { color: #fff; }
 .pgn-act { display: flex; gap: 8px; }
 .pgn-lobby .btn:not(.primary) { background: rgb(255 255 255 / 0.12); color: #fff; border: 0; }
-.pgn-lobby .btn:not(.primary):hover { background: rgb(255 255 255 / 0.2); }
+@media (hover: hover) { .pgn-lobby .btn:not(.primary):hover { background: rgb(255 255 255 / 0.2); } }
 .pgn-lobby .btn.primary { background: #fff; background-image: none; color: #13246e; }
-.pgn-lobby .btn.primary:hover { background: rgb(255 255 255 / 0.9); background-image: none; }
+@media (hover: hover) { .pgn-lobby .btn.primary:hover { background: rgb(255 255 255 / 0.9); background-image: none; } }
 .pgn-lobby.pgn-empty { justify-content: center; align-items: flex-start; }
 
 .pgn-week { display: flex; flex-direction: column; gap: 12px; padding: 20px 22px 16px; border-radius: var(--r-band); background: var(--panel); box-shadow: var(--sh-1); }
@@ -355,7 +365,7 @@ html.dq-still .new-row .btn::after, html.dq-still .new-row .btn .ic { transition
 .progress-view .pg-more { margin-top: 30px; }
 .progress-view .pg-more > summary { display: flex; align-items: center; gap: 10px; list-style: none; padding: 14px 18px; border-radius: var(--r-card); background: var(--panel); box-shadow: var(--sh-1); color: var(--ink); font-weight: 600; transition: background-color var(--m-touch) var(--ease); }
 .progress-view .pg-more > summary::-webkit-details-marker { display: none; }
-.progress-view .pg-more > summary:hover { background: color-mix(in srgb, var(--accent-fill) 4%, var(--panel)); }
+@media (hover: hover) { .progress-view .pg-more > summary:hover { background: color-mix(in srgb, var(--accent-fill) 4%, var(--panel)); } }
 .progress-view .pg-more > summary span { flex: 1; }
 .progress-view .pg-more .pgm-chev { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; corner-shape: round; background: var(--accent-soft); color: var(--accent-text); transition: transform 0.42s var(--out); }
 .progress-view .pg-more .pgm-chev .ic { width: 14px; height: 14px; }
@@ -499,8 +509,10 @@ html.dq-still .progress-view .pg-more[open] > .pgm-in, html.dq-still .pgw-lane i
 #home-body .ymap .yl.planned .yl-n { font-weight: 450; }
 #home-body .ymap .yl.todo .yl-go { grid-column: 2; grid-row: 1; justify-self: end; font-size: 11px; font-weight: 650; color: var(--accent-text); opacity: 0; transform: translateX(-6px); transition: opacity 0.2s var(--ease), transform 0.36s var(--out); pointer-events: none; }
 #home-body .ymap .yl.todo .yl-m { grid-column: 2; grid-row: 1; transition: opacity 0.16s var(--ease); }
-#home-body .ymap .yl.todo:is(:hover, :focus-visible) .yl-go { opacity: 1; transform: none; }
-#home-body .ymap .yl.todo:is(:hover, :focus-visible) .yl-m { opacity: 0; }
+#home-body .ymap .yl.todo:focus-visible .yl-go { opacity: 1; transform: none; }
+@media (hover: hover) { #home-body .ymap .yl.todo:hover .yl-go { opacity: 1; transform: none; } }
+#home-body .ymap .yl.todo:focus-visible .yl-m { opacity: 0; }
+@media (hover: hover) { #home-body .ymap .yl.todo:hover .yl-m { opacity: 0; } }
 
 /* the summary card's facets: three planes of light over the deep ground, the spectrum running through them */
 .pgn-lobby .pgn-art::before, .pgn-lobby .pgn-art::after { content: ''; position: absolute; inset: 0; pointer-events: none; }
@@ -554,7 +566,7 @@ html.dq-still .progress-view .pg-more[open] > .pgm-in, html.dq-still .pgw-lane i
 .lx-dots i.on { width: 22px; background: var(--accent); }
 .lx-next { display: flex; gap: 8px; width: 100%; min-height: 48px; align-items: center; justify-content: center; border-radius: var(--r-pill); corner-shape: round; font-size: 15px; }
 .lx-skip { display: block; min-height: 40px; margin: 6px auto 0; padding: 6px 12px; border: 0; background: none; font: 500 13px var(--font); color: var(--muted); cursor: pointer; border-radius: var(--r-ctl); }
-.lx-skip:hover { color: var(--ink); }
+@media (hover: hover) { .lx-skip:hover { color: var(--ink); } }
 .lx-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .lx-chips li { padding: 6px 12px; border-radius: var(--r-pill); corner-shape: round; font: 550 13px/1.4 var(--font); color: var(--ink); background: color-mix(in srgb, var(--accent) 10%, var(--field)); }
 :root[data-theme='dark'] .lx-card { background: color-mix(in srgb, var(--panel), #fff 5%); }
@@ -621,7 +633,8 @@ html.cf-boot #course-filter.hidden { display: flex !important; visibility: hidde
 .course-menu::-webkit-scrollbar-track { margin: 6px 0; }
 @starting-style { .course-menu:popover-open { opacity: 0; transform: translateY(-6px); } }
 .course-menu button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; padding: 0 10px; border: 0; border-radius: var(--r-ctl); background: none; color: var(--ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer; transition: background-color var(--m-touch) var(--press); }
-.course-menu button:is(:hover, :focus-visible) { outline: none; background: var(--hover); }
+.course-menu button:focus-visible { outline: none; background: var(--hover); }
+@media (hover: hover) { .course-menu button:hover { outline: none; background: var(--hover); } }
 .course-menu button:focus-visible { box-shadow: inset var(--ring); }
 .course-menu .cm-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .course-menu .cm-c { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -646,7 +659,8 @@ html.cf-boot #course-filter.hidden { display: flex !important; visibility: hidde
 html.dq-still .formula-panel { transition: none !important; }
 
 html.dq-dock .dock-r { view-transition-name: dq-dock; }
-html.dq-dock::view-transition-group(dq-canvas) { overflow: clip; border-radius: var(--r-band); background: var(--bg); animation-duration: 0.46s; }
+/* the clip takes the sheet's own shadow out of its picture, so the group casts it while it moves */
+html.dq-dock::view-transition-group(dq-canvas) { overflow: clip; border-radius: var(--r-band); background: var(--bg); box-shadow: var(--sh-sheet); animation-duration: 0.46s; }
 html.dq-dock::view-transition-old(dq-canvas), html.dq-dock::view-transition-new(dq-canvas) { width: 100%; height: 100%; object-fit: none; object-position: left top; }
 /* the old picture stays whole under the new one while that fades in: two half-faded pictures would look washed out */
 html.dq-dock::view-transition-old(dq-canvas), html.dq-dock::view-transition-new(dq-canvas) { mix-blend-mode: normal; }
@@ -666,13 +680,17 @@ html.dq-dock::view-transition-old(dq-dock):only-child { animation: dq-dock-in 0.
 
 /* ---------------------------------------------------------------- what the notebook opens to: Drive, and Claude beside
    it where it can be connected. The marks carry the colour, larger than in the lists. The Claude button has a mark of
-   Desq's own (two links): Anthropic's logo may not be used without its permission, the name in plain text may. */
+   Desq's own (a prompt, >_): Anthropic's logo may not be used without its permission, the name in plain text may. */
 .side-links { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
 .side-links:not(:has(> :not(.hidden))) { display: none; }
-.side-links .link-mark { fill: none; stroke-width: 2.2; stroke-linecap: round; }
+/* the same mark wherever Claude stands: the panel, its Connected list and the Connections page */
+:root :is(.ctile, .tile).claude-mark { color: #fff; background: linear-gradient(145deg, #ffa53d, #ee6c10); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.32), 0 1px 2px rgb(150 62 0 / 0.28); }
+:root[data-theme='dark'] :is(.ctile, .tile).claude-mark { background: linear-gradient(145deg, #f5952e, #d65a08); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2); }
+.claude-mark .ic { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tile.claude-mark .ic { width: 58%; height: 58%; }
 .side-links .sl-short { display: none; }
 .side-links:not(:has(> .hidden)) > .srow { min-height: 44px; padding: 0 8px; gap: 10px; background: var(--hover); }
-.side-links:not(:has(> .hidden)) > .srow:hover { background: color-mix(in srgb, var(--ink) 4%, var(--hover)); }
+@media (hover: hover) { .side-links:not(:has(> .hidden)) > .srow:hover { background: color-mix(in srgb, var(--ink) 4%, var(--hover)); } }
 .side-links:not(:has(> .hidden)) .ctile { width: 28px; height: 28px; }
 .side-links:not(:has(> .hidden)) .ctile svg { width: 18px; height: 18px; }
 .side-links:not(:has(> .hidden)) .sl-long, .side-links:not(:has(> .hidden)) .go { display: none; }
@@ -717,7 +735,8 @@ html.dq-still .task-list .s-roll > * { transition: none; }
 .sidebar-foot { container: foot / inline-size; }
 .sidebar .foot-links { gap: 2px 0; }
 .sidebar .foot-links a { flex: 1 1 auto; justify-content: center; min-height: 26px; padding: 0 3px; font-size: 12px; font-weight: 450; color: var(--muted); transition: background-color var(--m-touch) var(--press), color var(--m-touch) var(--press); }
-.sidebar .foot-links a:is(:hover, :focus-visible) { color: var(--ink); text-decoration: none; }
+.sidebar .foot-links a:focus-visible { color: var(--ink); text-decoration: none; }
+@media (hover: hover) { .sidebar .foot-links a:hover { color: var(--ink); text-decoration: none; } }
 @media (hover: hover) { .sidebar .foot-links a:hover { background: var(--hover); } }
 @media (max-width: 900px) { .sidebar .foot-links a { min-height: 40px; font-size: 13px; } }
 /* where five do not fit on one line (Finnish, a narrow panel) they stand three over two, not four over one */

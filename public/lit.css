@@ -42,10 +42,10 @@ body[data-space='physics'] .logo { background-image: linear-gradient(150deg, #b2
 /* ---------------------------------------------------------------- the main button: the space's gradient, lit from
    above, with a glow of its own colour under it. Hover only brightens; nothing moves. */
 .btn.primary, .ar-btn.primary { background-image: linear-gradient(180deg, rgb(255 255 255 / 0.16), rgb(255 255 255 / 0) 70%), var(--btn-g); box-shadow: 0 1px 2px rgb(var(--shc) / 0.16), 0 8px 18px -8px var(--glow-up, var(--accent-fill)); }
-.btn.primary:hover, .ar-btn.primary:hover { background-color: var(--accent-fill); background-image: linear-gradient(180deg, rgb(255 255 255 / 0.24), rgb(255 255 255 / 0.04) 70%), var(--btn-g); box-shadow: 0 1px 2px rgb(var(--shc) / 0.16), 0 10px 22px -8px var(--glow-up, var(--accent-fill)); }
+@media (hover: hover) { .btn.primary:hover, .ar-btn.primary:hover { background-color: var(--accent-fill); background-image: linear-gradient(180deg, rgb(255 255 255 / 0.24), rgb(255 255 255 / 0.04) 70%), var(--btn-g); box-shadow: 0 1px 2px rgb(var(--shc) / 0.16), 0 10px 22px -8px var(--glow-up, var(--accent-fill)); } }
 .btn.primary:active:not(:disabled) { background-image: linear-gradient(180deg, rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.06)), var(--btn-g); }
 :root[data-theme='dark'] .btn.primary { background-image: linear-gradient(180deg, rgb(255 255 255 / 0.2), rgb(255 255 255 / 0) 70%), var(--btn-g); box-shadow: 0 8px 20px -8px color-mix(in srgb, var(--accent-fill) 55%, transparent); }
-:root[data-theme='dark'] .btn.primary:hover { background-image: linear-gradient(180deg, rgb(255 255 255 / 0.3), rgb(255 255 255 / 0.05) 70%), var(--btn-g); box-shadow: 0 10px 24px -8px color-mix(in srgb, var(--accent-fill) 70%, transparent); }
+@media (hover: hover) { :root[data-theme='dark'] .btn.primary:hover { background-image: linear-gradient(180deg, rgb(255 255 255 / 0.3), rgb(255 255 255 / 0.05) 70%), var(--btn-g); box-shadow: 0 10px 24px -8px color-mix(in srgb, var(--accent-fill) 70%, transparent); } }
 .btn.primary:disabled { box-shadow: none; }
 
 /* ---------------------------------------------------------------- the lit panel */
@@ -103,25 +103,29 @@ body[data-space='physics'] .lit-art .d { inset: -40px -120px; transform: skewX(-
 /* ---- the buttons inside a lit panel: a link that tints, a glass pill, and the glass list of rows */
 .lit-go { display: inline-flex; align-items: center; gap: 6px; margin: -6px -10px; padding: 6px 10px; border: 0; border-radius: var(--r-ctl); background: transparent; font: inherit; font-weight: 600; color: inherit; text-decoration: none; cursor: pointer; opacity: 0.92; transition: opacity 0.18s ease, background-color 0.18s ease, transform 0.12s ease; }
 .lit-ch { flex: none; width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.22s cubic-bezier(0.2, 0.7, 0.2, 1); }
-.lit-go:hover { opacity: 1; background: var(--lit-tint); }
-.lit-go:hover .lit-ch, .lit-pill:hover .lit-ch { transform: translateX(3px); }
+@media (hover: hover) {
+  .lit-go:hover { opacity: 1; background: var(--lit-tint); }
+  .lit-go:hover .lit-ch, .lit-pill:hover .lit-ch { transform: translateX(3px); }
+}
 .lit-go:active { background: var(--lit-tint2); transform: scale(0.985); }
 /* the pill has no edge line: a plain fill, and on hover a light that fills it from the left as the chevron slides */
 .lit-pill { --pf: rgb(255 255 255 / 0.2); --ph: rgb(255 255 255 / 0.17); --pd: rgb(255 255 255 / 0.13); display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 20px; border: 0; border-radius: var(--r-card); font: inherit; font-size: 15px; font-weight: 600; color: inherit; text-decoration: none; cursor: pointer; background: linear-gradient(90deg, var(--ph) 33%, transparent 66%) 100% 0 / 300% 100% no-repeat, var(--pf); box-shadow: 0 10px 20px -12px rgb(var(--lit-deep, 0 0 0) / 0.6); }
-.lit-pill:hover { background-position: 0 0; box-shadow: 0 14px 24px -12px rgb(var(--lit-deep, 0 0 0) / 0.75); }
+@media (hover: hover) { .lit-pill:hover { background-position: 0 0; box-shadow: 0 14px 24px -12px rgb(var(--lit-deep, 0 0 0) / 0.75); } }
 .lit-pill:active { background-color: var(--pd); }
 .lit-solid .lit-pill { --pf: rgb(var(--lit-deep) / 0.84); --ph: rgb(255 255 255 / 0.16); --pd: rgb(var(--lit-deep) / 0.95); color: #fff; }
 .lit-ink .lit-pill { --pf: #15161a; --ph: rgb(255 255 255 / 0.14); --pd: #26282e; color: #fff; }
 :is(.lit-go, .lit-pill, .lit-row):focus-visible { outline: none; box-shadow: 0 0 0 3px var(--lit-ring, rgb(255 255 255 / 0.55)); opacity: 1; }
 /* on gold or coral the far side of the footer is the opaque colour: a link there sits on a small dark glass */
 .lit-solid .lit-go.on-art { margin: 0; padding: 9px 14px; opacity: 1; background: rgb(var(--lit-deep) / 0.42); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
-.lit-solid .lit-go.on-art:hover { background: rgb(var(--lit-deep) / 0.56); }
+@media (hover: hover) { .lit-solid .lit-go.on-art:hover { background: rgb(var(--lit-deep) / 0.56); } }
 
 .lit-glass { display: flex; flex-direction: column; gap: 2px; padding: 6px; border-radius: var(--r-pop); background: rgb(255 255 255 / 0.11); -webkit-backdrop-filter: blur(16px) saturate(1.3); backdrop-filter: blur(16px) saturate(1.3); box-shadow: 0 18px 36px -20px rgb(var(--lit-deep) / 0.75), 0 4px 14px -6px rgb(var(--lit-deep) / 0.45), 0 0 28px -10px color-mix(in srgb, var(--lit-a) 50%, transparent); }
 .lit-solid .lit-glass { background: rgb(var(--lit-deep) / 0.55); }
 .lit-row { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 9px 12px; border: 0; border-radius: var(--r-card); background: transparent; font: inherit; font-size: 14.5px; font-weight: 550; color: inherit; text-align: left; text-decoration: none; cursor: pointer; transition: background-color 0.18s ease, transform 0.12s ease; }
-.lit-row:hover { background: var(--lit-tint); }
-.lit-row:hover .lit-ch { transform: translateX(3px); }
+@media (hover: hover) {
+  .lit-row:hover { background: var(--lit-tint); }
+  .lit-row:hover .lit-ch { transform: translateX(3px); }
+}
 .lit-row:active { background: var(--lit-tint2); transform: scale(0.99); }
 .lit-row .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; corner-shape: round; background: rgb(255 255 255 / 0.4); }
 .lit-row .dot.part { background: #fff; }
@@ -133,18 +137,20 @@ body[data-space='physics'] .lit-art .d { inset: -40px -120px; transform: skewX(-
 /* ---------------------------------------------------------------- Today: the steps are still panels
    The step itself does not move, light up or take a click; its one action is the button at its foot. */
 #home-body .quest, .quest { cursor: default; transition: none; }
-#home-body .quest:not(.vizwin):hover, .quest:hover { transform: none; box-shadow: var(--sh-1); }
+@media (hover: hover) { #home-body .quest:not(.vizwin):hover, .quest:hover { transform: none; box-shadow: var(--sh-1); } }
 #home-body .quest:not(.vizwin):active, .quest:active { transform: none; }
 #home-body .quest::before { display: none; }
-#home-body .quest:not(.vizwin):hover .go { transform: none; }
+@media (hover: hover) { #home-body .quest:not(.vizwin):hover .go { transform: none; } }
 .quest .qgo { align-self: flex-start; margin: auto -10px -6px; padding: 6px 10px; border: 0; border-radius: var(--r-ctl); background: transparent; font: inherit; font-weight: 600; color: var(--accent-text); text-decoration: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: background-color 0.18s ease, transform 0.12s ease; }
-.quest .qgo:hover { background: var(--accent-soft); }
-.quest .qgo:hover .lit-ch { transform: translateX(3px); }
+@media (hover: hover) {
+  .quest .qgo:hover { background: var(--accent-soft); }
+  .quest .qgo:hover .lit-ch { transform: translateX(3px); }
+}
 .quest .qgo:active { transform: scale(0.985); }
 .quest .qgo:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); }
 
 .quest.first.lit, #home-body .quest.first.lit { overflow: visible; background: var(--g); color: #fff; box-shadow: none; padding: 26px 26px 24px; gap: 8px; }
-#home-body .quest.first.lit:hover { box-shadow: none; }
+@media (hover: hover) { #home-body .quest.first.lit:hover { box-shadow: none; } }
 .quest.first.lit::after { display: none; }
 #home-body .quest.first.lit::before { display: block; opacity: var(--lit-glow); inset: 14px 18px 0; z-index: -1; background: var(--gl, var(--g)); transition: none; }
 .quest.first.lit.lit-ink { color: #15161a; }
@@ -165,7 +171,8 @@ body[data-space='physics'] .lit-art .d { inset: -40px -120px; transform: skewX(-
 .lcards { grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 40px 32px; padding-bottom: 28px; }
 .asec { margin-top: 34px; }
 .asec-h { margin-bottom: 20px; }
-.lobby-card.lit, .lobby-card.lit:not(.planned):hover, .lobby-card.lit:not(.planned):active { overflow: visible; display: flex; flex-direction: column; gap: 18px; min-height: 396px; padding: 28px 28px 26px; border-radius: var(--r-band); background: var(--g); color: #fff; box-shadow: none; transform: none; transition: none; }
+.lobby-card.lit, .lobby-card.lit:not(.planned):active { overflow: visible; display: flex; flex-direction: column; gap: 18px; min-height: 396px; padding: 28px 28px 26px; border-radius: var(--r-band); background: var(--g); color: #fff; box-shadow: none; transform: none; transition: none; }
+@media (hover: hover) { .lobby-card.lit:not(.planned):hover { overflow: visible; display: flex; flex-direction: column; gap: 18px; min-height: 396px; padding: 28px 28px 26px; border-radius: var(--r-band); background: var(--g); color: #fff; box-shadow: none; transform: none; transition: none; } }
 .lobby-card.lit::before { inset: 14px 18px 0; height: auto; background: var(--gl, var(--g)); opacity: var(--lit-glow); }
 .lobby-card.lit .lc-head { display: flex; flex-direction: column; gap: 8px; }
 .lobby-card.lit .lc-eye { display: flex; align-items: center; gap: 8px; min-height: 20px; font-size: 11.5px; line-height: 18px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
@@ -173,7 +180,8 @@ body[data-space='physics'] .lit-art .d { inset: -40px -120px; transform: skewX(-
 .lobby-card.lit .lc-title { align-self: flex-start; max-width: 100%; margin: -4px -10px; padding: 4px 10px; font: 600 27px/29px var(--disp); letter-spacing: -0.015em; color: inherit; opacity: 1; }
 .lobby-card.lit .lc-title::after { display: none; }
 .lobby-card.lit .lc-title .lit-ch { width: 15px; height: 15px; opacity: 0; transform: translateX(-4px); transition: opacity 0.18s ease, transform 0.22s cubic-bezier(0.2, 0.7, 0.2, 1); }
-.lobby-card.lit .lc-title:hover .lit-ch, .lobby-card.lit .lc-title:focus-visible .lit-ch { opacity: 1; transform: none; }
+.lobby-card.lit .lc-title:focus-visible .lit-ch { opacity: 1; transform: none; }
+@media (hover: hover) { .lobby-card.lit .lc-title:hover .lit-ch { opacity: 1; transform: none; } }
 .lobby-card.lit .lc-blurb { margin: 0; padding: 0; max-width: 34ch; border-radius: 0; background: none; font-size: 14px; line-height: 1.5; color: inherit; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .lobby-card.lit .lc-foot { display: flex; align-items: center; gap: 22px; margin-top: auto; font-size: 14.5px; }
 .lobby-card.lit .lc-foot .sp { flex: 1; }
@@ -193,11 +201,11 @@ body[data-space='physics'] .lit-art .d { inset: -40px -120px; transform: skewX(-
 .aband.lit > .tile, .aband.lit .lh-main > .tile { background: rgb(255 255 255 / 0.16); color: #fff; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28), 0 12px 24px -12px rgb(var(--lit-deep) / 0.8); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
 .aband.lit .lobby-actions { gap: 10px; align-items: center; }
 .aband.lit .lobby-actions .btn { min-height: 40px; border: 0; color: #fff; background-color: rgb(255 255 255 / 0.15); background-image: none; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); transition: background-color 0.18s ease, transform 0.12s ease; }
-.aband.lit .lobby-actions .btn:hover { background-color: rgb(255 255 255 / 0.26); filter: none; transform: none; }
+@media (hover: hover) { .aband.lit .lobby-actions .btn:hover { background-color: rgb(255 255 255 / 0.26); filter: none; transform: none; } }
 .aband.lit .lobby-actions .btn.ghost { background-color: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; opacity: 0.92; }
-.aband.lit .lobby-actions .btn.ghost:hover { background-color: var(--lit-tint); opacity: 1; }
+@media (hover: hover) { .aband.lit .lobby-actions .btn.ghost:hover { background-color: var(--lit-tint); opacity: 1; } }
 .aband.lit .lobby-actions :is(.btn.primary, .btn.area-btn) { background-color: #fff; color: rgb(var(--lit-deep)); font-weight: 650; box-shadow: 0 10px 22px -10px rgb(var(--lit-deep) / 0.8); }
-.aband.lit .lobby-actions :is(.btn.primary, .btn.area-btn):hover { background-color: rgb(255 255 255 / 0.9); }
+@media (hover: hover) { .aband.lit .lobby-actions :is(.btn.primary, .btn.area-btn):hover { background-color: rgb(255 255 255 / 0.9); } }
 .aband.lit .lobby-actions .btn:focus-visible { box-shadow: 0 0 0 3px var(--lit-ring); }
 .aband.lit .you, :root[data-theme='dark'] .aband.lit .you { background: rgb(255 255 255 / 0.12); color: #fff; -webkit-backdrop-filter: blur(16px) saturate(1.3); backdrop-filter: blur(16px) saturate(1.3); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 18px 36px -20px rgb(var(--lit-deep) / 0.75), 0 0 28px -10px color-mix(in srgb, var(--lit-a) 50%, transparent); }
 .aband.lit.lit-solid .you { background: rgb(var(--lit-deep) / 0.55); }
@@ -253,8 +261,8 @@ body[data-space='physics'] .lit-art .d { inset: -40px -120px; transform: skewX(-
 :root[data-theme='dark'] .a-mechanics { --ac: #f29bdf; --a-rgb: 242 155 223; --act: #f7bde9; }
 
 /* many lit cards on one page: an area off screen is not painted until it comes near (the room around the section
-   keeps the backlight from being cut at its edge) */
-#lobbies-view[data-mode='cards'] .asec { content-visibility: auto; contain-intrinsic-size: auto 900px; margin-inline: -44px; padding-inline: 44px; padding-bottom: 20px; }
+   keeps the backlight of its cards and of its own icon from being cut at its edge) */
+#lobbies-view[data-mode='cards'] .asec { content-visibility: auto; contain-intrinsic-size: auto 900px; margin: 14px -44px 0; padding: 20px 44px; }
 /* over gold or coral a thin dark glass turns brown: there the glass is nearly solid, in the card's own deep colour */
 .aband.lit.lit-solid .you, :root[data-theme='dark'] .aband.lit.lit-solid .you, .lit-solid .lit-glass { background: rgb(var(--lit-deep) / 0.84); }
 
@@ -265,11 +273,11 @@ body[data-space='physics'] .lit-art .d { inset: -40px -120px; transform: skewX(-
 .exm-band.lit .eyebrow, .exm-band.lit .lead { color: inherit; }
 .exm-band.lit .lead { opacity: 0.94; }
 .exm-band.lit .exm-act { color: #fff; background: rgb(255 255 255 / 0.14); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 14px 28px -16px rgb(var(--lit-deep) / 0.8); -webkit-backdrop-filter: blur(14px) saturate(1.3); backdrop-filter: blur(14px) saturate(1.3); transition: background-color 0.18s ease, transform 0.12s ease; }
-.exm-band.lit .exm-act:hover { transform: none; background: rgb(255 255 255 / 0.24); }
+@media (hover: hover) { .exm-band.lit .exm-act:hover { transform: none; background: rgb(255 255 255 / 0.24); } }
 .exm-band.lit .exm-act:active { transform: scale(0.985); }
 .exm-band.lit .exm-act > span:last-child > span { color: inherit; opacity: 0.86; }
 .exm-band.lit .exm-act.primary { background: #fff; color: rgb(var(--lit-deep)); box-shadow: 0 14px 28px -14px rgb(var(--lit-deep) / 0.85); -webkit-backdrop-filter: none; backdrop-filter: none; }
-.exm-band.lit .exm-act.primary:hover { background: rgb(255 255 255 / 0.92); }
+@media (hover: hover) { .exm-band.lit .exm-act.primary:hover { background: rgb(255 255 255 / 0.92); } }
 .exm-band.lit .exm-act.primary .exm-act-ic { background: rgb(var(--lit-deep) / 0.1); }
 .exm-band.lit .exm-act:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--lit-ring); }
 .exm-band.lit.lit-ink { color: #15161a; }
@@ -315,7 +323,7 @@ body[data-space='physics'] .lit-art .d { inset: -40px -120px; transform: skewX(-
 .review-list .empty-note:not(.rv-none) { justify-items: start; padding: 14px 20px; text-align: left; }
 .review-list .empty-note:not(.rv-none) p:first-child { max-width: none; font-size: 13.5px; font-weight: 400; color: var(--muted); }
 .review-list .empty-note a { color: var(--accent-text); font-weight: 600; text-decoration: none; }
-.review-list .empty-note a:hover { text-decoration: underline; text-underline-offset: 2px; }
+@media (hover: hover) { .review-list .empty-note a:hover { text-decoration: underline; text-underline-offset: 2px; } }
 
 /* ---------------------------------------------------------------- a set: the way forward
    A slim lit strip over the table names the next task that is not done; its pill opens it. */
@@ -341,14 +349,31 @@ body[data-space='physics'] .lit-art .d { inset: -40px -120px; transform: skewX(-
    - glass inside a panel is a plain translucent fill with a top light: it sits on the panel's own still art, so a
      live blur showed nothing a fill does not. */
 .lit::before, .lobby-card.lit::before, #home-body .quest.first.lit::before, .set-next.lit::before { display: none; }
-.lit, .lobby-card.lit, .lobby-card.lit:not(.planned):hover, .lobby-card.lit:not(.planned):active, .quest.first.lit, #home-body .quest.first.lit, #home-body .quest.first.lit:hover, .aband.lit, :root[data-theme='dark'] .aband.lit, .exm-band.lit, .asm-band.lit {
+.lit, .lobby-card.lit, .lobby-card.lit:not(.planned):active, .quest.first.lit, #home-body .quest.first.lit, .aband.lit, :root[data-theme='dark'] .aband.lit, .exm-band.lit, .asm-band.lit {
   box-shadow:
     0 14px 22px -16px rgb(var(--lit-deep, 0 0 0) / 0.55),
     -34px 34px 56px -40px color-mix(in srgb, var(--lit-b, var(--accent-fill)) calc(var(--lit-glow) * 190%), transparent),
     34px 34px 60px -38px color-mix(in srgb, var(--lit-a2, var(--accent-fill)) calc(var(--lit-glow) * 200%), transparent),
     0 40px 64px -44px color-mix(in srgb, var(--lit-a, var(--accent-fill)) calc(var(--lit-glow) * 150%), transparent);
 }
+@media (hover: hover) {
+  .lobby-card.lit:not(.planned):hover, #home-body .quest.first.lit:hover {
+    box-shadow:
+    0 14px 22px -16px rgb(var(--lit-deep, 0 0 0) / 0.55),
+    -34px 34px 56px -40px color-mix(in srgb, var(--lit-b, var(--accent-fill)) calc(var(--lit-glow) * 190%), transparent),
+    34px 34px 60px -38px color-mix(in srgb, var(--lit-a2, var(--accent-fill)) calc(var(--lit-glow) * 200%), transparent),
+    0 40px 64px -44px color-mix(in srgb, var(--lit-a, var(--accent-fill)) calc(var(--lit-glow) * 150%), transparent);
+  }
+}
 .asm-band.lit { --lit-deep: 107 74 0; --lit-b: #f5c02a; --lit-a: #ffd65a; --lit-a2: #f5a800; }
+/* yellow light on the pale desk reads stronger than the other colours do: a little less of it, most of all under the band */
+.asm-band.lit, :root[data-theme='dark'] .asm-band.lit {
+  box-shadow:
+    0 12px 20px -16px rgb(var(--lit-deep) / 0.4),
+    -34px 28px 56px -40px color-mix(in srgb, var(--lit-b) calc(var(--lit-glow) * 160%), transparent),
+    34px 28px 60px -38px color-mix(in srgb, var(--lit-a2) calc(var(--lit-glow) * 150%), transparent),
+    0 32px 60px -46px color-mix(in srgb, var(--lit-a) calc(var(--lit-glow) * 110%), transparent);
+}
 .set-next.lit { box-shadow: 0 10px 18px -14px rgb(var(--lit-deep) / 0.5), -24px 24px 40px -30px color-mix(in srgb, var(--lit-b) 70%, transparent), 24px 24px 44px -28px color-mix(in srgb, var(--lit-a2) 72%, transparent); }
 .lit .lit-glass, .lit .lit-pill, .lit .lit-go.on-art, .lit .lc-done, .lit .lc-lv, .lit .you, .lit .exm-act, .lit .tile, .aband.lit .lobby-actions .btn { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 .lit .lit-glass { background: rgb(255 255 255 / 0.13); }
@@ -375,28 +400,30 @@ body[data-space='physics'] .lit-art .d { inset: -40px -120px; transform: skewX(-
 .amap > .arow.lit > .lit-art { position: absolute; z-index: 0; }
 .amap > .arow.lit > :not(.lit-art) { position: relative; z-index: 1; }
 .amap > .arow.lit .ahead { padding: 0 6px 0 8px; gap: 12px; }
-.amap > .arow.lit .ahead .tile, :root[data-theme='dark'] .amap > .arow.lit .ahead .tile, .amap > .arow.lit:hover .ahead .tile, :root[data-theme='dark'] .amap > .arow.lit:hover .ahead .tile { width: 44px; height: 44px; transform: none; color: #fff; background: rgb(255 255 255 / 0.16); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28), 0 10px 20px -12px rgb(var(--lit-deep) / 0.8) !important; }
+.amap > .arow.lit .ahead .tile, :root[data-theme='dark'] .amap > .arow.lit .ahead .tile { width: 44px; height: 44px; transform: none; color: #fff; background: rgb(255 255 255 / 0.16); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28), 0 10px 20px -12px rgb(var(--lit-deep) / 0.8) !important; }
+@media (hover: hover) { .amap > .arow.lit:hover .ahead .tile, :root[data-theme='dark'] .amap > .arow.lit:hover .ahead .tile { width: 44px; height: 44px; transform: none; color: #fff; background: rgb(255 255 255 / 0.16); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28), 0 10px 20px -12px rgb(var(--lit-deep) / 0.8) !important; } }
 .amap > .arow.lit .ahead .n { color: #fff; font-size: 15px; letter-spacing: -0.005em; }
 .amap > .arow.lit .ahead .m { color: rgb(255 255 255 / 0.82); font-size: 12px; }
 .amap > .arow.lit a.alob, :root[data-theme='dark'] .amap > .arow.lit a.alob { min-height: 76px; padding: 11px 13px 12px; border-radius: var(--r-ctl); color: #fff; background: linear-gradient(rgb(255 255 255 / 0.1), rgb(255 255 255 / 0.1)), rgb(var(--lit-deep) / 0.2); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 12px 24px -18px rgb(var(--lit-deep) / 0.9); transform: none; transition: background-color var(--m-touch, 140ms) ease, transform 0.42s var(--out); }
-.amap > .arow.lit a.alob:hover, :root[data-theme='dark'] .amap > .arow.lit a.alob:hover { transform: none; background: linear-gradient(rgb(255 255 255 / 0.2), rgb(255 255 255 / 0.2)), rgb(var(--lit-deep) / 0.2); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2), 0 12px 24px -18px rgb(var(--lit-deep) / 0.9); }
+@media (hover: hover) { .amap > .arow.lit a.alob:hover, :root[data-theme='dark'] .amap > .arow.lit a.alob:hover { transform: none; background: linear-gradient(rgb(255 255 255 / 0.2), rgb(255 255 255 / 0.2)), rgb(var(--lit-deep) / 0.2); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2), 0 12px 24px -18px rgb(var(--lit-deep) / 0.9); } }
 .amap > .arow.lit a.alob:active { transform: scale(0.985); background: rgb(255 255 255 / 0.1); transition-duration: 70ms; }
 .amap > .arow.lit a.alob::after { border-color: #fff; top: 13px; right: 13px; }
 .amap > .arow.lit a.alob .t { color: #fff; font-size: 13.5px; font-weight: 600; }
 .amap > .arow.lit a.alob .f, .amap > .arow.lit a.alob .num { color: rgb(255 255 255 / 0.86); }
-.amap > .arow.lit a.alob .cells i, .amap > .arow.lit a.alob:hover .cells i:not(.c2):not(.c3), :root[data-theme='dark'] .amap > .arow.lit a.alob .cells i { background: rgb(255 255 255 / 0.26); }
+.amap > .arow.lit a.alob .cells i, :root[data-theme='dark'] .amap > .arow.lit a.alob .cells i { background: rgb(255 255 255 / 0.26); }
+@media (hover: hover) { .amap > .arow.lit a.alob:hover .cells i:not(.c2):not(.c3) { background: rgb(255 255 255 / 0.26); } }
 .amap > .arow.lit a.alob .cells i.c2, :root[data-theme='dark'] .amap > .arow.lit a.alob .cells i.c2 { background: rgb(255 255 255 / 0.62); }
 .amap > .arow.lit a.alob .cells i.c3, :root[data-theme='dark'] .amap > .arow.lit a.alob .cells i.c3 { background: #fff; box-shadow: 0 0 8px rgb(255 255 255 / 0.5); }
 /* on gold or coral the tiles are the deep base colour, near solid, so white text holds and nothing turns muddy */
 .amap > .arow.lit.lit-solid a.alob, :root[data-theme='dark'] .amap > .arow.lit.lit-solid a.alob { background: rgb(var(--lit-deep) / 0.8); }
-.amap > .arow.lit.lit-solid a.alob:hover, :root[data-theme='dark'] .amap > .arow.lit.lit-solid a.alob:hover { background: rgb(var(--lit-deep) / 0.92); }
+@media (hover: hover) { .amap > .arow.lit.lit-solid a.alob:hover, :root[data-theme='dark'] .amap > .arow.lit.lit-solid a.alob:hover { background: rgb(var(--lit-deep) / 0.92); } }
 /* a university lobby: the deeper ultraviolet, whatever its area */
 .amap > .arow.lit a.alob.uni, :root[data-theme='dark'] .amap > .arow.lit a.alob.uni { background: linear-gradient(120deg, rgb(56 21 145 / 0.86), rgb(106 36 191 / 0.86)); }
-.amap > .arow.lit a.alob.uni:hover, :root[data-theme='dark'] .amap > .arow.lit a.alob.uni:hover { background: linear-gradient(120deg, rgb(68 25 166 / 0.95), rgb(122 47 214 / 0.95)); }
+@media (hover: hover) { .amap > .arow.lit a.alob.uni:hover, :root[data-theme='dark'] .amap > .arow.lit a.alob.uni:hover { background: linear-gradient(120deg, rgb(68 25 166 / 0.95), rgb(122 47 214 / 0.95)); } }
 .amap > .arow.lit a.alob.uni .t .tile { background: rgb(255 255 255 / 0.18); color: #fff; }
 /* planned: quieter, flat */
 .amap > .arow.lit a.alob.planned, :root[data-theme='dark'] .amap > .arow.lit a.alob.planned { background: rgb(var(--lit-deep) / 0.16); box-shadow: none; }
-.amap > .arow.lit a.alob.planned:hover, :root[data-theme='dark'] .amap > .arow.lit a.alob.planned:hover { background: rgb(var(--lit-deep) / 0.26); }
+@media (hover: hover) { .amap > .arow.lit a.alob.planned:hover, :root[data-theme='dark'] .amap > .arow.lit a.alob.planned:hover { background: rgb(var(--lit-deep) / 0.26); } }
 .amap > .arow.lit a.alob.planned .t { color: rgb(255 255 255 / 0.88); font-weight: 550; }
 .amap > .arow.lit .plantag { color: rgb(255 255 255 / 0.85); box-shadow: inset 0 0 0 100px rgb(255 255 255 / 0.12); }
 .amap > .arow.lit.planned { filter: saturate(0.7); }
@@ -417,7 +444,7 @@ body[data-space='physics'] .lit-art .d { inset: -40px -120px; transform: skewX(-
 .home-map .amap { margin-top: 10px; }
 /* planned tiles on gold or coral stay the deep base colour too: a thin dark glass over gold reads as brown */
 .amap > .arow.lit.lit-solid a.alob.planned, :root[data-theme='dark'] .amap > .arow.lit.lit-solid a.alob.planned { background: rgb(var(--lit-deep) / 0.66); }
-.amap > .arow.lit.lit-solid a.alob.planned:hover, :root[data-theme='dark'] .amap > .arow.lit.lit-solid a.alob.planned:hover { background: rgb(var(--lit-deep) / 0.8); }
+@media (hover: hover) { .amap > .arow.lit.lit-solid a.alob.planned:hover, :root[data-theme='dark'] .amap > .arow.lit.lit-solid a.alob.planned:hover { background: rgb(var(--lit-deep) / 0.8); } }
 /* a planned area is muted with a grey veil, not a filter (a filter repaints the whole row while scrolling) */
 .amap > .arow.lit.planned { filter: none; }
 .amap > .arow.lit.planned::after { content: ''; position: absolute; inset: 0; z-index: 0; border-radius: inherit; pointer-events: none; background: rgb(126 134 156 / 0.34); }
@@ -435,7 +462,7 @@ body[data-space='physics'] .lit-art .d { inset: -40px -120px; transform: skewX(-
 .hello.lit h1 { color: #fff; }
 .hello.lit p, .hello.lit p.muted { color: rgb(255 255 255 / 0.88); }
 .hello.lit .chevd, :root[data-theme='dark'] .hello.lit .chevd { color: #fff; filter: none; }
-.hello.lit .mebtn:hover .chevd { filter: none; }
+@media (hover: hover) { .hello.lit .mebtn:hover .chevd { filter: none; } }
 .hello.lit .mebtn:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--lit-ring, rgb(255 255 255 / 0.55)); }
 /* the picture: the same curve and lattice, in light */
 .hello.lit .band-art { color: #fff; }
@@ -465,9 +492,9 @@ body[data-space='physics'] .lit-art .d { inset: -40px -120px; transform: skewX(-
 .hello.lit .nudge .nd { color: rgb(255 255 255 / 0.78); }
 .hello.lit .nudge .dot { background: #ffd65a; box-shadow: 0 0 0 4px rgb(255 214 90 / 0.25); }
 .hello.lit .nudge .btn.primary, :root[data-theme='dark'] .hello.lit .nudge .btn.primary { background: #fff; background-image: none; color: rgb(var(--lit-deep)); box-shadow: 0 8px 18px -10px rgb(var(--lit-deep) / 0.8); }
-.hello.lit .nudge .btn.primary:hover { background: rgb(255 255 255 / 0.9); background-image: none; }
+@media (hover: hover) { .hello.lit .nudge .btn.primary:hover { background: rgb(255 255 255 / 0.9); background-image: none; } }
 .hello.lit .nudge .nb.later { color: rgb(255 255 255 / 0.85); }
-.hello.lit .nudge .nb.later:hover { background: rgb(255 255 255 / 0.14); color: #fff; }
+@media (hover: hover) { .hello.lit .nudge .nb.later:hover { background: rgb(255 255 255 / 0.14); color: #fff; } }
 
 /* The line under the greeting is one slot of a fixed height: the note sits in it, and when the note is sent away
    it fades where it is while the line about the space fades in. Nothing below moves, nothing is cut. */
@@ -485,7 +512,9 @@ body[data-space='physics'] .lit-art .d { inset: -40px -120px; transform: skewX(-
 :root[data-theme='dark'] :is(.btn.primary, .ar-btn.primary):not(:disabled) { color: #fff; }
 :root[data-theme='dark'] body[data-space='assembly'] .btn.primary { color: var(--accent-on, #15161a); }
 :root[data-theme='dark'] .btn.primary { box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 10px 22px -10px color-mix(in srgb, var(--brand-top, var(--accent-fill)) 80%, transparent); }
-:root[data-theme='dark'] .btn.primary:hover { box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 12px 26px -10px color-mix(in srgb, var(--brand-top, var(--accent-fill)) 95%, transparent); }
+@media (hover: hover) { :root[data-theme='dark'] .btn.primary:hover { box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 12px 26px -10px color-mix(in srgb, var(--brand-top, var(--accent-fill)) 95%, transparent); } }
+/* Assembly's button is yellow, and so is the light under it */
+:root[data-theme='dark'] body[data-space='assembly'] .btn.primary { --brand-top: var(--accent-fill); }
 
 /* ================================================================ 2026-12-18, third round (lawyki):
    Lobbies are cards only; the greeting has its backlight; night mode is a deeper blue; Google's button sits on
@@ -505,7 +534,7 @@ body[data-space='physics'] .lit-art .d { inset: -40px -120px; transform: skewX(-
 /* settings: the gear at the far right of the top bar; the sidebar keeps its row only where the bar is too narrow */
 #settings-btn { margin-left: 2px; }
 #settings-btn .ic { transition: transform 0.6s var(--out); }
-#settings-btn:hover .ic { transform: rotate(90deg); }
+@media (hover: hover) { #settings-btn:hover .ic { transform: rotate(90deg); } }
 @media (min-width: 901px) { .nav a[data-nav='settings'] { display: none; } }
 @media (max-width: 900px) { #settings-btn { display: none; } }
 /* the logo sits a little further in */
@@ -529,7 +558,7 @@ body[data-space='physics'] .lit-art .d { inset: -40px -120px; transform: skewX(-
 .ymap .yl-m { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .ymap .yl-bar { grid-column: 1 / -1; display: block; height: 3px; border-radius: 2px; background: color-mix(in srgb, var(--ink) 9%, transparent); overflow: hidden; }
 .ymap .yl-bar i { display: block; height: 100%; border-radius: 2px; background: var(--yc); transform-origin: left; transform: scaleX(var(--p, 0)); }
-.ymap a.yl:hover { background: color-mix(in srgb, var(--yc) 10%, var(--field)); color: var(--ink); }
+@media (hover: hover) { .ymap a.yl:hover { background: color-mix(in srgb, var(--yc) 10%, var(--field)); color: var(--ink); } }
 .ymap a.yl:active { transform: scale(0.985); transition-duration: 70ms; }
 .ymap a.yl:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--yc) 40%, transparent); }
 /* under way */
@@ -540,12 +569,12 @@ body[data-space='physics'] .lit-art .d { inset: -40px -120px; transform: skewX(-
 .ymap .yl.done .yl-m { color: rgb(255 255 255 / 0.85); }
 .ymap .yl.done .yl-bar { background: rgb(255 255 255 / 0.3); }
 .ymap .yl.done .yl-bar i { background: #fff; }
-.ymap a.yl.done:hover { background: linear-gradient(118deg, color-mix(in srgb, var(--yc) 90%, #fff), color-mix(in srgb, var(--yc) 64%, var(--ya))); color: #fff; }
+@media (hover: hover) { .ymap a.yl.done:hover { background: linear-gradient(118deg, color-mix(in srgb, var(--yc) 90%, #fff), color-mix(in srgb, var(--yc) 64%, var(--ya))); color: #fff; } }
 /* planned: no fill, the bar is Desq's dots */
 .ymap .yl.planned { background: transparent; color: var(--muted); }
 .ymap .yl.planned .yl-n { font-weight: 500; }
 .ymap .yl.planned .yl-bar { background: radial-gradient(circle, color-mix(in srgb, var(--ink) 22%, transparent) 1px, transparent 1.3px) 0 50% / 7px 3px repeat-x; }
-.ymap a.yl.planned:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); }
+@media (hover: hover) { .ymap a.yl.planned:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); } }
 /* you are here: the one lifted tile, with its light */
 .ymap .yl.here { background: color-mix(in srgb, var(--yc) 13%, var(--panel)); color: var(--ink); box-shadow: 0 1px 2px rgb(var(--shc) / 0.1), 0 12px 22px -12px color-mix(in srgb, var(--yc) 75%, transparent), -10px 14px 22px -16px color-mix(in srgb, var(--ya) 70%, transparent); }
 .ymap .yl.here .yl-n { font-weight: 650; color: color-mix(in srgb, var(--yc) 70%, var(--ink)); }

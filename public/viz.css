@@ -28,7 +28,7 @@
 .viz-zoom { position: absolute; right: 32px; bottom: 32px; display: flex; gap: 2px; padding: 3px; border-radius: var(--r-card); background: color-mix(in srgb, var(--panel) 84%, transparent); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); box-shadow: var(--sh-1); }
 .viz-zoom button { min-width: 32px; height: 32px; padding: 0 9px; font: inherit; font-size: var(--fs-sm); font-weight: 600; color: var(--ink); background: transparent; border: 0; border-radius: var(--r-ctl); cursor: pointer; transition: background-color 120ms var(--ease); }
 .viz-zoom button:is([data-z='in'], [data-z='out']) { font-size: 17px; font-weight: 500; line-height: 1; }
-.viz-zoom button:hover { background: var(--hover); }
+@media (hover: hover) { .viz-zoom button:hover { background: var(--hover); } }
 
 .viz-side { flex: 1 1 340px; min-width: 300px; max-width: 440px; display: flex; flex-direction: column; gap: 16px; }
 
@@ -47,7 +47,7 @@
 .viz-chips, .viz-toggles { display: flex; flex-wrap: wrap; gap: 5px; }
 .viz-chip { min-height: 30px; padding: 0 10px; font: inherit; font-size: var(--fs-sm); font-weight: 600; color: var(--ink-2); background: var(--hover); border: 0; border-radius: var(--r-ctl); cursor: pointer; transition: background-color 120ms var(--ease), color 120ms var(--ease), transform 120ms var(--ease); }
 .viz-chips .viz-chip { padding: 0 8px; font-family: var(--mth); font-style: italic; font-size: 14.5px; font-weight: 400; }
-.viz-chip:hover { background: var(--track); color: var(--ink); }
+@media (hover: hover) { .viz-chip:hover { background: var(--track); color: var(--ink); } }
 .viz-chip:active { transform: translateY(1px); }
 .viz-chip[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-text); }
 
@@ -62,7 +62,7 @@
 .viz-key { display: grid; place-items: center; flex: 1 1 0; min-width: 0; max-width: 44px; height: 32px; padding: 0 2px; font: inherit; font-size: 12px; color: var(--ink-2); background: var(--hover); border: 0; border-radius: var(--r-ctl); cursor: pointer; transition: background-color 120ms var(--ease), transform 120ms var(--ease); }
 .viz-key img { max-height: 20px; max-width: 100%; pointer-events: none; }
 :root[data-theme='dark'] .viz-key img, :root[data-theme='dark'] .viz-tex { filter: invert(0.9) hue-rotate(180deg); }
-.viz-key:hover { background: var(--track); }
+@media (hover: hover) { .viz-key:hover { background: var(--track); } }
 .viz-key:active { transform: translateY(1px); }
 .viz-fhint { margin-top: -2px; }
 
@@ -206,7 +206,8 @@
 /* Save as PNG › a look */
 .viz-menu { position: fixed; z-index: 60; width: 240px; padding: 6px; display: flex; flex-direction: column; gap: 2px; background: var(--panel); border-radius: var(--r-pop); box-shadow: var(--sh-pop); animation: viz-menu 160ms var(--ease) both; }
 .viz-menu button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 10px; font: inherit; text-align: left; color: var(--ink); background: transparent; border: 0; border-radius: var(--r-ctl); cursor: pointer; transition: background-color 120ms var(--ease); }
-.viz-menu button:hover, .viz-menu button:focus-visible { background: var(--hover); outline: none; }
+.viz-menu button:focus-visible { background: var(--hover); outline: none; }
+@media (hover: hover) { .viz-menu button:hover { background: var(--hover); outline: none; } }
 .viz-menu b { font-size: var(--fs-md); font-weight: 600; }
 .viz-menu span { font-size: var(--fs-sm); color: var(--muted); }
 @keyframes viz-menu { from { opacity: 0; translate: 0 -4px; } }
@@ -340,7 +341,7 @@
 .dq-sl-tip { left: calc(8px + (100% - 16px) * var(--from)); width: calc((100% - 16px) * var(--len) + 4px); top: 50%; height: 4px; margin-top: -2px; border-radius: var(--r-pill); corner-shape: round; opacity: var(--glow); background: linear-gradient(90deg, transparent, #59d8ff 35%, #b78bff 65%, #fff); filter: drop-shadow(0 0 4px rgb(140 200 255 / 0.9)); }
 .dq-sl.back .dq-sl-tip { transform: scaleX(-1); }
 .dq-sl-bar { left: calc(8px + (100% - 16px) * var(--h)); top: 50%; width: 4px; height: 16px; margin: -8px 0 0 -2px; border-radius: var(--r-pill); corner-shape: round; background: var(--accent-fill); box-shadow: 0 0 0 3px var(--bg); transition: transform 0.24s var(--press, ease), box-shadow 0.2s var(--ease); }
-.dq-sl input:hover ~ .dq-sl-bar { transform: scaleY(1.2); }
+@media (hover: hover) { .dq-sl input:hover ~ .dq-sl-bar { transform: scaleY(1.2); } }
 .dq-sl input:active ~ .dq-sl-bar { transform: scaleY(0.7) scaleX(1.5); }
 .dq-sl input:focus-visible ~ .dq-sl-bar { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--accent-fill); }
 

@@ -3,7 +3,7 @@
 /* a figure in a statement, an answer or an editor: a picture on its own line, white like paper in both themes */
 img[src*="/figure.svg?f="] { display: block; max-width: 100%; height: auto; margin: 6px 0; border-radius: 6px; background: #fff; box-shadow: 0 0 0 1px var(--line); }
 .editor-host img[src*="/figure.svg?f="] { cursor: pointer; }
-.editor-host img[src*="/figure.svg?f="]:hover { box-shadow: 0 0 0 2px var(--accent-line); }
+@media (hover: hover) { .editor-host img[src*="/figure.svg?f="]:hover { box-shadow: 0 0 0 2px var(--accent-line); } }
 
 /* the editor, over the page */
 .fig-modal { position: fixed; inset: 0; z-index: 400; display: grid; place-items: center; padding: 16px; background: var(--overlay); animation: fig-in 160ms var(--ease, ease) both; }
@@ -24,7 +24,7 @@ html.fig-open { overflow: hidden; }
 .fig-group + .fig-group { margin-top: 8px; }
 .fg-name { display: block; padding: 4px 8px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .fig-tool { display: grid; grid-template-columns: 18px 1fr auto; align-items: center; gap: 8px; width: 100%; padding: 4px 8px; border: 0; border-radius: 7px; background: transparent; color: var(--ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
-.fig-tool:hover { background: var(--hover); }
+@media (hover: hover) { .fig-tool:hover { background: var(--hover); } }
 .fig-tool[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-text); }
 .fig-tool svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 .fig-tool kbd { opacity: 0.8; }
@@ -34,7 +34,7 @@ html.fig-open { overflow: hidden; }
 .fig-canvas:focus-visible svg { box-shadow: 0 0 0 2px var(--accent-line); }
 .fig-canvas svg { max-width: 100%; max-height: 100%; height: auto; background: #fff; border-radius: 8px; box-shadow: 0 0 0 1px var(--line); user-select: none; }
 .fig-canvas [data-id] { cursor: pointer; }
-.fig-canvas [data-id]:hover { filter: drop-shadow(0 0 2px rgba(11, 95, 158, 0.45)); }
+@media (hover: hover) { .fig-canvas [data-id]:hover { filter: drop-shadow(0 0 2px rgba(11, 95, 158, 0.45)); } }
 .fig-canvas [data-id].sel { filter: drop-shadow(0 0 3px rgba(11, 95, 158, 0.85)); }
 .fig-canvas .fig-h { fill: #fff; stroke: #0b5f9e; stroke-width: 2; cursor: grab; }
 .fig-canvas .fig-ghost { fill: none; stroke: #0b5f9e; stroke-width: 1.6; stroke-dasharray: 5 4; }

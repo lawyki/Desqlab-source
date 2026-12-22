@@ -21,6 +21,7 @@ import * as Learning from './learning.js'
 import { modelName } from './modelname.js'
 import * as DrillRepair from './drillrepair.js'
 import * as Origins from './origins.js'
+import { titleIn, needsTitles } from './titles.js'
 import * as Typeset from './typeset.js'
 import * as TypesetUi from './typesetui.js'
 import * as Assembly from './assembly.js'
@@ -34,6 +35,7 @@ import * as FigureUi from './figureui.js'
 import * as Human from './human.js'
 import { initFinder } from './finder.js'
 import { langs, langOf, cleanLang, langName, contentLang, savedLang, initLangMenu } from './langs.js'
+import { holdScroll } from './holdscroll.js'
 import { quietLinks, quietTitles } from './quiet.js'
 import * as Arrange from './arrange.js'
 import * as Bands from './bands.js'
@@ -343,6 +345,7 @@ const remoteStore = {
   check: (id, items, partId) => api('POST', `/api/tasks/${id}/check`, { items, partId }),
   // extra: { parts: [{ id, items, promptItems }], lang }
   grade: (id, items, promptItems, extra = {}) => api('POST', `/api/tasks/${id}/grade`, { items, promptItems, ...extra }),
+  titles: (ids) => api('POST', '/api/titles', { ids }),
   translate: (id, from, partId) => api('POST', `/api/tasks/${id}/translate`, { from, partId }),
   // Lean (part C): body { action: statement | approve | run, partId, ... } -> { lean }
   lean: (id, body) => api('POST', `/api/tasks/${id}/lean`, body),
@@ -916,6 +919,12 @@ async function loadTasks() {
   // mechanical drills (level m, by packRef or set) are counted apart everywhere (public/learning.js)
   for (const t of tasks) t.mechanical = Learning.isMechanical(t, setOf(t)) || undefined
   for (const id of [...state.selected]) if (!tasks.some((t) => t.id === id)) state.selected.delete(id)
+  redrawTasks()
+  tickExam() // a running exam's timer (also one started in another tab)
+  scheduleTitles()
+}
+// everything on the page that shows the notebook's tasks
+function redrawTasks() {
   renderList()
   renderCourseList()
   if (state.current) {
@@ -931,7 +940,46 @@ async function loadTasks() {
   else if (state.lobbiesView) renderLobbies()
   else if (state.examsView) renderExams()
   if (drive.sync) renderDrive() // the conflict count comes from the task list
-  tickExam() // a running exam's timer (also one started in another tab)
+}
+
+// ---- a task's title in the language of the page (public/titles.js)
+const nameOf = (t) => titleIn(t, contentLang(state.lang))
+// Titles that exist in one language only (a task from the Inbox, a new or renamed one) are made in both by Claude, for
+// the owner: a few seconds after the tasks are loaded or a title is saved, behind everything else.
+const titling = { timer: null, on: false, tried: new Set() }
+function scheduleTitles(delay = 4000) {
+  clearTimeout(titling.timer)
+  if (state.config?.canTranslate) titling.timer = setTimeout(makeTitles, delay)
+}
+async function makeTitles() {
+  if (titling.on) return
+  titling.on = true
+  let changed = false
+  try {
+    for (;;) {
+      const key = (t) => `${t.id} ${t.title}`
+      // not the one being written now, nor one whose edits are not saved yet
+      const rows = state.tasks.filter((t) => needsTitles(t) && !titling.tried.has(key(t)) && !unsavedTask(t.id) && !(state.edit && state.current?.id === t.id)).slice(0, 40)
+      if (!rows.length) break
+      for (const t of rows) titling.tried.add(key(t))
+      const { titles } = await store.titles(rows.map((t) => t.id))
+      for (const [id, x] of Object.entries(titles || {})) {
+        for (const t of [rowOf(id), state.current?.id === id ? state.current : null]) if (t) t.titles = x
+        changed = true
+      }
+    }
+  } catch (e) {
+    console.error('titles', e) // tried again with the next visit
+  } finally {
+    titling.on = false
+  }
+  if (changed) renderNames()
+}
+// the titles changed, or the language they are shown in
+function renderNames() {
+  redrawTasks()
+  showTitles()
+  renderCrumb()
 }
 
 // the sidebar with nothing to show: say why, and what to do next
@@ -986,7 +1034,7 @@ function renderList() {
     const d = searchUi.docs?.get(t.id)
     return Boolean(d && terms.length && Search.matchDoc(d, terms))
   }
-  const match = (t) => !q || `${t.title} ${t.source}`.toLowerCase().includes(q) || inContent(t)
+  const match = (t) => !q || `${t.title} ${nameOf(t)} ${t.source}`.toLowerCase().includes(q) || inContent(t)
   const all = $('#search-all')
   all.classList.toggle('hidden', !state.query.trim())
   if (state.query.trim()) all.textContent = `Search all content for “${state.query.trim()}”`
@@ -1212,7 +1260,7 @@ function taskRow(t, set, deep = false) {
     .filter(Boolean)
     .join(' ')
   return `<li data-id="${esc(t.id)}" ${set ? `data-in-set="${esc(set.id)}"` : 'data-loose="1"'} class="${classes}" draggable="true" tabindex="0">
-    <span class="t-title">${scored ? LOCK : ''}${esc(t.title)}${t.partCount ? `<span class="parts-badge">${Number(t.partCount) || 0} parts</span>` : ''}</span>
+    <span class="t-title">${scored ? LOCK : ''}${esc(nameOf(t))}${t.partCount ? `<span class="parts-badge">${Number(t.partCount) || 0} parts</span>` : ''}</span>
     <span class="t-score ${grading ? 'grading' : cls}">${grading ? 'Grading…' : esc(sc)}</span>
     <span class="t-meta">${quietSrc ? '' : `${esc(t.source || t.subject)} · `}${fmtDate(t.updatedAt)}</span>
   </li>`
@@ -1933,10 +1981,10 @@ function nudgeContext({ mine, due, cont, contGo, next, path, gradings, thisWeek,
   const open = (t) => !hideScores(setOf(t)) && !examSet(t)
   const fixes = mine
     .filter((t) => open(t) && t.lastScore != null && !Learning.isDone(t) && !Learning.isMechanical(t, setOf(t)))
-    .map((t) => ({ id: t.id, title: t.title, points: t.lastScore, max: Number(t.maxPoints) || 12, at: t.gradedAt || t.first?.at || t.updatedAt }))
+    .map((t) => ({ id: t.id, title: nameOf(t), points: t.lastScore, max: Number(t.maxPoints) || 12, at: t.gradedAt || t.first?.at || t.updatedAt }))
     .filter((f) => f.points >= f.max / 2 && f.at)
     .sort((a, b) => String(b.at).localeCompare(String(a.at)))
-  const ungraded = mine.filter((t) => open(t) && t.answered && t.lastScore == null && t.updatedAt).map((t) => ({ id: t.id, title: t.title, at: t.updatedAt })).sort((a, b) => String(b.at).localeCompare(String(a.at)))
+  const ungraded = mine.filter((t) => open(t) && t.answered && t.lastScore == null && t.updatedAt).map((t) => ({ id: t.id, title: nameOf(t), at: t.updatedAt })).sort((a, b) => String(b.at).localeCompare(String(a.at)))
   const nearSets = path.filter((x) => x.set && x.pr.total && x.pr.done > 0 && x.pr.done < x.pr.total).map((x) => ({ id: x.set.id, label: `${x.tp.title} · ${Lobbies.levelShort(x.ps.level)}`, left: x.pr.total - x.pr.done })).sort((a, b) => a.left - b.left)
   const lastAt = gradings.reduce((m, { g }) => (String(g.at) > m ? String(g.at) : m), '')
   return {
@@ -1945,7 +1993,7 @@ function nudgeContext({ mine, due, cont, contGo, next, path, gradings, thisWeek,
     ungraded,
     nearSets,
     week: { count: thisWeek.length, goal },
-    cont: cont ? { id: cont.id, title: cont.title, fresh: contGo === 'Start' } : null,
+    cont: cont ? { id: cont.id, title: nameOf(cont), fresh: contGo === 'Start' } : null,
     idleDays: lastAt ? (Date.now() - new Date(lastAt)) / 864e5 : 0,
     next: next ? { key: `${next.l.id}/${next.tp.id}/${next.ps.level}`, label: `${next.tp.title} · ${Lobbies.levelShort(next.ps.level)}`, href: next.set ? `#set=${next.set.id}` : `#lobby=${next.l.id}/${next.tp.id}` } : null,
   }
@@ -2057,7 +2105,7 @@ async function renderToday(host, token) {
   const plan = []
   if (cont) {
     const pos = contSet ? `task ${tasksOf(contSet).findIndex((t) => t.id === cont.id) + 1} of ${tasksOf(contSet).length}` : ''
-    plan.push(litQuest(Lit.toneOf(contSet?.lobby, { space, uni: isUniLobby(contSet?.lobby) }), `a-${areaOf(contSet?.lobby)}`, contGo, cont.title || 'Untitled task', [setLabel(contSet), pos].filter(Boolean).join(' · ') || 'Not in a set', pipsHtml(contSet, cont.id), contGo, `data-open-task="${esc(cont.id)}"`))
+    plan.push(litQuest(Lit.toneOf(contSet?.lobby, { space, uni: isUniLobby(contSet?.lobby) }), `a-${areaOf(contSet?.lobby)}`, contGo, nameOf(cont) || 'Untitled task', [setLabel(contSet), pos].filter(Boolean).join(' · ') || 'Not in a set', pipsHtml(contSet, cont.id), contGo, `data-open-task="${esc(cont.id)}"`))
   } else plan.push(litQuest(Lit.toneOf(null, { space }), 'a-none', 'Start', 'A new task', 'Write or paste one, or pick a lobby set', '', 'Open a blank page', 'data-home-act="blank"'))
   const r = due[0]
   if (r) {
@@ -2104,7 +2152,7 @@ async function renderToday(host, token) {
   for (const t of mine) {
     const f = t.first
     if (!f || f.help || Number(f.points) < Number(f.max || t.maxPoints || 12) || hideScores(setOf(t)) || Learning.isMechanical(t, setOf(t))) continue
-    earned.push({ at: String(f.at || ''), area: areaOf(setOf(t)?.lobby), g: `${f.max}/${f.max}`, n: 'Full points, first try', l: t.title || 'Untitled task', href: `#${t.id}` })
+    earned.push({ at: String(f.at || ''), area: areaOf(setOf(t)?.lobby), g: `${f.max}/${f.max}`, n: 'Full points, first try', l: nameOf(t) || 'Untitled task', href: `#${t.id}` })
   }
   const skillStates = Learning.skillStates(learningRows(mine), { hidden: (t) => hideScores(setOf(t)) })
   for (const st of skillStates.values()) {
@@ -2120,7 +2168,7 @@ async function renderToday(host, token) {
   for (const { d, g } of gradings) {
     const pct = pctOf(g.points, g.max || d.maxPoints)
     const official = d.official && d.official.gradingId && d.official.gradingId === g.id
-    act.push({ at: g.at, mk: pct >= 75 ? 'ok' : pct >= 45 ? 'warn' : 'err', n: `${official ? 'Official score' : 'Graded'} ${g.points} / ${g.max || d.maxPoints} · ${d.title}`, m: 'graded in Desq', href: `#${d.id}` })
+    act.push({ at: g.at, mk: pct >= 75 ? 'ok' : pct >= 45 ? 'warn' : 'err', n: `${official ? 'Official score' : 'Graded'} ${g.points} / ${g.max || d.maxPoints} · ${nameOf(rowOf(d.id) || d)}`, m: 'graded in Desq', href: `#${d.id}` })
   }
   const imports = new Map()
   for (const t of mine) {
@@ -2130,13 +2178,13 @@ async function renderToday(host, token) {
     imports.get(k).tasks.push(t)
   }
   for (const x of imports.values()) {
-    act.push({ at: x.at, mk: 'cl', n: x.tasks.length === 1 && !x.set ? `Imported “${x.tasks[0].title || 'Untitled task'}”` : `Imported ${plural(x.tasks.length, 'task', 'tasks')}${x.set ? ` into “${x.set.title || 'Untitled set'}”` : ''}`, m: 'through /api/import', href: x.set ? `#set=${x.set.id}` : `#${x.tasks[0].id}` })
+    act.push({ at: x.at, mk: 'cl', n: x.tasks.length === 1 && !x.set ? `Imported “${nameOf(x.tasks[0]) || 'Untitled task'}”` : `Imported ${plural(x.tasks.length, 'task', 'tasks')}${x.set ? ` into “${x.set.title || 'Untitled set'}”` : ''}`, m: 'through /api/import', href: x.set ? `#set=${x.set.id}` : `#${x.tasks[0].id}` })
   }
   if (drive.sync?.lastSync && !drive.sync.disconnected) {
     const rep = drive.report
     const changed = rep?.changedTasks?.length || 0
     act.push({ at: drive.sync.lastSync, mk: 'dr', n: changed ? `Google Drive: ${plural(changed, 'task', 'tasks')} synced` : 'Synced with Google Drive', m: `Desq/${SPACE_NAME[space]}`, href: '#connections' })
-    for (const t of mine.filter((x) => x.driveConflict)) act.push({ at: drive.sync.lastSync, mk: 'warn', n: 'Edited on both sides: a Drive copy was kept', m: t.title || 'Untitled task', href: `#${t.id}` })
+    for (const t of mine.filter((x) => x.driveConflict)) act.push({ at: drive.sync.lastSync, mk: 'warn', n: 'Edited on both sides: a Drive copy was kept', m: nameOf(t) || 'Untitled task', href: `#${t.id}` })
   }
   act.sort((a, b) => String(b.at).localeCompare(String(a.at)))
   const actHtml = act.slice(0, 6).map((a) => `<li class="li"><span class="mk b ${a.mk}" aria-hidden="true"></span><span class="x"><a href="${a.href}">${esc(a.n)}</a><span>${esc(a.m)} · ${esc(timeShort(a.at))}</span></span></li>`).join('')
@@ -2243,6 +2291,7 @@ function setupSpaceMenu() {
   const box = $('#brandbox')
   const menu = $('#space-menu')
   if (!box || !menu) return
+  holdScroll(menu)
   const mouse = (e) => e.pointerType === 'mouse'
   box.addEventListener('pointerenter', (e) => {
     if (!mouse(e)) return
@@ -2473,7 +2522,7 @@ async function renderLobbyView() {
       const btn = !p.set
         ? `<button type="button" class="btn small" data-ladd-topic="${esc(topic.id)}" data-ladd-level="${esc(ps.level)}" data-ladd-setno="${ps.setNo || 1}">Add</button>`
         : `<button type="button" class="btn small${isNext ? ' primary' : ''}" data-lopen="${esc(p.set.id)}">${pr.total && d === pr.total ? 'Open' : startWord(rows.some(workedOn))}</button>`
-      const what = nextT && d ? `<span class="ss">Next: ${esc(nextT.title || 'Untitled task')}</span>${edgeNext ? '<span class="edge-chip">Edge task</span>' : ''}` : sc != null ? `<span class="ss">First try ${sc}% on average</span>` : `<span class="ss">${esc(Lobbies.levelMode(lobby.kind, ps.level) === 'scored' ? 'Scored' : 'Drill')}</span>`
+      const what = nextT && d ? `<span class="ss">Next: ${esc(nameOf(nextT) || 'Untitled task')}</span>${edgeNext ? '<span class="edge-chip">Edge task</span>' : ''}` : sc != null ? `<span class="ss">First try ${sc}% on average</span>` : `<span class="ss">${esc(Lobbies.levelMode(lobby.kind, ps.level) === 'scored' ? 'Scored' : 'Drill')}</span>`
       return `<div class="lvset"><b class="sn">Set ${ps.setNo || 1} · ${plural(n, 'task', 'tasks')}</b>${pipsOf(n, d, ps.level, ps.level === 'pink')}<span class="sr-only">${d} of ${n} done</span>${what}<span class="num sd">${d}/${n}</span>${btn}</div>`
     }
     const LV_ABOUT = { 1: 'The method, understood on book tasks', 2: 'B-level tasks, marked like the exam', pink: 'Deep intuition for the topic, one idea further', m: 'Many short drills of the technique, graded for precision', m2: 'Much harder drills: long, exact work, graded for precision' }
@@ -2785,7 +2834,7 @@ async function openSort() {
     .map((g) => {
       const { lobby, topic, ps, set } = g[0]
       return `<li><div class="sort-to">${ldot(ps.level)}${esc(lobby.title)} › ${esc(topic.title)} › ${esc(Lobbies.levelShort(ps.level))}${set ? '' : ' <span class="muted small">(new set)</span>'}</div>
-        <ul>${g.map((mv) => `<li>${esc(mv.task.title || 'Untitled task')}${mv.task.setId && setOf(mv.task) ? ` <span class="muted small">from “${esc(setOf(mv.task).title || 'Untitled set')}”</span>` : ''}</li>`).join('')}</ul></li>`
+        <ul>${g.map((mv) => `<li>${esc(nameOf(mv.task) || 'Untitled task')}${mv.task.setId && setOf(mv.task) ? ` <span class="muted small">from “${esc(setOf(mv.task).title || 'Untitled set')}”</span>` : ''}</li>`).join('')}</ul></li>`
     })
     .join('')
   body.innerHTML = `<p>${plural(plan.moves.length, 'task matches a lobby task', 'tasks match lobby tasks')} and will move into ${plural(groups.size, 'level set', 'level sets')}. Answers, gradings and official scores stay with each task.</p>
@@ -2945,7 +2994,7 @@ async function moveInSet(id, delta) {
   }
   moveUndo = { setId: set.id, order: before, at: now, undo }
   const moved = JSON.stringify(order) !== JSON.stringify(before)
-  if (moved) toast(`Moved “${rowOf(id)?.title || 'Untitled task'}” ${delta < 0 ? 'up' : 'down'}.`, undo)
+  if (moved) toast(`Moved “${nameOf(rowOf(id)) || 'Untitled task'}” ${delta < 0 ? 'up' : 'down'}.`, undo)
   else toast('Back in the original order.')
   try {
     Object.assign(set, await store.setTasks(set.id, { order }))
@@ -3217,8 +3266,8 @@ function renderCrumb() {
     const t = state.current
     const set = t ? setOf(rowOf(t.id) || t) : null
     if (set?.lobby) parts = [link(`#lobby=${set.lobby}`, lobbyTitle(set.lobby)), link(`#lobby=${set.lobby}/${set.topic}`, topicTitle(set.lobby, set.topic)), `<span>${esc(Lobbies.levelShort(set.level) + (set.setNo > 1 ? ` · set ${set.setNo}` : ''))}</span>`]
-    else if (set) parts = [link(`#set=${set.id}`, set.title || 'Untitled set'), `<span>${esc(t.title || 'Untitled task')}</span>`]
-    else parts = [`<span>${state.member ? 'My notebook' : 'This browser'}</span>`, `<span>${esc(t?.title || 'Untitled task')}</span>`]
+    else if (set) parts = [link(`#set=${set.id}`, set.title || 'Untitled set'), `<span>${esc(nameOf(t) || 'Untitled task')}</span>`]
+    else parts = [`<span>${state.member ? 'My notebook' : 'This browser'}</span>`, `<span>${esc(nameOf(t) || 'Untitled task')}</span>`]
   } else {
     const names = { review: 'Review', progress: 'Progress', search: 'Search', trash: 'Trash', exams: 'Exams', connect: 'Connections', settings: 'Settings', about: 'How it works', viz: 'Visualizers' }
     parts = [`<span>${names[v] || ''}</span>`]
@@ -3290,7 +3339,7 @@ function renderSetView() {
         const pct = show ? Math.round((100 * t.lastScore) / (t.maxPoints || 12)) : 0
         return `<tr data-id="${t.id}" tabindex="0">
           <td class="num">${i + 1}</td>
-          <td>${Sets.effectiveMode(t, set) === 'scored' ? LOCK : ''}${esc(t.title)}${t.partCount ? `<span class="parts-badge">${t.partCount} parts</span>` : ''}${Lobbies.setKey(set) && set.level === 'pink' && i === st.tasks.length - 1 && i > 0 ? ' <span class="edge-chip" title="The last and hardest task of the level III set">Edge task</span>' : ''}${t.originKind ? `<span class="row-src">${esc(Origins.originLine(t))}</span>` : ''}</td>
+          <td>${Sets.effectiveMode(t, set) === 'scored' ? LOCK : ''}${esc(nameOf(t))}${t.partCount ? `<span class="parts-badge">${t.partCount} parts</span>` : ''}${Lobbies.setKey(set) && set.level === 'pink' && i === st.tasks.length - 1 && i > 0 ? ' <span class="edge-chip" title="The last and hardest task of the level III set">Edge task</span>' : ''}${t.originKind ? `<span class="row-src">${esc(Origins.originLine(t))}</span>` : ''}</td>
           <td class="num">${t.maxPoints ?? ''}</td>
           <td class="num">${show ? t.lastScore : '–'}</td>
           <td><span class="status ${cls}">${label}</span></td>
@@ -3319,7 +3368,7 @@ function renderSetView() {
     const tone = Lit.toneOf(set.lobby, { space: state.space, uni: purple })
     nextEl.className = `set-next ${Lit.litCls(tone)}`
     nextEl.style.cssText = Lit.styleOf(tone)
-    nextEl.innerHTML = `${Lit.artHtml(tone)}<div class="sn-text"><p class="sn-eye">${begun ? 'Next' : 'Start here'} · task ${nextIdx + 1} of ${st.tasks.length}</p><b>${esc(nt.title || 'Untitled task')}</b></div><span class="sn-done">${doneN} of ${st.tasks.length} done</span><button type="button" class="lit-pill" data-set-next="${esc(nt.id)}">${startWord(begun)}${Lit.CHEV}</button>`
+    nextEl.innerHTML = `${Lit.artHtml(tone)}<div class="sn-text"><p class="sn-eye">${begun ? 'Next' : 'Start here'} · task ${nextIdx + 1} of ${st.tasks.length}</p><b>${esc(nameOf(nt) || 'Untitled task')}</b></div><span class="sn-done">${doneN} of ${st.tasks.length} done</span><button type="button" class="lit-pill" data-set-next="${esc(nt.id)}">${startWord(begun)}${Lit.CHEV}</button>`
     nextEl.onclick = (e) => {
       const b = e.target.closest('[data-set-next]')
       if (b) openTask(b.dataset.setNext)
@@ -3394,7 +3443,7 @@ async function copySet() {
     copy = await store.createSet({ title: copyName(set.title), subject: set.subject, course: set.course, description: set.description || '', copyOf: Lobbies.setKey(set), ...(set.tier ? { tier: set.tier } : {}) })
     for (const t of tasks) {
       await store.create({
-        title: t.title, subject: t.subject, source: t.source, maxPoints: t.maxPoints,
+        title: t.title, titles: t.titles, subject: t.subject, source: t.source, maxPoints: t.maxPoints,
         promptHtml: t.promptHtml || '', promptHtmlFi: t.promptHtmlFi || '', guidelines: t.guidelines || '',
         parts: t.parts?.length ? t.parts.map((p) => ({ label: p.label, maxPoints: p.maxPoints, promptHtml: p.promptHtml || '', promptHtmlFi: p.promptHtmlFi || '', answerHtml: '', answerText: '' })) : undefined,
         ...(t.gradingMode === 'scored' ? { gradingMode: 'scored' } : {}),
@@ -3620,7 +3669,7 @@ async function gradeExam(set) {
   await pool(ids, GRADE_PARALLEL, async (id) => {
     try {
       const t = await store.get(id)
-      exam.grading.title = t.title
+      exam.grading.title = nameOf(t)
       renderExamProgress()
       if (!t.officialGrade) await gradeStored(t, set)
     } catch (e) {
@@ -3727,7 +3776,7 @@ async function gradeSet(setId) {
     (official.length ? `\n\n${plural(official.length, 'exam task', 'exam tasks')}: this grading is the official score and can't be redone.` : '')
   if (!confirm(msg)) return
   const run = (setGrading.run = { setId, done: 0, total: todo.length, points: 0, max: 0, failed: [] })
-  for (const t of todo) gradingNow.set(t.id, { title: t.title || 'Untitled task' })
+  for (const t of todo) gradingNow.set(t.id, { title: nameOf(t) || 'Untitled task' })
   renderSetGrading()
   renderList()
   if (openCopy(state.current?.id) && gradingNow.has(state.current.id)) updateCheckButtons()
@@ -3753,7 +3802,7 @@ async function gradeSet(setId) {
         renderHistory()
       }
     } catch (e) {
-      run.failed.push({ id: t.id, title: t.title, error: e.message })
+      run.failed.push({ id: t.id, title: nameOf(t), error: e.message })
     } finally {
       gradingNow.delete(t.id)
       run.done++
@@ -3963,7 +4012,8 @@ const alwaysEdit = () => {
   }
 }
 // The title of a task or a set is a field, and a field's text is what is saved, so it always holds the title as
-// written. While the field is read-only, a title that has a Finnish form (the ready-made ones) shows in it instead.
+// written. While the field is read-only, the title in the language of the page (public/titles.js, or the ready-made
+// ones' Finnish) shows in its place.
 function showTitles() {
   for (const sel of ['#title', '#set-title']) {
     const field = $(sel)
@@ -3974,13 +4024,15 @@ function showTitles() {
       shown.setAttribute('translate', 'no')
       field.after(shown)
     }
-    const text = field.readOnly ? I18n.t(field.value) : field.value
+    const own = sel === '#title' && state.current && field.value === state.current.title ? nameOf(state.current) : field.value
+    const text = field.readOnly ? I18n.t(own) : field.value
     shown.textContent = text
     shown.classList.toggle('hidden', text === field.value)
     field.classList.toggle('hidden', text !== field.value)
   }
 }
 function setEditMode(on) {
+  if (state.edit && !on) scheduleTitles() // a new or renamed task: its title in the other language
   state.edit = Boolean(on)
   $('#editor-view').classList.toggle('editing', state.edit)
   $('#title').readOnly = !state.edit
@@ -5097,14 +5149,44 @@ function snap(bar) {
 }
 const barOf = (g) => (!g ? null : g.matches('[data-testid="toolbar"]') ? g : g.querySelector('[data-testid="toolbar"]'))
 const FOLD = { duration: 240, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' }
-const clipAt = (cut) => `inset(0 0 ${Math.max(0, Math.round(cut))}px 0 round 0 0 var(--r-card) var(--r-card))`
-function unfold(bar, from, to) {
-  bar.animate([{ clipPath: clipAt(to - from) }, { clipPath: clipAt(0) }], FOLD)
+const edgeStops = new WeakMap()
+// a cut's corners are plain arcs, the bar's own may be softer ones (corners.css --rk): the arc that looks the same
+const ROUND = 'calc(var(--r-card) / var(--rk) * 1.125)'
+// A cut at the bar's edge cuts its shadow off too: the shadow went out on the first frame and jumped back in on the
+// last. While the edge moves, a plate with nothing but the bar's shadow moves along with it, no taller than the lower
+// of the two heights, so no part of it shows past the edge. The cut and the plate both follow one animated value on
+// the bar's root (--dq-edge, polish.css): as two animations they could start a frame apart.
+function moveEdge(bar, from, to, then) {
+  const root = bar.closest('.rich-text-editor-toolbar-root')
+  if (!root) return then?.()
+  edgeStops.get(root)?.()
+  const cs = getComputedStyle(bar)
+  const r = bar.getBoundingClientRect()
+  const plate = document.createElement('div')
+  plate.className = 'dq-tb-shade'
+  plate.setAttribute('aria-hidden', 'true')
+  const low = Math.min(from, to)
+  Object.assign(plate.style, { top: `calc(${r.top - low}px + var(--dq-edge))`, left: r.left + 'px', width: r.width + 'px', height: low + 'px', boxShadow: cs.boxShadow, zIndex: cs.zIndex })
+  root.prepend(plate)
+  // a copy that folds away lies over the lower bar, whose own shadow would show at the end of the way from the start
+  const under = bar.closest('.dq-tb-hold') && root.querySelector('[data-testid="toolbar"]:not(.dq-tb-hold, .dq-tb-hold *)')
+  const cut = [bar, under].filter(Boolean)
+  bar.style.clipPath = `inset(0 0 calc(${Math.max(from, to)}px - var(--dq-edge)) 0 round 0 0 ${ROUND} ${ROUND})`
+  if (under) under.style.clipPath = `inset(0 round 0 0 ${ROUND} ${ROUND})`
+  const run = root.animate([{ '--dq-edge': from + 'px' }, { '--dq-edge': to + 'px' }], { ...FOLD, fill: 'forwards' })
+  const stop = () => {
+    if (edgeStops.get(root) !== stop) return
+    edgeStops.delete(root)
+    plate.remove()
+    for (const b of cut) b.style.removeProperty('clip-path')
+    then?.()
+    run.cancel()
+  }
+  edgeStops.set(root, stop)
+  run.finished.then(stop, stop)
 }
-function retract(copy, from, to, then) {
-  const a = copy.animate([{ clipPath: clipAt(0) }, { clipPath: clipAt(from - to) }], { ...FOLD, fill: 'forwards' })
-  a.finished.then(then, then)
-}
+const unfold = (bar, from, to) => moveEdge(bar, from, to)
+const retract = (copy, from, to, then) => moveEdge(copy, from, to, then)
 const barMotion = typeof ResizeObserver === 'function' ? new ResizeObserver((entries) => {
   for (const { target: bar } of entries) {
     if (bar.closest('.dq-tb-hold') || !bar.isConnected) continue
@@ -5470,7 +5552,7 @@ async function checkTask({ t, inParts, lists }, { quiet } = {}) {
     if (openCopy(id)) {
       $('#tab-steps').innerHTML = `<div class="error-box">${esc(e.message)}</div>`
       if (inParts && !quiet) setTab('steps')
-    } else if (!quiet) toast(`Step check failed: ${t.title || 'Untitled task'}: ${e.message}`)
+    } else if (!quiet) toast(`Step check failed: ${nameOf(t) || 'Untitled task'}: ${e.message}`)
     return null
   } finally {
     const n = (checkingNow.get(id) || 1) - 1
@@ -5823,6 +5905,7 @@ function afterSave(entry, r, live, newer) {
   }
   const row = rowOf(entry.id)
   if (row) row.updatedAt = r.updatedAt
+  if (row && needsTitles(row)) scheduleTitles()
   if (state.current?.id === entry.id) {
     state.current.updatedAt = r.updatedAt
     const parts = live?.parts
@@ -6269,7 +6352,7 @@ function setLang(lang) {
   // the whole app: menus, pages, messages (public/i18n.js), the statements and the grader's language with them
   const { name, auto } = langOf(state.lang)
   I18n.setUiLang(state.lang, (part) => state.lang === lang && toast(part < 1 ? `Your browser is getting ${name}: ${Math.round(part * 100)}%` : `${name} is ready.`)).then((ok) => {
-    if (ok || state.lang !== lang) return showTitles()
+    if (ok || state.lang !== lang) return state.lang === lang && renderNames()
     setLang(before)
     toast(auto ? `Your browser could not get ${name}.` : `${name} could not be loaded.`)
   })
@@ -6716,7 +6799,7 @@ function nextOnPathHtml() {
   const left = ts.filter((x) => x.lastScore == null && x.id !== t.id).length
   if (!n) return `<div class="note next-card a-${areaOf(set.lobby)}"><div class="eyebrow" style="margin-bottom: 6px">Next on your path</div><p>Every task of ${esc(setLabel(set) || 'this set')} is graded.</p>${set.lobby ? `<a class="lnk" href="#lobby=${esc(set.lobby)}/${esc(set.topic)}">The next level →</a>` : `<a class="lnk" href="#set=${esc(set.id)}">The set →</a>`}</div>`
   return `<div class="note next-card a-${areaOf(set.lobby)}"><div class="eyebrow" style="margin-bottom: 6px">Next on your path</div>
-    <div class="row"><span class="tile" aria-hidden="true">${(set.lobby ? glyphHtml(set.lobby) : AREA_GLYPH.none)}</span><span>Task ${ts.indexOf(n) + 1} of ${ts.length} · ${esc(n.title || 'Untitled task')}<span class="ns">${left === 1 ? `One more task finishes ${esc(setLabel(set) || 'the set')}` : `${left} tasks left in ${esc(setLabel(set) || 'the set')}`}</span></span></div>
+    <div class="row"><span class="tile" aria-hidden="true">${(set.lobby ? glyphHtml(set.lobby) : AREA_GLYPH.none)}</span><span>Task ${ts.indexOf(n) + 1} of ${ts.length} · ${esc(nameOf(n) || 'Untitled task')}<span class="ns">${left === 1 ? `One more task finishes ${esc(setLabel(set) || 'the set')}` : `${left} tasks left in ${esc(setLabel(set) || 'the set')}`}</span></span></div>
     <a class="lnk" href="#${esc(n.id)}" style="display: inline-block; margin-top: 8px">Next task →</a></div>`
 }
 
@@ -6755,7 +6838,7 @@ function attemptsHtml() {
     .map((x) => {
       const hide = hideScores(setOf(x))
       const score = x.lastScore != null && !hide ? `<span class="h-pts">${x.lastScore}/${x.maxPoints || 12}</span>` : `<span class="muted small">${x.lastScore != null ? 'graded' : 'not graded'}</span>`
-      return `<li><a href="#${esc(x.id)}" data-attempt="${esc(x.id)}">${esc(x.title || 'Untitled task')}</a><span class="muted small">${esc(fmtDate(x.gradedAt || x.createdAt))}</span>${score}</li>`
+      return `<li><a href="#${esc(x.id)}" data-attempt="${esc(x.id)}">${esc(nameOf(x) || 'Untitled task')}</a><span class="muted small">${esc(fmtDate(x.gradedAt || x.createdAt))}</span>${score}</li>`
     })
     .join('')}</ul>`
 }
@@ -7147,7 +7230,7 @@ function applyReviewBlind() {
     const where = set?.lobby ? `${lobbyTitle(set.lobby)} › ${topicTitle(set.lobby, set.topic)} › ${Lobbies.levelShort(set.level)}` : set ? set.title || 'Untitled set' : 'Not in a set'
     const skills = Learning.skillsOf(t, set)
     const next = state.review.queue.find((x) => x !== t.id && !(rowOf(x)?.lastScore != null))
-    note.innerHTML = `<span><b>Review: ${esc(t.title || 'Untitled task')}</b><span class="muted"> · ${esc(where)}${skills.length ? ` · skills: ${esc(skills.join(', '))}` : ''}</span></span>
+    note.innerHTML = `<span><b>Review: ${esc(nameOf(t) || 'Untitled task')}</b><span class="muted"> · ${esc(where)}${skills.length ? ` · skills: ${esc(skills.join(', '))}` : ''}</span></span>
       <span class="review-note-go">${next ? `<button type="button" class="btn small primary" data-review="${esc(next)}">Next review task</button>` : ''}<a class="btn small ghost" href="#review">Back to Review</a></span>`
     note.classList.remove('hidden')
   } else note.classList.add('hidden')
@@ -7535,7 +7618,7 @@ const taskLinks = (ids) =>
     .slice(0, 3)
     .map((id) => {
       const t = rowOf(id)
-      return t ? `<a href="#${esc(id)}" data-task="${esc(id)}">${esc(t.title || 'Untitled task')}</a>` : ''
+      return t ? `<a href="#${esc(id)}" data-task="${esc(id)}">${esc(nameOf(t) || 'Untitled task')}</a>` : ''
     })
     .filter(Boolean)
     .join(', ')
@@ -7676,11 +7759,13 @@ async function runSearch() {
     .map(({ t, set, doc, m, pct }) => {
       const status = pct != null ? `${pct}%` : t.lastScore != null ? 'graded' : t.answered ? 'answered' : 'not answered'
       const meta = [t.subject, set ? set.title || 'Untitled set' : '', set?.course, status].filter(Boolean).map(esc).join(' · ')
-      const snips = Search.FIELDS.filter((k) => k !== 'title' && m.hits[k])
+      const name = nameOf(t) || 'Untitled task'
+      const shownAs = name === doc.title ? 'title' : name === doc.titleOther ? 'titleOther' : ''
+      const snips = Search.FIELDS.filter((k) => k !== 'title' && k !== shownAs && m.hits[k])
         .slice(0, 3)
         .map((k) => `<div class="sr-snip"><span class="sr-field">${Search.FIELD_LABEL[k]}</span> ${Search.snippets(doc[k], m.hits[k]).join(' ')}</div>`)
         .join('')
-      return `<li class="search-result${set?.tier === 'purple' ? ' purple' : ''}"><a href="#${esc(t.id)}" data-id="${esc(t.id)}" class="sr-title">${Search.markHtml(doc.title || t.title || 'Untitled task', m.hits.title || [])}</a>
+      return `<li class="search-result${set?.tier === 'purple' ? ' purple' : ''}"><a href="#${esc(t.id)}" data-id="${esc(t.id)}" class="sr-title">${Search.markHtml(name, m.hits[shownAs] || [])}</a>
         <div class="sr-meta muted small">${meta}</div>${snips}</li>`
     })
     .join('')
@@ -7845,7 +7930,7 @@ async function examPaperFromSet(id) {
   if (have) return openTaskAnywhere(have.id)
   const rows = tasksOf(set)
   const full = await Promise.all(rows.map((t) => store.get(t.id).catch(() => t)))
-  const html = Assembly.examPaperHtml(full.map((t) => ({ title: t.title, maxPoints: t.maxPoints, promptHtml: state.lang === 'fi' && t.promptHtmlFi ? t.promptHtmlFi : t.promptHtml })))
+  const html = Assembly.examPaperHtml(full.map((t) => ({ title: nameOf(t), maxPoints: t.maxPoints, promptHtml: state.lang === 'fi' && t.promptHtmlFi ? t.promptHtmlFi : t.promptHtml })))
   const space = spaceOf(set.subject) === 'physics' ? 'physics' : 'math'
   await AssemblyUi.newDoc('exam', null, { title: set.title || 'Exam paper', html, doc: { exam: { space, setId: set.id } } })
 }
@@ -8432,7 +8517,7 @@ async function runPrint() {
   if (!tasks.length) return toast(set ? 'This set has no tasks to print.' : 'Could not load the task to print.')
   const gradingHidden = Sets.gradingWaits(set || setOf(rowOf(tasks[0].id) || tasks[0]))
   const html = Print.printDocument({ set, tasks }, { paper, withGrading, gradingHidden, lang, safe: safeHtml, rich: richText })
-  const name = set ? set.title || 'Untitled set' : tasks[0].title || 'Untitled task'
+  const name = set ? set.title || 'Untitled set' : titleIn(tasks[0], lang) || 'Untitled task'
   await printNow(html, paper ? `${name} (exam paper)` : name)
 }
 
@@ -8612,7 +8697,7 @@ function paletteCommands() {
   const tasks = [...state.tasks].sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))
   for (const x of tasks) {
     const st = x.setId ? setTitle(x.setId) : ''
-    cmds.push({ group: 'Tasks', svg: ICONS.task, label: x.title || 'Untitled task', hint: [x.subject, st].filter(Boolean).join(' · '), words: [x.source, st, x.subject].filter(Boolean).join(' '), run: () => openTaskAnywhere(x.id) })
+    cmds.push({ group: 'Tasks', svg: ICONS.task, label: nameOf(x) || 'Untitled task', hint: [x.subject, st].filter(Boolean).join(' · '), words: [x.source, st, x.subject, x.title, x.titles?.en, x.titles?.fi].filter(Boolean).join(' '), run: () => openTaskAnywhere(x.id) })
   }
   for (const s of state.sets) {
     const n = (s.taskIds || []).length
@@ -9357,6 +9442,7 @@ function bind() {
   for (const id of ['title', 'subject', 'source', 'skills', 'max-points', 'guidelines']) {
     $('#' + id).addEventListener('input', scheduleSave)
   }
+  holdScroll($('#save-menu'))
   initLangMenu({ current: () => state.lang, pick: setLang })
   $('#check-btn').onclick = () => runCheck()
   $('#grade-btn').onclick = runGrade
@@ -9381,6 +9467,7 @@ function bind() {
   }
   // a column and its row in the list light up together
   const histLink = (on) => (e) => {
+    if (e.pointerType === 'touch') return // a tap opens the grading
     const h = e.target.closest?.('.hist, .hc-col')
     if (!h) return
     for (const el of $('#tab-history').querySelectorAll(`.hist[data-i="${h.dataset.i}"], .hc-col[data-i="${h.dataset.i}"]`)) el.classList.toggle('linked', on)
@@ -10206,7 +10293,7 @@ function renderDrive(msg) {
     }
     if (s.serverError && !s.disconnected) problems.push(`<span title="${esc(timeShort(s.serverError.at))}">Sync with no tab open failed: ${esc(s.serverError.message)}</span>`)
     const conflicts = state.tasks.filter((t) => t.driveConflict)
-    if (conflicts.length) problems.push(`<a href="#" data-drive="conflict" title="${esc(conflicts.map((t) => t.title).join(', '))}">${plural(conflicts.length, 'conflict', 'conflicts')}</a>`)
+    if (conflicts.length) problems.push(`<a href="#" data-drive="conflict" title="${esc(conflicts.map(nameOf).join(', '))}">${plural(conflicts.length, 'conflict', 'conflicts')}</a>`)
     const unreadable = s.unreadable || []
     if (unreadable.length) {
       problems.push(`<a href="${esc(unreadable[0].link)}" target="_blank" rel="noopener" title="${esc(unreadable.map((u) => `${u.name}: ${u.error}`).join('\n'))}">${plural(unreadable.length, 'file', 'files')} unreadable</a>`)

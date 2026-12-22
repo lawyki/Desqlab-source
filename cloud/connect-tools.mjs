@@ -18,6 +18,7 @@ import { gradingWaits, isReadyMade } from '../public/sets.js'
 import { progressModel } from '../public/progress.js'
 import { ORIGINS, originSetKey } from '../public/origins.js'
 import { pathOf, shortId } from '../public/paths.js'
+import { titleIn } from '../public/titles.js'
 
 export const MAX_ADD = 20 // tasks in one call
 const FIELD_MAX = 20000 // characters of one text (a statement, an answer) in a reply
@@ -48,7 +49,7 @@ const EXAM_CLOSED = 'This belongs to an exam that has not been submitted yet, so
 
 const link = (desk, id, sets) => desk.origin + pathOf(id, { sets })
 const scoreOf = (row) => (row.lastScore == null || !Number.isFinite(Number(row.lastScore)) ? 'not graded' : `${row.lastScore}/${row.maxPoints}${isDone(row) ? ', done' : ''}`)
-const taskLine = (desk, row, sets) => `- ${oneLine(row.title) || 'Untitled task'} (${row.subject || 'no subject'}, ${scoreOf(row)}) id: ${row.id} ${link(desk, row.id, sets)}`
+const taskLine = (desk, row, sets) => `- ${oneLine(titleIn(row, 'en')) || 'Untitled task'} (${row.subject || 'no subject'}, ${scoreOf(row)}) id: ${row.id} ${link(desk, row.id, sets)}`
 
 // an id as people and AI apps give it: the id, its short end, or a link to the task
 function findId(given, rows, prefix = '') {
@@ -79,7 +80,7 @@ export async function searchTasks(desk, { query, limit = 20 }) {
   const shown = found.slice(0, limit)
   return [
     `${found.length} ${found.length === 1 ? 'task matches' : 'tasks match'}${found.length > shown.length ? `, the best ${shown.length} shown` : ''}.`,
-    ...shown.map((f) => `${taskLine(desk, f.row, sets)} (found in: ${Object.keys(f.hits).map((k) => FIELD_LABEL[k].toLowerCase()).join(', ')})`),
+    ...shown.map((f) => `${taskLine(desk, f.row, sets)} (found in: ${[...new Set(Object.keys(f.hits).map((k) => FIELD_LABEL[k].toLowerCase()))].join(', ')})`),
   ].join('\n')
 }
 
@@ -110,7 +111,7 @@ export async function openTask(desk, { task: given }) {
   // the English statement; the Finnish one when it is the only one
   const statement = (x) => readable(x.promptHtml) || readable(x.promptHtmlFi)
   const out = [
-    `# ${oneLine(t.title) || 'Untitled task'}`,
+    `# ${oneLine(titleIn(t, 'en')) || 'Untitled task'}`,
     [t.subject, `${Number(t.maxPoints) || 12} points`, t.source && `source: ${oneLine(t.source)}`, set && `set: ${oneLine(set.title)} (id: ${set.id})`].filter(Boolean).join(' · '),
     `id: ${t.id} · ${link(desk, t.id, sets)}`,
     '## Statement',

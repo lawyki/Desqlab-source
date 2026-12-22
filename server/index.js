@@ -28,6 +28,7 @@ const answerLib = import('../public/answer.js')
 const searchLib = import('../public/search.js')
 const progressLib = import('../public/progress.js')
 const originsLib = import('../public/origins.js')
+const titlesLib = import('../public/titles.js')
 const figureLib = import('../public/figure.js')
 const topicsLib = import('./topics.mjs')
 const leanLib = import('./leanflow.mjs')
@@ -670,6 +671,7 @@ app.post(
   route(async (req, res) => {
     const { importedSet, newSet, updateSet, importedParts, partsTotal, protectScored, lobbySetKey, newId } = await setsLib
     const { dedupeKey, originSetKey, cleanOrigin } = await originsLib
+    const { cleanTitles } = await titlesLib
     const body = req.body || {}
     const sets = new Map()
     for (const s of Array.isArray(body.sets) ? body.sets : []) {
@@ -724,6 +726,9 @@ app.post(
       const old = tryRead(t.id)
       if (t.gradingMode !== 'scored') delete t.gradingMode
       if (t.allowStepCheck !== true) delete t.allowStepCheck
+      const titles = cleanTitles(t.titles, t.title) || cleanTitles(old?.titles, t.title)
+      if (titles) t.titles = titles
+      else delete t.titles
       protectScored(old, t) // an official grading can't be changed or cleared
       if (!t.setId && old?.setId) t.setId = old.setId
       if (t.setId && !sets.has(t.setId) && !readSet(t.setId)) delete t.setId
@@ -813,6 +818,26 @@ app.post('/api/tasks/:id/lean', async (req, res) => {
     res.status(e.status || 500).json({ error: String(e.message || e) })
   }
 })
+
+// ---------- the titles of these tasks in English and Finnish (public/titles.js), as in the cloud version
+app.post('/api/titles', route(async (req, res) => {
+  const { cleanTitles, titlesOf, needsTitles } = await titlesLib
+  const { makeTitles, TITLES_AT_ONCE } = await import('./titles.mjs')
+  const ids = [...new Set(Array.isArray(req.body?.ids) ? req.body.ids : [])].filter((id) => /^[a-z0-9-]+$/i.test(id)).slice(0, TITLES_AT_ONCE)
+  const tasks = ids.map(tryRead).filter(Boolean)
+  const made = await makeTitles(tasks.filter(needsTitles), { apiKey: process.env.ANTHROPIC_API_KEY, model: process.env.TRANSLATE_MODEL || process.env.CLAUDE_MODEL, baseUrl: process.env.ANTHROPIC_BASE_URL })
+  const titles = {}
+  for (const { id } of tasks) {
+    const t = tryRead(id) // read again: it may have been edited meanwhile
+    const now = t && cleanTitles(made.get(id), t.title)
+    if (now) {
+      t.titles = now
+      writeTask(t)
+    }
+    if (t && titlesOf(t)) titles[id] = titlesOf(t)
+  }
+  res.json({ titles })
+}))
 
 // ---------- the task statement in the other language (Claude API), made after one of them is saved.
 // from: 'en' (English edited -> make the Finnish) or 'fi' (Finnish edited -> make the English)

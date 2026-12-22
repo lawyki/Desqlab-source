@@ -2,6 +2,8 @@
 // the pointer (or in use) widens and the other folds to its icon; with the pointer away they share the bar evenly
 // (the widths are CSS, the end of craft.css). The courses open in a menu of the app's own, in the top layer so the
 // sidebar's scrolling never cuts it off.
+import { holdScroll } from './holdscroll.js'
+
 const $ = (s) => document.querySelector(s)
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
 const TICK = '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>'
@@ -11,6 +13,7 @@ export function initFinder({ onCourse }) {
   const btn = $('#course-filter')
   const label = $('#course-now')
   const menu = $('#course-menu')
+  holdScroll(menu)
   const options = () => [...menu.querySelectorAll('[role="option"]')]
   const isOpen = () => btn.getAttribute('aria-expanded') === 'true'
 
@@ -55,8 +58,8 @@ export function initFinder({ onCourse }) {
     menu.showPopover()
   })
   // the bar moved away from under the menu (something else that scrolls, or a list that got shorter, leaves it open)
-  const away = () => {
-    if (!isOpen()) return
+  const away = (e) => {
+    if (!isOpen() || (e && menu.contains(e.target))) return
     const r = bar.getBoundingClientRect()
     if (Math.abs(r.top - at.top) > 1 || Math.abs(r.left - at.left) > 1 || Math.abs(r.width - at.width) > 1) menu.hidePopover()
   }

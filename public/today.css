@@ -11,55 +11,57 @@
 
 /* the cards: a slow rise, never a jump */
 #home-body .quest { transition: transform 0.5s var(--rise), box-shadow 0.5s var(--rise), background-color 0.4s var(--ease); }
-#home-body .quest:not(.vizwin):hover { transform: translateY(-2px); }
+@media (hover: hover) { #home-body .quest:not(.vizwin):hover { transform: translateY(-2px); } }
 #home-body .quest:not(.vizwin):active { transform: translateY(0) scale(0.994); transition-duration: 0.12s; }
 #home-body .quest .go { display: inline-flex; align-items: center; gap: 2px; transition: transform 0.45s var(--rise), color 0.2s var(--ease); }
-#home-body .quest:not(.vizwin):hover .go { transform: translateX(3px); }
+@media (hover: hover) { #home-body .quest:not(.vizwin):hover .go { transform: translateX(3px); } }
 
 /* the light under the pointer: on the panel a hint of the accent, on the filled first card a hint of white */
 #home-body :is(.quest, .vz-tile)::before { content: ''; position: absolute; inset: 0; z-index: 0; border-radius: inherit; pointer-events: none; opacity: 0; background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--accent) 7%, transparent), transparent 70%); transition: opacity 0.45s var(--ease); }
 #home-body .quest.first::before { background: radial-gradient(300px circle at var(--mx, 50%) var(--my, 50%), rgb(255 255 255 / 0.13), transparent 70%); }
 :root[data-theme='dark'] #home-body .quest.first::before { background: radial-gradient(300px circle at var(--mx, 50%) var(--my, 50%), rgb(255 255 255 / 0.08), transparent 70%); }
-#home-body :is(.quest:not(.vizwin), .vz-tile):hover::before { opacity: 1; }
+@media (hover: hover) { #home-body :is(.quest:not(.vizwin), .vz-tile):hover::before { opacity: 1; } }
 #home-body .quest > * { position: relative; z-index: 1; }
 
 /* ------------------------------------------------------------ the Visualizers window */
 #home-body .vizwin { cursor: default; gap: 12px; padding-bottom: 20px; }
-#home-body .vizwin:hover { transform: none; box-shadow: var(--sh-1); }
+@media (hover: hover) { #home-body .vizwin:hover { transform: none; box-shadow: var(--sh-1); } }
 .vz-row { display: grid; grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); gap: 12px; flex: 1 1 auto; }
 .vz-tile { position: relative; display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 6px 6px 10px; border: 0; border-radius: var(--r-ctl); background: color-mix(in srgb, var(--ink) 3%, transparent); font: inherit; color: var(--ink); text-align: left; cursor: pointer; isolation: isolate; transition: transform 0.5s var(--rise), box-shadow 0.5s var(--rise), background-color 0.35s var(--ease); }
 .vz-tile > * { position: relative; z-index: 1; }
-.vz-tile:hover { background: var(--panel); transform: translateY(-2px); box-shadow: 0 1px 2px rgb(var(--shc, 0 0 0) / 0.06), 0 14px 28px -14px rgb(var(--shc, 0 0 0) / 0.3); }
+@media (hover: hover) { .vz-tile:hover { background: var(--panel); transform: translateY(-2px); box-shadow: 0 1px 2px rgb(var(--shc, 0 0 0) / 0.06), 0 14px 28px -14px rgb(var(--shc, 0 0 0) / 0.3); } }
 .vz-tile:active { transform: translateY(0) scale(0.985); transition-duration: 0.12s; }
 .vz-tile:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px color-mix(in srgb, var(--accent) 55%, transparent); }
 .vz-pic { display: block; aspect-ratio: 16 / 9; margin-bottom: 8px; border-radius: calc(var(--r-ctl) - 3px); overflow: hidden; background: color-mix(in srgb, var(--ink) 5%, var(--panel)); }
 .vz-pic canvas { display: block; width: 100%; height: 100%; opacity: 0; scale: 1.04; transition: opacity 0.5s var(--ease), scale 0.9s var(--rise); }
 .vz-pic.drawn canvas { opacity: 1; scale: 1; }
-.vz-tile:hover .vz-pic.drawn canvas { scale: 1.045; }
+@media (hover: hover) { .vz-tile:hover .vz-pic.drawn canvas { scale: 1.045; } }
 .vz-t { padding: 0 4px; font-size: 13.5px; font-weight: 600; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vz-l { padding: 0 4px; font-size: 12px; line-height: 16px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 #home-body .vz-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: auto; }
 #home-body .vizwin .vz-all { color: var(--accent-text); text-decoration: none; }
-#home-body .vizwin .vz-all:hover { transform: translateX(3px); }
+@media (hover: hover) { #home-body .vizwin .vz-all:hover { transform: translateX(3px); } }
 :root[data-theme='dark'] .vz-tile { background: color-mix(in srgb, var(--ink) 5%, transparent); }
-:root[data-theme='dark'] .vz-tile:hover { background: var(--hover); box-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 14px 28px -12px rgb(0 0 0 / 0.7); }
+@media (hover: hover) { :root[data-theme='dark'] .vz-tile:hover { background: var(--hover); box-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 14px 28px -12px rgb(0 0 0 / 0.7); } }
 
 .vz-lens { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px 0 6px; border: 0; border-radius: var(--r-pill); corner-shape: round; background: color-mix(in srgb, var(--ink) 4%, transparent); font: inherit; font-size: 12.5px; font-weight: 600; color: var(--ink-2); cursor: pointer; transition: background-color 0.25s var(--ease), color 0.25s var(--ease), transform 0.4s var(--rise); }
 .vz-lens .lens-mark { width: 18px; height: 18px; transition: scale 0.4s var(--rise); }
-.vz-lens:hover { background: var(--panel); color: var(--ink); box-shadow: var(--sh-1); }
-.vz-lens:hover .lens-mark { scale: 1.1; }
+@media (hover: hover) {
+  .vz-lens:hover { background: var(--panel); color: var(--ink); box-shadow: var(--sh-1); }
+  .vz-lens:hover .lens-mark { scale: 1.1; }
+}
 .vz-lens:active { transform: scale(0.97); }
 
 /* ------------------------------------------------------------ the rest of Today */
 /* map cells: no 1 px hop; the shadow and tone change on the same soft curve */
 #home-body .cell { transition: box-shadow 0.4s var(--rise), background-color 0.3s var(--ease), filter 0.3s var(--ease); }
-#home-body .cell:hover { transform: none; filter: brightness(1.02) saturate(1.04); }
+@media (hover: hover) { #home-body .cell:hover { transform: none; filter: brightness(1.02) saturate(1.04); } }
 #home-body .cell:active { filter: brightness(0.98); }
 /* the greeting: its chevron already answers the hover; the goal card is information, not a button */
 #home-body .goal { transition: box-shadow 0.5s var(--rise); }
 /* the topic link in the map */
 #home-body .trow .tt { text-decoration: none; background: linear-gradient(currentColor, currentColor) 0 100% / 0 1px no-repeat; transition: background-size 0.35s var(--rise), color 0.2s var(--ease); }
-#home-body .trow .tt:hover { background-size: 100% 1px; color: var(--accent-text); }
+@media (hover: hover) { #home-body .trow .tt:hover { background-size: 100% 1px; color: var(--accent-text); } }
 
 @media (prefers-reduced-motion: reduce) {
   #home-body :is(.quest, .vz-tile, .cell, .vz-pic canvas, .go) { transition: none !important; transform: none !important; scale: none !important; }
@@ -82,7 +84,7 @@
 .nudge .nd::before { content: ' · '; }
 .nudge .nb { flex: none; border-radius: var(--r-pill); }
 .nudge .nb.later { border: 0; background: transparent; color: var(--muted); font: inherit; padding: 5px 12px; cursor: pointer; transition: background-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease); }
-.nudge .nb.later:hover { background: var(--hover); color: var(--ink-2); }
+@media (hover: hover) { .nudge .nb.later:hover { background: var(--hover); color: var(--ink-2); } }
 .nudge.out { animation: nudge-out 0.22s var(--ease) both; }
 @keyframes nudge-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes nudge-out { to { opacity: 0; transform: translateY(2px); } }

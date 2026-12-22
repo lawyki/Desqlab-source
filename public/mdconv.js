@@ -15,6 +15,7 @@
 import { MARK, HEAD, PART, CAP, runOf, stripMarks } from './display.js'
 import { parseSkills } from './learning.js'
 import { cleanOrigin } from './origins.js'
+import { cleanTitles } from './titles.js'
 import { isFigureSrc, figureOfSrc, figureImgHtml, clean as cleanFigure, toJson as figureJson } from './figure.js'
 
 export const SUBJECTS = ['Mathematics (long)', 'Mathematics (short)', 'Physics', 'Chemistry', 'Biology', 'Other']
@@ -689,6 +690,9 @@ export function parseTaskMd(text, { expectId } = {}) {
     ...(sk.skills ? { skills: sk.skills } : {}),
     ...(originKind ? { originKind } : {}),
   }
+  // the title in both languages (public/titles.js); read from an Inbox file only, like the extras below
+  const titles = cleanTitles({ en: meta.titleEn, fi: meta.titleFi }, fields.title)
+  if (titles) fields.titles = titles
   // Inbox-only extras (a task-writing chat drops a file in Desq/Inbox): which set it joins and how it is graded.
   // Desq never writes these into a synced task file, and an edit of a synced file ignores them.
   const inbox = {}
@@ -808,5 +812,6 @@ export function newTaskFromMd(fields, opts = {}) {
     ...(fields.inbox?.gradingMode === 'scored' ? { gradingMode: 'scored' } : {}),
     ...(fields.skills ? { skills: fields.skills } : {}),
     ...(fields.originKind ? { originKind: fields.originKind } : {}),
+    ...(fields.titles ? { titles: fields.titles } : {}),
   }
 }

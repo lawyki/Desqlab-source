@@ -5,6 +5,7 @@
 // translated by the reader's own browser (public/mt.js) and offered only where it can. Task statements and the
 // grader's feedback exist in English and Finnish: in every other language Desq works from the English ones.
 import { canTranslate } from './mt.js'
+import { holdScroll } from './holdscroll.js'
 
 export const LANGS = [
   { id: 'en', name: 'English', english: 'English', note: 'Original' },
@@ -48,6 +49,7 @@ export function initLangMenu({ current, pick }) {
   menu.setAttribute('role', 'listbox')
   menu.setAttribute('aria-label', 'Language')
   document.body.append(menu)
+  holdScroll(menu)
   const options = () => [...menu.querySelectorAll('[role="option"]')]
   const isOpen = () => menu.matches(':popover-open')
   let opener = null
@@ -73,8 +75,17 @@ export function initLangMenu({ current, pick }) {
   }
   // under the button, its edges inside the window; above it when there is no room below
   let at = null // where the button was then
+  // as laid out: the press scales the button for a moment, and it springs back while the menu opens
+  function box() {
+    const b = button()
+    const r = b?.getBoundingClientRect()
+    if (!r) return null
+    const left = (r.left + r.right - b.offsetWidth) / 2
+    const top = (r.top + r.bottom - b.offsetHeight) / 2
+    return { left, top, bottom: top + b.offsetHeight, width: b.offsetWidth }
+  }
   function place() {
-    const r = (at = button()?.getBoundingClientRect())
+    const r = (at = box())
     if (!r) return
     const w = Math.max(232, r.width)
     const h = Math.min(420, menu.scrollHeight || 60 + 36 * langs().length)
@@ -112,10 +123,10 @@ export function initLangMenu({ current, pick }) {
     } else if (e.key === 'Tab') menu.hidePopover()
   })
   // what is under the menu moved away from it
-  const away = () => {
-    if (!isOpen()) return
-    const r = button()?.getBoundingClientRect()
-    if (!r || !at || Math.abs(r.top - at.top) > 1 || Math.abs(r.left - at.left) > 1) menu.hidePopover()
+  const away = (e) => {
+    if (!isOpen() || menu.contains(e.target)) return
+    const r = box()
+    if (!r || !at || Math.abs(r.top - at.top) > 3 || Math.abs(r.left - at.left) > 3) menu.hidePopover()
   }
   addEventListener('scroll', away, { capture: true, passive: true })
   addEventListener('resize', () => isOpen() && menu.hidePopover())

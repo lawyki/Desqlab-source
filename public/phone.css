@@ -151,7 +151,13 @@
   .task-bar .phone-tabs button { min-height: 36px; border-radius: var(--r-pill); corner-shape: round; background: none; color: inherit; font-weight: 600; }
   .task-bar .phone-tabs button[aria-selected='true'] { color: var(--accent-text); }
   /* the symbols end before the buttons that unfold them, undo and redo; what scrolls under does not show through */
-  .rich-text-editor-toolbar-root [data-testid='toolbar'] { left: 10px !important; right: 10px !important; padding: 6px 84px 6px 6px !important; border-radius: var(--r-band); background: var(--panel) !important; box-shadow: 0 1px 3px rgb(var(--shc) / 0.1), 0 16px 36px -14px rgb(var(--shc) / 0.42) !important; }
+  .rich-text-editor-toolbar-root [data-testid='toolbar'] { left: var(--isl-l) !important; right: var(--isl-r) !important; padding: 6px 84px 6px 8px !important; border-radius: var(--r-band); background: var(--panel) !important; box-shadow: 0 1px 3px rgb(var(--shc) / 0.1), 0 16px 36px -14px rgb(var(--shc) / 0.42) !important; }
+  /* both rows of symbols stand in the same columns, and the two buttons clear the corner */
+  @media (max-width: 560px) {
+    .rich-text-editor-toolbar-root [data-testid='toolbar'] > div:nth-child(2) { grid-template-columns: 105px 105px 210px !important; justify-content: start !important; }
+    .rich-text-editor-toolbar-root [data-testid='toolbar'] > div:nth-child(2) > [cols] { justify-self: start; }
+  }
+  .rich-text-editor-toolbar-root [data-testid='toolbar'] > div:nth-child(3) { top: 6px !important; right: 8px !important; }
   .ribbon { position: sticky; top: var(--header-h); margin: 0 0 calc(14px + var(--rte-tb-room)); height: 44px; padding: 0 8px; }
   body:not(.kb-up) .ribbon [data-rb='formula'] { display: none; } /* it stands beside Check, until the keyboard takes that place */
   body:has(#editor-view:not(.hidden)) .results { position: fixed; z-index: 7; inset: 0; height: auto; padding-top: calc(var(--page-t) + 8px); }
@@ -219,8 +225,8 @@
   .area-jump { position: sticky; z-index: 5; top: calc(var(--header-h) - 4px); display: flex; gap: 8px; margin: 0 calc(-1 * var(--main-px)); padding: 6px var(--main-px) 12px; overflow-x: auto; scrollbar-width: none; }
   .area-jump::-webkit-scrollbar { display: none; }
   .area-jump button { flex: none; min-height: 40px; padding: 0 16px; border: 0; border-radius: var(--r-pill); corner-shape: round; font-family: inherit; font-size: 14px; font-weight: 600; box-shadow: inset 0 1px 0.5px var(--g-rim), 0 4px 10px -4px rgb(var(--shc) / 0.28); }
-  .asec { scroll-margin-top: calc(var(--header-h) + 52px); }
-  #lobby-grid .asec { margin-top: 18px; }
+  /* (the room above an area's head, for its icon's light, is part of the section: lit.css) */
+  #lobbies-view[data-mode='cards'] #lobby-grid .asec { margin-top: -2px; scroll-margin-top: calc(var(--header-h) + 32px); }
   #lobby-grid .lcards { gap: 16px; padding-bottom: 12px; }
   #lobby-grid .lobby-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 14px 12px; min-height: 0; padding: 18px; }
   #lobby-grid .lc-head { grid-area: 1 / 1; gap: 6px; }

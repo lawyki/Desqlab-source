@@ -8,10 +8,12 @@
    One easing for every state, and the same shadow layers at rest, under the pointer and pressed, so the browser
    blends them instead of swapping them. No hairlines of light or dark inside the edge (they read as outlines). */
 .btn { box-shadow: none; transition: background-color 0.24s var(--press), color 0.24s var(--press), box-shadow 0.32s var(--out), transform 0.24s var(--out), opacity 0.24s var(--press); }
-.btn:hover { filter: none; background-color: color-mix(in srgb, var(--ink) 5%, var(--hover)); }
-:root[data-theme='dark'] .btn:hover { filter: none; background-color: color-mix(in srgb, var(--ink) 7%, var(--hover)); }
+@media (hover: hover) {
+  .btn:hover { filter: none; background-color: color-mix(in srgb, var(--ink) 5%, var(--hover)); }
+  :root[data-theme='dark'] .btn:hover { filter: none; background-color: color-mix(in srgb, var(--ink) 7%, var(--hover)); }
+}
 .btn:active:not(:disabled) { transform: scale(0.98); }
-.btn.ghost:hover { background-color: var(--hover); }
+@media (hover: hover) { .btn.ghost:hover { background-color: var(--hover); } }
 
 .btn.primary {
   --glow: color-mix(in srgb, var(--accent-fill) 52%, transparent);
@@ -22,12 +24,14 @@
   box-shadow: 0 1px 2px rgb(var(--shc) / 0.16), 0 7px 16px -7px var(--glow);
   transition: background-color 0.28s var(--press), color 0.28s var(--press), box-shadow 0.42s var(--out), transform 0.28s var(--out), opacity 0.24s var(--press);
 }
-.btn.primary:hover {
-  filter: none;
-  transform: none;
-  background-color: color-mix(in oklch, var(--accent-fill) 96%, #fff);
-  background-image: linear-gradient(180deg, rgb(255 255 255 / 0.13), rgb(255 255 255 / 0) 72%);
-  box-shadow: 0 1px 2px rgb(var(--shc) / 0.16), 0 9px 20px -7px var(--glow-up);
+@media (hover: hover) {
+  .btn.primary:hover {
+    filter: none;
+    transform: none;
+    background-color: color-mix(in oklch, var(--accent-fill) 96%, #fff);
+    background-image: linear-gradient(180deg, rgb(255 255 255 / 0.13), rgb(255 255 255 / 0) 72%);
+    box-shadow: 0 1px 2px rgb(var(--shc) / 0.16), 0 9px 20px -7px var(--glow-up);
+  }
 }
 .btn.primary:active:not(:disabled) {
   filter: none;
@@ -37,11 +41,13 @@
 }
 .btn.primary:disabled { box-shadow: 0 1px 2px rgb(var(--shc) / 0.1), 0 7px 16px -7px transparent; }
 :root[data-theme='dark'] .btn.primary { background-image: linear-gradient(180deg, rgb(255 255 255 / 0.16), rgb(255 255 255 / 0) 72%); box-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 18px -8px color-mix(in srgb, var(--accent-fill) 40%, transparent); }
-:root[data-theme='dark'] .btn.primary:hover { background-color: color-mix(in oklch, var(--accent-fill) 92%, #fff); background-image: linear-gradient(180deg, rgb(255 255 255 / 0.16), rgb(255 255 255 / 0) 72%); box-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 22px -8px color-mix(in srgb, var(--accent-fill) 52%, transparent); }
+@media (hover: hover) { :root[data-theme='dark'] .btn.primary:hover { background-color: color-mix(in oklch, var(--accent-fill) 92%, #fff); background-image: linear-gradient(180deg, rgb(255 255 255 / 0.16), rgb(255 255 255 / 0) 72%); box-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 22px -8px color-mix(in srgb, var(--accent-fill) 52%, transparent); } }
 /* an area's main button: the same treatment in the area's colour */
 .btn.area-btn { background: var(--ac) linear-gradient(180deg, rgb(255 255 255 / 0.14), rgb(255 255 255 / 0) 72%); box-shadow: 0 1px 2px rgb(var(--shc) / 0.16), 0 8px 16px -9px var(--ac); }
-.btn.area-btn:hover { filter: none; background-color: color-mix(in oklch, var(--ac) 92%, #fff); box-shadow: 0 1px 2px rgb(var(--shc) / 0.16), 0 10px 20px -9px var(--ac); }
-.btn.white:hover { background-color: color-mix(in srgb, var(--panel) 88%, transparent); }
+@media (hover: hover) {
+  .btn.area-btn:hover { filter: none; background-color: color-mix(in oklch, var(--ac) 92%, #fff); box-shadow: 0 1px 2px rgb(var(--shc) / 0.16), 0 10px 20px -9px var(--ac); }
+  .btn.white:hover { background-color: color-mix(in srgb, var(--panel) 88%, transparent); }
+}
 
 /* keyboard focus: a soft halo, not a drawn line (a mouse click shows nothing) */
 :is(button, .btn, a.btn, [role='tab'], .ibtn):focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); }
@@ -64,6 +70,9 @@
   color: var(--ink);
   filter: none !important;
 }
+/* where the bar's lower edge is while it moves, and the bar's shadow alone, which follows it (app.js moveEdge) */
+@property --dq-edge { syntax: '<length>'; inherits: true; initial-value: 9999px; }
+.dq-tb-shade { position: fixed; border-radius: 0 0 var(--r-card) var(--r-card); pointer-events: none; }
 .rich-text-editor-toolbar-root [data-testid='toolbar'] > div:first-child { background: transparent !important; align-items: flex-start; padding: 0 6px 0 4px; }
 /* Σ Formula */
 .rich-text-editor-toolbar-root [data-testid='toolbar'] > div:first-child > button {
@@ -71,7 +80,7 @@
   background: var(--accent-soft) !important; color: var(--accent-text) !important; font: 600 var(--fs-sm)/30px inherit !important; white-space: nowrap; cursor: pointer;
   transition: background-color 0.2s var(--press), transform 0.2s var(--out);
 }
-.rich-text-editor-toolbar-root [data-testid='toolbar'] > div:first-child > button:hover { background: color-mix(in srgb, var(--accent) 16%, var(--panel)) !important; }
+@media (hover: hover) { .rich-text-editor-toolbar-root [data-testid='toolbar'] > div:first-child > button:hover { background: color-mix(in srgb, var(--accent) 16%, var(--panel)) !important; } }
 .rich-text-editor-toolbar-root [data-testid='toolbar'] > div:first-child > button:active { transform: scale(0.97); }
 /* the symbols and the templates */
 .rich-text-editor-toolbar-root :is([data-testid='special-character'], [data-testid^='math-command']) {
@@ -79,10 +88,14 @@
   font-family: var(--mth) !important; font-size: 17px !important; cursor: pointer;
   transition: background-color 0.16s var(--press), color 0.16s var(--press), transform 0.16s var(--out);
 }
-.rich-text-editor-toolbar-root :is([data-testid='special-character'], [data-testid^='math-command']):hover { background: var(--hover) !important; color: var(--ink) !important; }
+@media (hover: hover) { .rich-text-editor-toolbar-root :is([data-testid='special-character'], [data-testid^='math-command']):hover { background: var(--hover) !important; color: var(--ink) !important; } }
 .rich-text-editor-toolbar-root :is([data-testid='special-character'], [data-testid^='math-command']):active { transform: scale(0.92); background: color-mix(in srgb, var(--accent) 12%, var(--hover)) !important; }
 .rich-text-editor-toolbar-root [data-testid^='math-command'] img { opacity: 0.82; transition: opacity 0.16s var(--press); }
-.rich-text-editor-toolbar-root [data-testid^='math-command']:hover img { opacity: 1; }
+@media (hover: hover) { .rich-text-editor-toolbar-root [data-testid^='math-command']:hover img { opacity: 1; } }
+/* the editor brings its own hover, a bubble with the key's LaTeX, which a tap would leave behind on touch */
+@media (hover: none) {
+  .rich-text-editor-toolbar-root button:hover::before, .rich-text-editor-toolbar-root button:hover::after { content: none !important; }
+}
 /* the templates' tray: a soft well under the symbols, set off by tone, not a line */
 .rich-text-editor-toolbar-root [data-testid='math-toolbar'] > div:first-child { margin-top: 4px; padding: 0 6px; border-radius: var(--r-ctl); background: color-mix(in srgb, var(--ink) 3.5%, transparent); }
 .rich-text-editor-toolbar-root [data-testid='math-toolbar'] > div:nth-child(2) { margin-top: 4px; }
@@ -92,8 +105,10 @@
   border: 0 !important; border-radius: var(--r-sm); background: transparent !important; color: var(--muted) !important; cursor: pointer;
   transition: background-color 0.16s var(--press), color 0.16s var(--press), opacity 0.16s var(--press);
 }
-.rich-text-editor-toolbar-root [data-testid='toolbar'] > div:nth-child(3) button:hover,
-.rich-text-editor-toolbar-root [data-testid='math-toolbar'] :is([data-testid='undo'], [data-testid='redo']):not(:disabled):hover { background: var(--hover) !important; color: var(--ink) !important; }
+@media (hover: hover) {
+  .rich-text-editor-toolbar-root [data-testid='toolbar'] > div:nth-child(3) button:hover,
+  .rich-text-editor-toolbar-root [data-testid='math-toolbar'] :is([data-testid='undo'], [data-testid='redo']):not(:disabled):hover { background: var(--hover) !important; color: var(--ink) !important; }
+}
 /* the package draws them in its own teal: the help disk is a filled path, the expand chevron a stroked line */
 .rich-text-editor-toolbar-root [data-testid='toolbar'] > div:nth-child(3) svg path { fill: currentColor; }
 .rich-text-editor-toolbar-root [data-testid='toolbar'] > div:nth-child(3) svg polyline { stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; fill: none; }

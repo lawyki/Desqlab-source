@@ -46,5 +46,5 @@
 .lobby-card.lit .lit-ch { will-change: transform, opacity; backface-visibility: hidden; }
 .lobby-card.lit .lit-go:not(.on-art) { background-color: rgb(255 255 255 / 0); }
 .lobby-card.lit.lit-ink .lit-go:not(.on-art) { background-color: rgb(21 22 26 / 0); }
-.lobby-card.lit .lit-go:not(.on-art):hover { background-color: var(--lit-tint); }
+@media (hover: hover) { .lobby-card.lit .lit-go:not(.on-art):hover { background-color: var(--lit-tint); } }
 .lobby-card.lit .lit-go:not(.on-art):active { background-color: var(--lit-tint2); }

@@ -13,7 +13,7 @@ body { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; -w
 :is(.editor-host, [contenteditable]:not([contenteditable='false']), input, textarea, select, pre, code, .dq-source, .selectable) { -webkit-touch-callout: default; -webkit-user-select: text; user-select: text; }
 
 /* the panels that scroll: their bounce stays inside them */
-:is(.main, .sidebar, .results, .tab-body, .dock-r, .doc-rail, .palette-list, .palette-map, .fs-body, .lens-body, .ts-pages, .task-list, .drive-list, .sort-body, .keys, .meover) { overscroll-behavior: contain; }
+:is(.main, .sidebar, .results, .tab-body, .dock-r, .doc-rail, .palette-list, .palette-map, .fs-body, .lens-body, .ts-pages, .task-list, .drive-list, .sort-body, .keys, .meover, .course-menu, .save-menu, .viz-menu, .ar-pop, .ts-pop) { overscroll-behavior: contain; }
 
 @media (pointer: coarse) {
   /* a tap answers at once, with no wait for a double tap */
@@ -35,7 +35,8 @@ body { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; -w
    - the task drawer follows the finger while it is dragged closed (touchnav.js puts it where the finger is)
    - while the keyboard is up, the bars at the bottom step aside (touchnav.js sets body.kb-up)
    - a press answers under the finger: rows, tiles and tabs sink a little, quick down and slow back (motion.css's
-     --press); hover lifts are for a mouse only, so a tap leaves nothing raised behind it
+     --press); every :hover in the site sits in @media (hover: hover), so a tap leaves
+     nothing lit or raised behind it (test/hover.test.mjs keeps it so)
    - nothing a finger is meant to hit is under 36px, and nothing sticks out of its card */
 body.drawer-drag :is(.sidebar, .scrim) { transition: none !important; animation: none !important; }
 body.drawer-drag .sidebar { will-change: transform; }
@@ -67,12 +68,6 @@ body.drawer-drag .sidebar { will-change: transform; }
 }
 
 @media (hover: none) {
-  /* no lifts left behind by a tap */
-  #home-body .quest:not(.vizwin):hover, .vz-tile:hover { transform: none; }
-  #home-body .quest:not(.vizwin):hover .go, :is(.lit-go, .lit-pill, .lit-row, .quest .qgo):hover .lit-ch { transform: none; }
-  .vz-tile:hover .vz-pic.drawn canvas { scale: none; }
-  .sm-list button:hover .sm-tile { transform: none; }
-
   /* a press sinks what was touched */
   :is(#home-body .quest:not(.vizwin), .vz-tile, .amap a.alob, .lobby-card:not(.lit), .nav a, .nav button, .srow, .task-list li > a, .set-item, .sm-list button) {
     transition: transform 0.42s var(--out, ease), background-color var(--m-touch, 140ms) ease;

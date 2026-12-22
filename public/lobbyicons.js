@@ -80,7 +80,7 @@ export const LOBBY_DRAWING = {
 }
 export const AREA_DRAWING = {
   // x squared
-  algebra: '<path class="G bold glass" style="--k:20.59" transform="translate(4.9 39.67) scale(0.04857 -0.04857)" d="M527 376c0 -40 -32 -58 -54 -58c-27 0 -38 19 -38 35c0 24 20 49 48 54c-21 13 -45 13 -50 13c-70 0 -93 -92 -99 -118l-34 -137c-11 -44 -17 -66 -17 -88c0 -34 16 -66 55 -66c32 0 100 24 133 131c2 7 4 11 13 11c3 0 12 0 12 -10c0 -25 -57 -154 -160 -154 c-60 0 -96 39 -108 76c-3 -6 -39 -76 -105 -76c-44 0 -94 20 -94 66c0 32 25 58 55 58c15 0 37 -8 37 -35c0 -28 -22 -49 -47 -54c21 -13 44 -13 50 -13c44 0 79 42 95 104c37 140 54 207 54 238c0 58 -35 67 -54 67c-34 0 -100 -25 -134 -131c-2 -9 -5 -11 -13 -11 c0 0 -12 0 -12 10c0 25 57 154 161 154c29 0 83 -10 108 -76c12 23 47 76 105 76c34 0 93 -14 93 -66Z"/><path class="G bold" style="--k:45.93" transform="translate(32.97 20.05) scale(0.02177 -0.02177)" d="M449 174l-28 -174h-371c0 24 0 26 11 37l192 214c55 62 105 141 105 221c0 82 -43 163 -134 163c-58 0 -112 -37 -135 -102c3 1 5 1 13 1c35 0 53 -26 53 -52c0 -41 -35 -53 -52 -53c-3 0 -53 0 -53 56c0 89 74 181 187 181c122 0 212 -80 212 -194 c0 -100 -60 -154 -216 -292l-106 -103h180c22 0 88 0 95 8c10 15 17 59 22 89h25Z"/>',
+  algebra: '<path class="G bold" style="--k:20.59" transform="translate(4.9 37.67) scale(0.04857 -0.04857)" d="M527 376c0 -40 -32 -58 -54 -58c-27 0 -38 19 -38 35c0 24 20 49 48 54c-21 13 -45 13 -50 13c-70 0 -93 -92 -99 -118l-34 -137c-11 -44 -17 -66 -17 -88c0 -34 16 -66 55 -66c32 0 100 24 133 131c2 7 4 11 13 11c3 0 12 0 12 -10c0 -25 -57 -154 -160 -154 c-60 0 -96 39 -108 76c-3 -6 -39 -76 -105 -76c-44 0 -94 20 -94 66c0 32 25 58 55 58c15 0 37 -8 37 -35c0 -28 -22 -49 -47 -54c21 -13 44 -13 50 -13c44 0 79 42 95 104c37 140 54 207 54 238c0 58 -35 67 -54 67c-34 0 -100 -25 -134 -131c-2 -9 -5 -11 -13 -11 c0 0 -12 0 -12 10c0 25 57 154 161 154c29 0 83 -10 108 -76c12 23 47 76 105 76c34 0 93 -14 93 -66Z"/><path class="G bold" style="--k:45.93" transform="translate(32.97 19.15) scale(0.02177 -0.02177)" d="M449 174l-28 -174h-371c0 24 0 26 11 37l192 214c55 62 105 141 105 221c0 82 -43 163 -134 163c-58 0 -112 -37 -135 -102c3 1 5 1 13 1c35 0 53 -26 53 -52c0 -41 -35 -53 -52 -53c-3 0 -53 0 -53 56c0 89 74 181 187 181c122 0 212 -80 212 -194 c0 -100 -60 -154 -216 -292l-106 -103h180c22 0 88 0 95 8c10 15 17 59 22 89h25Z"/>',
   // Unit circle
   trigonometry: '<path class="B" d="M3.50 25h41M22 4v40"/><path class="P hi" d="M22 25h16A16 16 0 0 0 32.32 12.77z"/><circle class="L" cx="22" cy="25" r="16"/><path class="L" d="M22 25 32.32 12.77"/><circle class="D" cx="32.32" cy="12.77" r="3.8"/>',
   // Incircle
@@ -110,13 +110,12 @@ export const UNI_LOBBIES = new Set(['abstract-algebra', 'complex-analysis', 'top
 export const drawn = (d, kind = '') => `<svg class="gi${kind ? ' ' + kind : ''}" viewBox="0 0 48 48" aria-hidden="true" focusable="false">${d}</svg>`
 
 // The light in the glass: gradients the style sheet points at, put on the page once. gi-w a pane, gi-m a bright pane,
-// gi-f a fading one, gi-e the pane's edge, gi-k its edge on gold (dark ink), gi-x the light on the x of Algebra.
+// gi-f a fading one, gi-e the pane's edge, gi-k its edge on gold (dark ink).
 const grad = (id, stops, color = '#fff', dir = 'x1="0" y1="0" x2=".7" y2="1"') =>
   `<linearGradient id="${id}" ${dir}>${stops.map(([at, op]) => `<stop offset="${at}" stop-color="${color}" stop-opacity="${op}"/>`).join('')}</linearGradient>`
 export const LIGHT =
   grad('gi-w', [[0, 0.62], [0.55, 0.26], [1, 0.14]]) + grad('gi-m', [[0, 1], [0.5, 0.86], [1, 0.62]]) +
-  grad('gi-f', [[0, 0.7], [1, 0]], '#fff', '') + grad('gi-e', [[0, 0.95], [0.6, 0.35], [1, 0.2]]) + grad('gi-k', [[0, 0.95], [0.6, 0.35], [1, 0.2]], '#2a2000') +
-  '<linearGradient id="gi-x" x1=".6" y1="0" x2=".3" y2="1"><stop offset=".05" stop-color="#c6deff"/><stop offset=".7" stop-color="#fff"/></linearGradient>'
+  grad('gi-f', [[0, 0.7], [1, 0]], '#fff', '') + grad('gi-e', [[0, 0.95], [0.6, 0.35], [1, 0.2]]) + grad('gi-k', [[0, 0.95], [0.6, 0.35], [1, 0.2]], '#2a2000')
 if (typeof document !== 'undefined' && !document.getElementById('gi-w')) {
   document.body.insertAdjacentHTML('beforeend', `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${LIGHT}</defs></svg>`)
 }

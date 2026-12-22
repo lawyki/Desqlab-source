@@ -1,0 +1,65 @@
+# Run Desq in the cloud
+
+How www.desqlab.com runs, and how to run your own copy on Cloudflare. Back to the [README](../README.md).
+
+## Set up
+
+To use Desq without keeping your own computer on, run it on Cloudflare: a Worker stores tasks and images in R2, and a container runs the SymPy checker and the formula renderer. The container sleeps when you are not using it, so on the Workers Paid plan this usually stays within the included usage. Everything is in `wrangler.jsonc`, `Dockerfile` and `cloud/`.
+
+1. In the Cloudflare dashboard, create an R2 bucket named `desq-data`.
+2. Create the Worker from this repository (Workers & Pages → Create → Import a repository). Workers Builds builds the container image for you, so you do not need Docker. Build command: `npm ci`, deploy command: `npx wrangler deploy`.
+3. Add a custom domain to the Worker (Settings → Domains & Routes), for example `desq.example.com`.
+4. In Google Cloud, create an OAuth client of type "Web application" with your domain under Authorized JavaScript origins. People sign in inside the app with "Sign in with Google".
+5. In the Worker's settings, add the variables `GOOGLE_CLIENT_ID` (that OAuth client) and `OWNER_EMAIL` (your sign-in email; several, comma-separated, all open the same notebook), optionally `GOOGLE_EXTRA_AUDS`, `TRANSLATE_MODEL`, `GUEST_GRADES_PER_DAY` (default 10) and `FREE_GRADES_PER_DAY` (default 6), `TYPESET_MODEL`, `GUEST_TYPESETS_PER_DAY` (default 10; all guests together 300 a day) and `FREE_TYPESETS_PER_DAY` (default 3; all visitors together `FREE_TYPESETS_TOTAL_PER_DAY`, default 100), and the secret `ANTHROPIC_API_KEY`. The grading model, `CLAUDE_MODEL`, is set in `wrangler.jsonc`. For the Drive sync with no tab open, also the secrets `GOOGLE_CLIENT_SECRET` (the OAuth client's secret) and `DRIVE_TOKEN_KEY` (any long random string, e.g. from `openssl rand -base64 32`; changing it later means connecting Drive again).
+
+Desq is free to use without signing in: the tasks are then kept in the visitor's own browser (IndexedDB), step checks work, and each visitor gets `FREE_GRADES_PER_DAY` gradings a day (counted by IP address; `/api/public/check` and `/api/public/grade` keep nothing). Signing in with Google keeps the tasks in R2, on every device, and turns on the two-way Google Drive sync; tasks written in the browser can then be moved into the account. Every signed-in email gets its own notebook: the owner's tasks live at the bucket root, everyone else's under `u/<hash>/`, and nobody can see another person's tasks. Other signed-in users grade with your API key, limited to `GUEST_GRADES_PER_DAY` gradings a day each; translation is only for the owner. Deleted tasks go to `trash/`.
+
+Google ID tokens are only accepted when they were issued for `GOOGLE_CLIENT_ID` or for an audience listed in `GOOGLE_EXTRA_AUDS` (comma-separated).
+
+Staying signed in: Google's ID token lasts an hour, and Safari cannot renew it quietly, so after the sign-in the Worker gives the browser its own session (`POST /api/session`, `cloud/session.mjs`): a random id in the `desq_session` cookie (HttpOnly, Secure, SameSite=Lax), of which R2 keeps only the SHA-256 at `sys/sessions/`. It lasts 60 days from the last use, and Sign out ends it on the server (`POST /api/session/end`); "Sign out everywhere" ends all of that person's sessions (`/api/session/end-all`), and a nightly clean-up removes the ones that ran out. The Google token itself is never stored in the browser. No extra secret is needed.
+
+**Sync with Google Drive** (signed in): Desq makes a `Desq` folder in My Drive (you can move it anywhere; Desq only ever asks for `drive.file`, the files it made or you picked) with one Markdown file per task in `Mathematics/`, `Physics/` and `Other/`: front matter, `# title`, `## Task (EN)`, `## Task (FI)`, `## Marking guidelines`, `## Answer` (formulas as `$...$` and `$$...$$`, images as `![](../images/<name>)`), then the gradings, which are only written, never read. Edit a file in Drive (web, the Drive folder on your computer, any editor) and the task follows on the next pass; edit a task in Desq and its file follows. Edited on both sides between two passes: Desq keeps its version and saves the Drive version as a `(Drive copy ...)` file next to it, with a banner on the task. Each set gets a folder in its subject folder (`Mathematics/<set title>/`) with its task files and a `_set.md` that lists the tasks and scores (written by Desq, never read back): move a task file into another set's folder to move the task, or back into `Mathematics/` to take it out of its set; a deleted set's folder goes to `Desq/Trash` once its files have moved out. A task in parts adds `parts: a:4, b:8` to the front matter and `## a) Task (EN)`, `## a) Task (FI)` and `## a) Answer` for each part. Files dropped into `Desq/Inbox` become tasks once (a `.md` in the task format directly, anything else through the same Claude call as Open from Drive). Nothing is deleted: deleted tasks move their file to `Desq/Trash`, trashed files move their task to the Desq trash. `Desq/images` holds the pasted images and `Desq/data` the full task JSON (replacing the old one-way `Desq backup` folder, which is left as it was). The sync runs in the open tab (`public/drivesync.js`, state in `meta/drive-sync.json` through `GET/PUT /api/drive/sync-state`): 20 s after a save, every 5 minutes and on "Sync now".
+
+**Sync with no tab open** (phase 2, on once the Worker has the secrets `GOOGLE_CLIENT_SECRET` and `DRIVE_TOKEN_KEY`): connecting Drive uses Google's authorization-code flow; the Worker trades the code for a refresh token (`POST /api/drive/connect`), stores it encrypted with AES-GCM at `meta/drive-refresh.enc` and hands the tab short-lived access tokens (`GET /api/drive/token`), so Drive never asks to sign in again. A Cron Trigger (`*/10 * * * *` in `wrangler.jsonc`) runs the same pass on the server for every connected notebook (listed in `sys/drive-users/`, no emails), skipped while an open tab has synced in the last 7 minutes (a closing tab tells the Worker, `POST /api/drive/tab-closed`, so the next pass goes ahead); tabs, devices and the server take turns through the lock `meta/drive-sync.lock` (`POST /api/drive/lock`, 2 minutes, renewed while a pass saves). "Disconnect" on the Google Drive card (Connections) revokes the token at Google and deletes it (`POST /api/drive/disconnect`); the folder and files stay. A permission withdrawn in the Google Account shows "Drive: connect again". Without the two secrets the sync works as before, in the open tab only, while Google's one-hour permission lasts. `npm test` runs the Markdown round trip on the tasks in `test/fixtures/` (set `DESQ_EXPORT` to an `/api/export` dump to test a whole notebook) and the sync pass against a fake Drive.
+
+**Open from Drive** (signed in; needs `GOOGLE_PICKER_KEY`, a browser API key of the same Google Cloud project with the Google Picker API enabled; if you limit the key to websites, list every address your site answers on, `www.` included, and `https://docs.google.com/*`, where Google's window itself runs, or the window says "The API developer key is invalid"): pick study files in Google's own file window, which lets Desq open those files only: PDF, Google Doc, Word, text, LaTeX, Markdown or an image. Claude splits it into separate tasks (English and Finnish statements for the owner; as written for others, `GUEST_IMPORTS_PER_DAY` files a day, default 5). Answers or solutions found in the file become the task's marking guidelines, each task links back to its file, and opening the same file again only adds tasks that are not in Desq yet. Sub-parts a), b), c) of one exercise stay together as one task in parts. With "Put the new tasks in a new set" (on by default) they become a set named after the file.
+
+To keep a plain-file copy of your notebook, `GET /api/export` with a Google ID token (`Authorization: Bearer ...`) returns that user's tasks. From Google Apps Script: `UrlFetchApp.fetch(url + '/api/export', { headers: { Authorization: 'Bearer ' + ScriptApp.getIdentityToken() } })` (add the `openid` and `userinfo.email` scopes to the manifest). The token's audience is the OAuth client of the script's Google Cloud project: add it to `GOOGLE_EXTRA_AUDS`.
+
+A task JSON can carry the Finnish statement itself in `promptHtmlFi` (next to the English `promptHtml`); `promptFiSourceHash` and `promptFiHash` (SHA-256 of the English and the Finnish statement when they were last in sync) tell which one changed.
+
+## The person check for visitors (optional)
+
+Visitors' and guests' gradings, typesets, Lean runs, imports and topic grouping spend your Claude key, so scripts (or many throwaway Google accounts) could drain the daily allowances. With [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/) on, those requests first need a pass (`cloud/human.mjs`, `public/human.js`). Turnstile runs in interaction-only mode, so most people see nothing. The pass is an HttpOnly cookie, `desq_human`, that lasts 6 hours and is tied to the visitor's address. Step checks, compiling your own LaTeX, the owner and the server's own Drive passes never need it.
+
+1. In the Cloudflare dashboard, open Turnstile and add a widget for your domain. Widget mode **Invisible** never shows anyone a box (a few bots may get through); Managed shows a box when Cloudflare is unsure.
+2. Add its site key as the variable `TURNSTILE_SITE_KEY` and its secret key as the secret `TURNSTILE_SECRET`.
+
+Without both, the check is off. The pass is also asked for before anything wakes the Lean checker, which is the most expensive container.
+
+## Limits that need no setting up
+
+- One request carries at most 25 MB (an import of a whole notebook 50 MB). A signed-in guest makes at most 900 saves a minute (`WRITE_LIMIT` in `wrangler.jsonc`) and adds at most `GUEST_PICTURES_PER_DAY` pictures a day (default 1000).
+- The step checker and pdflatex take people in turns (`server/fairqueue.js`), each within a memory limit, so one person sending heavy work does not hold up the others.
+- Every formula is drawn with a clean MathJax (`server/mathjax/desq-fresh.js`): a `\def` in one never changes another.
+- The settings of the browser tests (`ALLOW_PUBLIC`, `GRADER_MOCK`, `TURNSTILE_TEST`, `DEV_*`) do nothing except on `localhost`.
+
+## The connector for Claude
+
+Claude can be connected to a Desq notebook: it reads tasks, answers, gradings, sets and progress, and adds new tasks. The person copies the address (`https://<your address>/mcp`) from Connections, adds it in Claude as a custom connector, signs in to Desq and presses Allow. The code is `cloud/connector.mjs` (sign-in, the Allow page, limits) and `cloud/connect-tools.mjs` (the tools).
+
+1. Make a KV namespace for the connections: `npx wrangler kv namespace create desq-oauth`, and put its id in `wrangler.jsonc` under `kv_namespaces` (binding `OAUTH_KV`).
+2. Set the variable `DESQ_ORIGIN` if your address is not `https://www.desqlab.com`: the connector's address is part of every key.
+3. Only the owner can connect at first. The variable `CONNECTOR` set to `all` opens it to everyone who signs in, and `off` turns it off.
+
+What it can and cannot do:
+
+- **Tools**: `search_tasks`, `open_task`, `list_sets`, `open_set`, `get_progress` and `add_tasks`. None of them changes or deletes anything, grades, typesets or uses your Claude key. On the Allow page the person can leave adding out.
+- **Held back**: the marking guidelines of a task until its first graded try, and every task and result of an exam until it is submitted.
+- **Keys**: an access key lasts an hour and is renewed by the app; a connection ends after 60 days without use, or with Disconnect in Connections. The namespace holds keys only as hashes.
+- **Who can ask**: only the apps listed in `CLIENTS` in `cloud/connector.mjs` (Claude and Claude Code), each checked by the file on its maker's site. There is no open registration.
+- **Limits** for each account: 1000 requests and 200 new tasks a day, 20 tasks in one go, and the per-minute limit `ANON_LIMIT`.
+
+## The address
+
+The site's home is `https://www.desqlab.com`. Its earlier addresses, `desqlab.com` and `desq.lwyki.com`, stay attached to the Worker for good: their pages forward to the home address, first handing over a notebook kept only in that browser, and their `/api` keeps answering so open tabs keep saving. For your own copy set the variables `DESQ_ORIGIN` (your home address, for example `https://desq.example.org`) and `DESQ_OLD_HOSTS` (a comma-separated list of earlier hosts, or empty). The home address must be among the OAuth client's Authorized JavaScript origins, and the Turnstile widget must cover it.

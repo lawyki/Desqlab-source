@@ -1,0 +1,82 @@
+{
+  "id": "linear-algebra-proper",
+  "status": "planned",
+  "title": "Linear algebra",
+  "courses": [
+    "MIT 18.06",
+    "MIT 18.700",
+    "HY MAT21019A"
+  ],
+  "kind": "purple",
+  "blurb": "Vector spaces, linear maps, determinants from their properties, eigenvalues, inner products and the spectral theorem.",
+  "topics": [
+    {
+      "id": "spaces",
+      "title": "Vector spaces",
+      "blurb": "Subspaces, span, basis, dimension beyond ℝⁿ."
+    },
+    {
+      "id": "maps",
+      "title": "Linear maps",
+      "blurb": "Matrices of maps, change of basis, rank-nullity."
+    },
+    {
+      "id": "determinants",
+      "title": "Determinants",
+      "blurb": "Multilinear and alternating, det(AB) = det A det B."
+    },
+    {
+      "id": "eigen",
+      "title": "Eigenvalues",
+      "blurb": "Diagonalisation, characteristic and minimal polynomial, Cayley-Hamilton."
+    },
+    {
+      "id": "inner-products",
+      "title": "Inner products",
+      "blurb": "Projection, Gram-Schmidt, least squares."
+    },
+    {
+      "id": "spectral",
+      "title": "Spectral theorem and SVD",
+      "blurb": "Symmetric matrices, quadratic forms, SVD, Jordan form, e^A."
+    }
+  ],
+  "covers": [
+    {
+      "item": "P4 unit 1 · Vector spaces",
+      "topics": [
+        "spaces"
+      ]
+    },
+    {
+      "item": "P4 unit 2 · Linear maps",
+      "topics": [
+        "maps"
+      ]
+    },
+    {
+      "item": "P4 unit 3 · Determinants",
+      "topics": [
+        "determinants"
+      ]
+    },
+    {
+      "item": "P4 unit 4 · Eigenvalues",
+      "topics": [
+        "eigen"
+      ]
+    },
+    {
+      "item": "P4 unit 5 · Inner products",
+      "topics": [
+        "inner-products"
+      ]
+    },
+    {
+      "item": "P4 unit 6 · Spectral theorem and SVD",
+      "topics": [
+        "spectral"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+{
+  "id": "motion-forces",
+  "status": "planned",
+  "title": "Motion and forces",
+  "courses": [
+    "FY4"
+  ],
+  "kind": "school",
+  "subject": "Physics",
+  "blurb": "Kinematics, Newton’s laws, inclines, friction and buoyancy.",
+  "topics": [
+    {
+      "id": "kinematics",
+      "title": "Kinematics",
+      "blurb": "Uniform and accelerated motion, (t, x) and (t, v) graphs."
+    },
+    {
+      "id": "newtons-laws",
+      "title": "Newton’s laws",
+      "blurb": "Interactions, free-body diagrams, the equation of motion, equilibrium."
+    },
+    {
+      "id": "inclines",
+      "title": "Components and inclines",
+      "blurb": "Forces in components, inclined planes."
+    },
+    {
+      "id": "friction-buoyancy",
+      "title": "Friction, drag and buoyancy",
+      "blurb": "Static and kinetic friction, drag, buoyancy."
+    }
+  ],
+  "covers": [
+    {
+      "item": "FY4 2 · motion",
+      "topics": [
+        "kinematics"
+      ]
+    },
+    {
+      "item": "FY4 3, 3.1–3.3 · Newton’s laws, equation of motion, equilibrium",
+      "topics": [
+        "newtons-laws"
+      ]
+    },
+    {
+      "item": "FY4 3.4 · equation of motion in components",
+      "topics": [
+        "inclines"
+      ]
+    },
+    {
+      "item": "FY4 3.5, 3.6 · resistive forces and buoyancy",
+      "topics": [
+        "friction-buoyancy"
+      ]
+    }
+  ]
+}

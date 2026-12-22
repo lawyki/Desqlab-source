@@ -1,0 +1,82 @@
+/* ================================================================ the drawn icons of the lobbies and areas (lawyki, 22 Dec 2026)
+   The drawings are in lobbyicons.js. The tile says what it belongs to:
+   - an area: its colour as a tiny lit panel, with the brand's cuts and a soft backlight, so it stands above its lobbies;
+   - a lobby: its area's colour, plain;
+   - a university lobby: purple.
+   Light and dark look the same. On a lit panel (a lobby's card and band, an area's row on the map) the tile stays clear
+   glass. No second colour in a corner: it read as a notification dot (lawyki, 22 Dec 2026). Loaded last, so it stands
+   over the older rules for .tile. A lobby without a drawing keeps its area's symbol and tint. */
+.a-algebra { --t1: #3b97f6; --t2: #0a55c4; }
+.a-trigonometry { --t1: #16a5b8; --t2: #045c69; }
+.a-geometry { --t1: #16ad83; --t2: #045c46; }
+.a-linear-algebra { --t1: #7f88e2; --t2: #414a9e; }
+.a-calculus { --t1: #ffdc6b; --t2: #f2b200; }
+.a-discrete { --t1: #b56cc7; --t2: #6a2c7b; }
+.a-probability { --t1: #f0705b; --t2: #b43222; }
+.a-foundations { --t1: #16a5b8; --t2: #045c69; }
+.a-heat { --t1: #f0705b; --t2: #b43222; }
+.a-mechanics { --t1: #4a8ae2; --t2: #22519a; }
+.a-electromagnetism { --t1: #ffdc6b; --t2: #f2b200; }
+.a-modern { --t1: #16ad83; --t2: #045c46; }
+
+.tile.tile.tile.tile:has(> .gi):not(:is(.aband, .arow, .lobby-card).lit .tile, .pgn-top .tile) {
+  --sheen: linear-gradient(118deg, transparent 57%, rgb(255 255 255 / 0.15) 57.6%);
+  --cut: var(--t2);
+  color: #fff; opacity: 1;
+  background: var(--sheen), linear-gradient(150deg, var(--t1), var(--t2));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.4), 0 6px 12px -8px var(--t2) !important;
+}
+:is(.a-calculus, .a-electromagnetism) .tile.tile.tile.tile:has(> .gi:not(.uni)):not(:is(.aband, .arow, .lobby-card).lit .tile, .pgn-top .tile), :is(.a-calculus, .a-electromagnetism).tile.tile.tile.tile:has(> .gi:not(.uni)):not(:is(.aband, .arow, .lobby-card).lit .tile, .pgn-top .tile) {
+  --sheen: linear-gradient(118deg, transparent 57%, rgb(255 255 255 / 0.3) 57.6%); --cut: #2a2000; color: #2a2000;
+}
+.tile.tile.tile.tile:has(> .gi.uni):not(:is(.aband, .arow, .lobby-card).lit .tile, .pgn-top .tile) { --t1: #8f64de; --t2: #46218f; }
+/* an area: the cuts and the light */
+.tile.tile.tile.tile:has(> .gi.area):not(:is(.aband, .arow, .lobby-card).lit .tile, .pgn-top .tile) {
+  --glow: 60%; --band: 0.3; --edge: 0.16; --facet: rgb(0 0 0 / 0.14);
+  background:
+    linear-gradient(118deg, transparent 70%, rgb(255 255 255 / var(--band)) 70.6% 83%, rgb(255 255 255 / var(--edge)) 83.6%),
+    linear-gradient(62deg, var(--facet) 27%, transparent 27.6%),
+    linear-gradient(150deg, var(--t1), var(--t2));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.55), 0 0 14px -3px color-mix(in srgb, var(--t1) var(--glow), transparent), 0 9px 19px -7px var(--t1) !important;
+}
+:root[data-theme='dark'] .tile.tile.tile.tile:has(> .gi.area):not(:is(.aband, .arow, .lobby-card).lit .tile, .pgn-top .tile) { --glow: 80%; }
+:is(.a-calculus, .a-electromagnetism) .tile.tile.tile.tile:has(> .gi.area):not(:is(.aband, .arow, .lobby-card).lit .tile, .pgn-top .tile) { --band: 0.5; --edge: 0.3; --facet: rgb(255 255 255 / 0.28); }
+
+/* on a lobby's card: beside its name */
+.lc-name { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.lobby-card.lit .lc-name .lc-title { align-self: center; min-width: 0; }
+.lobby-card.lit .lc-name .tile { width: 44px; height: 44px; border-radius: 12px; background: rgb(255 255 255 / 0.16); color: #fff; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28), 0 10px 20px -12px rgb(var(--lit-deep) / 0.8); }
+
+/* ---------------------------------------------------------------- the drawing */
+.gi { display: block; width: 74%; height: 74%; overflow: visible; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.gi .L { stroke: currentColor; stroke-width: 2.5; }
+.gi .L.m { stroke-width: 1.9; }
+.gi .B { stroke: currentColor; stroke-width: 1.7; opacity: 0.55; }
+.gi .T { stroke: currentColor; stroke-width: 1.1; opacity: 0.45; }
+.gi .H { stroke: currentColor; stroke-width: 1.6; opacity: 0.7; stroke-dasharray: 2.4 3.4; }
+.gi .P { fill: url(#gi-w); stroke: url(#gi-e); stroke-width: 1.1; opacity: 0.72; }
+.gi .P.lo { opacity: 0.42; }
+.gi .P.hi { opacity: 0.95; }
+.gi .P.max { fill: url(#gi-m); opacity: 1; }
+:is(.a-calculus, .a-electromagnetism) .tile:not(.lit .tile) > .gi:not(.uni) .P, :is(.a-calculus, .a-electromagnetism).tile > .gi:not(.uni) .P { stroke: url(#gi-k); }
+.gi.gi.gi .P.fade { fill: url(#gi-f); stroke: none; }
+.gi .D, .gi .G { fill: currentColor; }
+.gi .D.q { opacity: 0.5; }
+.gi .D.cut { fill: var(--cut, rgb(var(--lit-deep, 10 85 196))); }
+.gi .G { stroke: currentColor; stroke-width: calc(0.5px * var(--k)); }
+.gi .G.bold { stroke-width: calc(1.5px * var(--k)); }
+.gi .G.glass { fill: url(#gi-x); stroke: url(#gi-x); }
+/* small tiles: thicker lines, no hairlines */
+.tile.s .gi .L { stroke-width: 3.7; }
+.tile.s .gi .L.m { stroke-width: 2.8; }
+.tile.s .gi .T { display: none; }
+.tile.s .gi .B { stroke-width: 2.4; opacity: 0.62; }
+.tile.s .gi .H { stroke-width: 2.3; stroke-dasharray: 3 4.2; }
+.tile.s .gi .D { stroke: currentColor; stroke-width: 1.2; }
+.tile.s .gi .D.q { stroke-width: 0.4; }
+.tile.s .gi .D.cut { stroke: none; }
+.tile.s .gi .G { stroke-width: calc(1.5px * var(--k)); }
+.tile.s .gi .G.bold { stroke-width: calc(3px * var(--k)); }
+.tile.s .gi .G.glass { fill: currentColor; stroke: currentColor; }
+.tile.s .gi .P { stroke-width: 2.2; }
+.tile.s .gi .P:not(.lo, .fade) { opacity: 1; }

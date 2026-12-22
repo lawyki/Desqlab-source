@@ -1,0 +1,88 @@
+{
+  "id": "probability",
+  "status": "planned",
+  "title": "Probability and statistics",
+  "courses": [
+    "MAA08",
+    "MAA12"
+  ],
+  "kind": "school",
+  "blurb": "Statistics and regression, probability rules, discrete and continuous distributions, the normal distribution.",
+  "topics": [
+    {
+      "id": "statistics",
+      "title": "Statistics",
+      "blurb": "Mean, median, standard deviation, frequencies."
+    },
+    {
+      "id": "regression",
+      "title": "Correlation and regression",
+      "blurb": "Scatter plots, regression line, r."
+    },
+    {
+      "id": "probability-rules",
+      "title": "Probability rules",
+      "blurb": "Classical probability, conditional probability, Bayes."
+    },
+    {
+      "id": "discrete-distributions",
+      "title": "Discrete distributions",
+      "blurb": "Binomial distribution, expectation, variance."
+    },
+    {
+      "id": "continuous-distributions",
+      "title": "Continuous distributions",
+      "blurb": "Density, cumulative distribution, E(X)."
+    },
+    {
+      "id": "normal",
+      "title": "The normal distribution",
+      "blurb": "Standardising, Φ(z), the binomial connection."
+    }
+  ],
+  "covers": [
+    {
+      "item": "MAA08 §1 · statistics",
+      "topics": [
+        "statistics"
+      ]
+    },
+    {
+      "item": "MAA08 §2 · correlation and regression",
+      "topics": [
+        "regression"
+      ]
+    },
+    {
+      "item": "MAA08 §3, §5 · probability and its rules",
+      "topics": [
+        "probability-rules"
+      ]
+    },
+    {
+      "item": "MAA08 §6, §7 · binomial and discrete distributions, E(X)",
+      "topics": [
+        "discrete-distributions"
+      ]
+    },
+    {
+      "item": "MAA12 §7 · continuous distributions",
+      "topics": [
+        "continuous-distributions"
+      ]
+    },
+    {
+      "item": "MAA12 §8 · normal distribution",
+      "topics": [
+        "normal"
+      ]
+    },
+    {
+      "item": "Beyond MAA08 · Bayes, variance, linearity of expectation",
+      "topics": [
+        "probability-rules",
+        "discrete-distributions"
+      ]
+    }
+  ]
+}

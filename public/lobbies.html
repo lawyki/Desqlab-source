@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lobbies · Desq</title>
+<meta name="description" content="Free Desq task lobbies: whole areas of high-school mathematics and beyond, topic by topic and level by level, in English and Finnish, with answers and marking schemes.">
+<link rel="icon" href="favicon.svg?v=8" type="image/svg+xml">
+<link rel="icon" href="favicon-64.png?v=8" type="image/png" sizes="64x64">
+<link rel="stylesheet" href="public-pages.css">
+<link rel="stylesheet" href="corners.css">
+<script>
+  try {
+    const t = localStorage.getItem('desq-theme')
+    document.documentElement.dataset.theme = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'
+  } catch {}
+</script>
+</head>
+<body>
+<header class="pub-top">
+  <a class="pub-brand" href="./" aria-label="Desq: open the app"><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.2 6.4C9.3 4.6 10.9 3.7 12.6 3.7c2.7 0 4.4 2.5 4.4 6.6v4.9"/><circle cx="12.1" cy="15.2" r="4.9"/></svg></span><span class="wm">Desq<i>lab</i></span></a>
+  <span class="grow"></span>
+  <button type="button" class="ibtn" id="theme-btn" aria-label="Switch between light and dark"><svg class="ic i-moon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 9.5A5.5 5.5 0 0 1 6.5 3 5.5 5.5 0 1 0 13 9.5z"/></svg><svg class="ic i-sun" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1"/></svg></button>
+  <a class="btn primary small" href="./">Open Desq</a>
+</header>
+<header class="band top">
+  <nav class="crumbs" aria-label="Breadcrumb"><a href="./">Desq</a><span aria-hidden="true">›</span><span aria-current="page">Lobbies</span></nav>
+  <div class="head">
+    <div>
+      <h1>Lobbies</h1>
+      <p class="lede">Whole areas of mathematics, each split into narrow topics. Every topic starts with mechanical drills, <span class="nw"><span class="dot l-m"></span> M</span> and the harder <span class="nw"><span class="dot l-m2"></span> M2</span>, graded for precision; then sets that test understanding: <span class="nw"><span class="dot l-1"></span> I</span> at book level, <span class="nw"><span class="dot l-2"></span> II</span> at matriculation B level, <span class="nw"><span class="dot l-pink"></span> III</span> beyond the book. Free, in English and Finnish, with answers and marking schemes.</p>
+    </div>
+    <div class="ctl"><a class="btn" href="./">Open Desq</a></div>
+  </div>
+</header>
+<main class="band">
+  <div id="school" class="cards" aria-label="School lobbies"></div>
+  <h2 class="group hidden" id="purple-h"><span class="dot purple"></span>Beyond high school</h2>
+  <div id="purple" class="cards" aria-label="Lobbies beyond high school"></div>
+</main>
+<script type="module">
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+const AREA = { 'algebra-1': ['alg', 'x²'], 'algebra-2': ['alg', 'x²'], 'trig-1': ['trig', 'θ'], 'trig-2': ['trig', 'θ'], proof: ['proof', '∴'] }
+const card = (l) => `
+  <a class="card${l.kind === 'purple' ? ' purple' : ''}${AREA[l.id] ? ' a-' + AREA[l.id][0] : ''}" href="lobby/${encodeURIComponent(l.id)}">
+    ${AREA[l.id] ? `<span class="tile" aria-hidden="true">${AREA[l.id][1]}</span>` : ''}<h2>${esc(l.title)}</h2>
+    <p class="meta">${[...l.courses.map(esc), `${l.topics.length} topics`, `${l.taskCount} tasks`].join(' · ')}</p>
+    <p class="blurb">${esc(l.blurb)}</p>
+    <p class="topics">${l.topics.map((t) => esc(t.title)).join(' · ')}</p>
+  </a>`
+try {
+  const r = await fetch('lobby-data/index.json')
+  if (!r.ok) throw new Error(r.status)
+  const all = await r.json()
+  document.getElementById('school').innerHTML = all.filter((l) => l.kind !== 'purple').map(card).join('')
+  const purple = all.filter((l) => l.kind === 'purple')
+  document.getElementById('purple').innerHTML = purple.map(card).join('')
+  document.getElementById('purple-h').classList.toggle('hidden', !purple.length)
+} catch {
+  document.getElementById('school').innerHTML = '<p>The lobbies could not be loaded. Reload the page to try again.</p>'
+}
+</script>
+<script type="module" src="public-theme.js"></script>
+</body>
+</html>

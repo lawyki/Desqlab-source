@@ -1,0 +1,48 @@
+{
+  "id": "rotation-gravitation",
+  "status": "planned",
+  "title": "Rotation and gravitation",
+  "courses": [
+    "FY5"
+  ],
+  "kind": "school",
+  "subject": "Physics",
+  "blurb": "Torque and equilibrium, circular motion, gravitation and satellites.",
+  "topics": [
+    {
+      "id": "torque",
+      "title": "Torque and equilibrium",
+      "blurb": "Torque, rotational and full equilibrium."
+    },
+    {
+      "id": "circular-motion",
+      "title": "Circular motion",
+      "blurb": "Period, centripetal acceleration and force."
+    },
+    {
+      "id": "gravitation",
+      "title": "Gravitation",
+      "blurb": "Newton’s law of gravitation, orbits, satellites."
+    }
+  ],
+  "covers": [
+    {
+      "item": "FY5 2, 2.1 · torque and equilibrium",
+      "topics": [
+        "torque"
+      ]
+    },
+    {
+      "item": "FY5 3, 3.1 · circular motion",
+      "topics": [
+        "circular-motion"
+      ]
+    },
+    {
+      "item": "FY5 4, 4.1, 4.2 · gravitation and orbits",
+      "topics": [
+        "gravitation"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,92 @@
+{
+  "id": "complex-analysis",
+  "status": "planned",
+  "title": "Complex analysis",
+  "courses": [
+    "MIT 18.04",
+    "HY Kompleksianalyysi I"
+  ],
+  "kind": "purple",
+  "blurb": "From e^{iθ} as rotation to contour integrals, residues and conformal maps.",
+  "topics": [
+    {
+      "id": "rotation",
+      "title": "e^{iθ} and de Moivre",
+      "blurb": "Trig identities and sums through e^{iθ}."
+    },
+    {
+      "id": "maps",
+      "title": "Complex functions as maps",
+      "blurb": "z², 1/z, eᶻ, Möbius maps."
+    },
+    {
+      "id": "holomorphic",
+      "title": "Holomorphic functions",
+      "blurb": "Complex derivative, Cauchy-Riemann, harmonic functions."
+    },
+    {
+      "id": "power-series",
+      "title": "Power series and branches",
+      "blurb": "Radius of convergence, exp, log and its branches."
+    },
+    {
+      "id": "contours",
+      "title": "Contour integrals",
+      "blurb": "Cauchy’s theorem and integral formula."
+    },
+    {
+      "id": "residues",
+      "title": "Residues",
+      "blurb": "Laurent series, singularities, the residue theorem, real integrals."
+    },
+    {
+      "id": "global",
+      "title": "Global theorems",
+      "blurb": "Liouville, the argument principle, Rouché, conformal maps."
+    }
+  ],
+  "covers": [
+    {
+      "item": "P1 unit 1 · e^{iθ} and de Moivre",
+      "topics": [
+        "rotation"
+      ]
+    },
+    {
+      "item": "P1 unit 2 · Complex functions as maps",
+      "topics": [
+        "maps"
+      ]
+    },
+    {
+      "item": "P1 unit 3 · Holomorphic functions",
+      "topics": [
+        "holomorphic"
+      ]
+    },
+    {
+      "item": "P1 unit 4 · Power series and branches",
+      "topics": [
+        "power-series"
+      ]
+    },
+    {
+      "item": "P1 unit 5 · Contour integrals",
+      "topics": [
+        "contours"
+      ]
+    },
+    {
+      "item": "P1 unit 6 · Residues",
+      "topics": [
+        "residues"
+      ]
+    },
+    {
+      "item": "P1 unit 7 · Global theorems",
+      "topics": [
+        "global"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,138 @@
+/* Progress, "By lobby and level" (app.js lobbyTableHtml) and the Exams page (renderExams).
+   Class names are pgl-* / pgt-* / exm-* only: .lbars belongs to the lobby page's card. */
+
+.pg-sec { min-width: 0; }
+.pg-bylobby { margin-top: 28px; }
+.pg-bylobby .sech { align-items: baseline; }
+.pg-cols { margin-top: 28px; align-items: flex-start; }
+.pg-cols > .pg-sec { flex: 1 1 420px; }
+.pg-cols > .pg-side { flex: 0 1 360px; min-width: 0; }
+
+/* a lobby: its own box on the area's tint, the big area tile, the lobby's colour in every bar (as before), and a
+   white box per level (cap, name, done of all); topics fold out under the boxes */
+.pgl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); align-items: start; gap: 14px; container-type: inline-size; }
+.pgl { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 16px 16px 14px; border-radius: var(--r-card, 18px); background: var(--acs, var(--panel)); box-shadow: var(--sh-1, none); animation: pgt-in 0.42s var(--out, cubic-bezier(0.2, 0.8, 0.2, 1)) calc(var(--i, 0) * 50ms) backwards; }
+.pgl.a-none { background: var(--panel); }
+.pgl-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.pgl-head .tile { width: 40px; height: 40px; font-size: 17px; flex: none; }
+.pgl-title { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.25; }
+.pgl-title a { color: inherit; text-decoration: none; }
+.pgl-title a:hover { text-decoration: underline; }
+.pgl-title b { font-size: 16px; font-weight: var(--fw-head, 600); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+.pgl-sum { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.pgl-sum b { font-size: 22px; font-weight: var(--fw-num, 600); letter-spacing: -0.01em; color: var(--act, var(--text)); }
+.pgl.a-none .pgl-sum b { color: var(--text); }
+.pgl-all { height: 6px; }
+.pgl-all.bar:not(.area) i, .pgl-own .bar i { background: var(--muted); opacity: 0.55; }
+
+.pgl-levels { display: grid; grid-template-columns: repeat(var(--pgl-n, 4), minmax(0, 1fr)); gap: 8px; }
+.pgl-lv { container-type: inline-size; display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 10px 10px 11px; border-radius: 12px; background: var(--panel); box-shadow: 0 1px 2px rgb(var(--shc) / 0.06); font-variant-numeric: tabular-nums; }
+.pgl-lvh { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11.5px; color: var(--muted); }
+.pgl-ln { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@container (max-width: 110px) { .pgl-ln { display: none; } }
+.pgl-n { font-size: 13px; color: var(--muted); }
+.pgl-n b { font-size: 18px; font-weight: var(--fw-num, 600); color: var(--text); letter-spacing: -0.01em; }
+.pgl-lv.zero .pgl-n b { color: var(--muted); font-weight: 500; }
+.pgl-lv .bar { height: 4px; }
+.pgl-lv.full .pgl-n b { color: var(--ok); }
+.pgl-tick { display: inline-grid; place-items: center; width: 15px; height: 15px; margin-left: auto; border-radius: 99px; background: var(--ok); color: #fff; flex: none; }
+.pgl-tick .ic { width: 10px; height: 10px; stroke-width: 2.2; }
+.pgl-lv.empty { background: transparent; box-shadow: inset 0 0 0 1px rgb(var(--shc) / 0.06); }
+.pgl-dash { color: var(--muted); font-size: 18px; }
+
+.pgl-more > summary { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; list-style: none; font-size: 12.5px; color: var(--act, var(--accent-text)); font-weight: 500; }
+.pgl-more > summary::-webkit-details-marker { display: none; }
+.pgl-chev { display: inline-grid; transition: transform 0.2s var(--out, ease); }
+.pgl-more[open] > summary .pgl-chev { transform: rotate(90deg); }
+.pgl-topics, .pgl-ownlist { display: flex; flex-direction: column; margin-top: 8px; padding: 4px 12px; border-radius: 12px; background: var(--panel); }
+.pgl-trow { display: grid; grid-template-columns: minmax(0, 1.6fr) repeat(var(--pgl-n, 4), minmax(0, 1fr)) 38px; align-items: center; gap: 10px; min-height: 34px; font-size: 13px; }
+.pgl-ownlist .pgl-trow { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1.4fr); }
+.pgl-trow + .pgl-trow { border-top: 1px solid rgb(var(--shc) / 0.05); }
+.pgl-tn { color: var(--text); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+a.pgl-tn:hover { text-decoration: underline; }
+.pgl-tc { display: flex; align-items: center; gap: 6px; min-width: 0; font-variant-numeric: tabular-nums; }
+.pgl-tc .bar { flex: 1; height: 4px; min-width: 14px; }
+.pgl-tc .m { font-size: 11.5px; color: var(--muted); }
+.pgl-tc.full .m { color: var(--ok); font-weight: 600; }
+.pgl-tc.none { color: var(--muted); }
+.pgl-tp { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pgl-foot { display: flex; gap: 8px; flex-wrap: wrap; }
+@keyframes pgt-in { from { opacity: 0; transform: translateY(4px); } }
+
+.pgt-wait { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 12px 2px 0; }
+.pgt-wait .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 4px; border-radius: 99px; background: var(--panel); color: var(--text); text-decoration: none; box-shadow: 0 0 0 1px rgb(var(--shc) / 0.06); opacity: 0.85; transition: opacity 0.15s, background-color 0.15s; }
+.pgt-wait .chip:hover { opacity: 1; background: var(--acs, var(--panel-2)); }
+.pgt-wait .chip .m { color: var(--muted); font-variant-numeric: tabular-nums; }
+.pgt-wait .tile.s { width: 20px; height: 20px; font-size: 11px; }
+
+@container (max-width: 470px) {
+  .pgl-levels { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pgl-trow { grid-template-columns: minmax(0, 1fr) 38px; }
+  .pgl-trow .pgl-tc { display: none; }
+  .pgl-ownlist .pgl-trow .pgl-tc { display: flex; }
+}
+@media (prefers-reduced-motion: reduce) { .pgl { animation: none; } }
+
+/* ---------------------------------------------------------------- Exams
+   The band takes the space's own band colour (--pbg: blue in Mathematics, violet in Physics) with a quiet dot grid
+   and a ruled answer line; the two ways to make an exam sit on it as large actions: the space's blue for one made
+   here, Assembly's ink and amber (¶) for a paper written there. */
+.exams-body { display: flex; flex-direction: column; gap: 28px; }
+.exm-band { position: relative; overflow: hidden; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 24px; padding: 30px 32px; border-radius: var(--r-band, 24px); background: var(--pbg, var(--accent-soft)); isolation: isolate; }
+.exm-lattice { position: absolute; inset: 0 0 0 38%; z-index: -1; pointer-events: none;
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--accent) 34%, transparent) 1.2px, transparent 1.6px);
+  background-size: 18px 18px; background-position: 9px 9px;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 40%); mask-image: linear-gradient(90deg, transparent, #000 40%);
+  animation: exm-dots 0.9s var(--out, ease) both; }
+.exm-lattice::after { content: ''; position: absolute; left: 0; right: 0; bottom: 54px; height: 2px; border-radius: 2px; background: color-mix(in srgb, var(--accent) 40%, transparent); transform-origin: left; animation: exm-rule 0.9s var(--out, ease) 0.2s both; }
+@keyframes exm-dots { from { opacity: 0; } }
+@keyframes exm-rule { from { transform: scaleX(0); } }
+.exm-band-text { max-width: 470px; display: flex; flex-direction: column; gap: 10px; }
+.exm-band-text > * { margin: 0; }
+.exm-band h2 { font-size: 28px; line-height: 1.15; font-weight: 600; letter-spacing: -0.015em; }
+.exm-band .lead { font-size: 14.5px; line-height: 1.6; color: var(--ink-2, var(--muted)); }
+.exm-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.exm-act { display: flex; align-items: center; gap: 12px; min-width: 240px; padding: 14px 18px 14px 14px; border: 0; border-radius: var(--r-card, 14px); font: inherit; text-align: left; cursor: pointer; color: var(--text); background: var(--panel); box-shadow: var(--sh-1, 0 1px 2px rgb(0 0 0 / 0.08)); transition: transform 0.25s var(--out, ease), box-shadow 0.25s var(--out, ease), background-color 0.2s; }
+.exm-act > span:last-child { display: flex; flex-direction: column; gap: 2px; }
+.exm-act b { font-weight: 600; font-size: 15px; }
+.exm-act > span:last-child > span { font-size: 12.5px; color: var(--muted); }
+.exm-act:hover { transform: translateY(-2px); box-shadow: var(--sh-2, 0 8px 24px -12px rgb(0 0 0 / 0.3)); }
+.exm-act:active { transform: translateY(0) scale(0.99); }
+.exm-act:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.exm-act-ic { flex: none; display: inline-grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; font: 600 19px/1 var(--disp, inherit); }
+.exm-act.primary { background-color: var(--accent-fill, var(--accent)); color: var(--accent-on, #fff); background-image: linear-gradient(rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 60%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 1px 2px rgb(var(--shc) / 0.2), 0 10px 22px -10px color-mix(in srgb, var(--accent-fill) 80%, transparent); }
+.exm-act.primary > span:last-child > span { color: color-mix(in srgb, var(--accent-on, #fff) 78%, transparent); }
+.exm-act.primary .exm-act-ic { background: rgb(255 255 255 / 0.16); }
+.exm-act.asm .exm-act-ic, .exm-pg { background: #1f2328; color: #f5c02a; }
+:root[data-theme='dark'] .exm-act.asm .exm-act-ic, :root[data-theme='dark'] .exm-pg { background: #f5c02a; color: #1f2328; }
+.exm-pg { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; font: 700 12px/1 var(--disp, inherit); flex: none; }
+.exm-paper { gap: 8px; }
+.exm-list .lgrid { margin-top: 12px; }
+.exam-card { animation: pgt-in 0.42s var(--out, ease) calc(var(--i, 0) * 50ms) backwards; }
+.exam-card .row:last-child { flex-wrap: wrap; }
+.exm-drafts .exm-draft-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.exm-draft { display: inline-flex; align-items: center; gap: 10px; padding: 8px 14px 8px 8px; border-radius: 12px; background: var(--panel); color: var(--text); text-decoration: none; box-shadow: var(--sh-1, none); transition: transform 0.2s var(--out, ease); }
+.exm-draft:hover { transform: translateY(-1px); }
+
+/* Assembly: the exam strip on a paper's rail */
+.dr-exam { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 2px 0 4px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, #f5c02a 14%, var(--panel)); }
+.dr-exam-ic { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: #1f2328; color: #f5c02a; flex: none; }
+:root[data-theme='dark'] .dr-exam-ic { background: #f5c02a; color: #1f2328; }
+.dr-exam-text { display: flex; flex-direction: column; flex: 1 1 120px; min-width: 0; line-height: 1.3; }
+.dr-exam .exam-go { background: #1f2328; color: #fff; }
+:root[data-theme='dark'] .dr-exam .exam-go { background: #f5c02a; color: #1f2328; }
+.dr-exam .btn[disabled] { opacity: 0.5; cursor: default; }
+
+@media (max-width: 700px) {
+  .exm-band { padding: 24px 20px; }
+  .exm-band h2 { font-size: 24px; }
+  .exm-act { min-width: 0; flex: 1 1 100%; min-height: 56px; }
+  .exm-lattice { inset: 0; opacity: 0.5; }
+}
+@media (prefers-reduced-motion: reduce) { .exm-lattice, .exm-lattice::after, .exam-card { animation: none; } .exm-act, .exm-draft { transition: none; } }
+.dr-exam-go { display: flex; gap: 6px; flex: none; }
+.pg-how { margin-top: 6px; max-width: 640px; }
+.pg-how > summary { display: inline-flex; cursor: pointer; font-size: 12.5px; color: var(--accent-text, var(--accent)); list-style: none; }
+.pg-how > summary::-webkit-details-marker { display: none; }
+.pg-how > summary:hover { text-decoration: underline; }
+.pg-how p { margin: 6px 0 0; line-height: 1.55; }

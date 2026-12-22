@@ -1,0 +1,81 @@
+{
+  "id": "abstract-algebra",
+  "status": "planned",
+  "title": "Abstract algebra",
+  "courses": [
+    "MIT 18.701",
+    "HY Algebra I"
+  ],
+  "kind": "purple",
+  "blurb": "Groups from symmetries and permutations to quotients and actions; rings, fields and a first look at Galois.",
+  "topics": [
+    {
+      "id": "groups",
+      "title": "Groups",
+      "blurb": "Symmetries, ℤ/n, permutations, cycles, sign, orders."
+    },
+    {
+      "id": "subgroups",
+      "title": "Subgroups and Lagrange",
+      "blurb": "Cosets, Lagrange, Fermat and Euler as corollaries."
+    },
+    {
+      "id": "homomorphisms",
+      "title": "Homomorphisms and quotients",
+      "blurb": "Kernels, normal subgroups, quotient groups, isomorphism theorems."
+    },
+    {
+      "id": "actions",
+      "title": "Group actions",
+      "blurb": "Orbit-stabiliser, Burnside, a first look at Sylow."
+    },
+    {
+      "id": "rings",
+      "title": "Rings and ideals",
+      "blurb": "ℤ[i], F[x], irreducibility, Eisenstein, F[x]/(p)."
+    },
+    {
+      "id": "fields",
+      "title": "Fields and Galois",
+      "blurb": "Extensions, constructions, the Galois group of small polynomials."
+    }
+  ],
+  "covers": [
+    {
+      "item": "P3 unit 1 · Groups",
+      "topics": [
+        "groups"
+      ]
+    },
+    {
+      "item": "P3 unit 2 · Subgroups and Lagrange",
+      "topics": [
+        "subgroups"
+      ]
+    },
+    {
+      "item": "P3 unit 3 · Homomorphisms and quotients",
+      "topics": [
+        "homomorphisms"
+      ]
+    },
+    {
+      "item": "P3 unit 4 · Group actions",
+      "topics": [
+        "actions"
+      ]
+    },
+    {
+      "item": "P3 unit 5 · Rings and ideals",
+      "topics": [
+        "rings"
+      ]
+    },
+    {
+      "item": "P3 unit 6 · Fields and Galois",
+      "topics": [
+        "fields"
+      ]
+    }
+  ]
+}

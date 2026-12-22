@@ -1,0 +1,70 @@
+{
+  "id": "electricity",
+  "status": "planned",
+  "title": "Electricity",
+  "courses": [
+    "FY6"
+  ],
+  "kind": "school",
+  "subject": "Physics",
+  "blurb": "Circuits, sources and power, electrostatics, capacitors, semiconductors and safety.",
+  "topics": [
+    {
+      "id": "circuits",
+      "title": "Circuits",
+      "blurb": "Current, Ohm, series and parallel, Kirchhoff, branched circuits."
+    },
+    {
+      "id": "sources-power",
+      "title": "Sources and power",
+      "blurb": "Emf and internal resistance, power, Joule, batteries."
+    },
+    {
+      "id": "electrostatics",
+      "title": "Electrostatics",
+      "blurb": "Charge, Coulomb, field, potential, homogeneous field."
+    },
+    {
+      "id": "capacitors",
+      "title": "Capacitors",
+      "blurb": "Capacitance, plate capacitor, energy."
+    },
+    {
+      "id": "devices-safety",
+      "title": "Semiconductors and safety",
+      "blurb": "Semiconductors, diodes, LEDs, electrical safety."
+    }
+  ],
+  "covers": [
+    {
+      "item": "FY6 2–4, 7, 8 · Circuits",
+      "topics": [
+        "circuits"
+      ]
+    },
+    {
+      "item": "FY6 5, 6, 9 · Sources and power",
+      "topics": [
+        "sources-power"
+      ]
+    },
+    {
+      "item": "FY6 10, 11 · Electrostatics",
+      "topics": [
+        "electrostatics"
+      ]
+    },
+    {
+      "item": "FY6 12 · Capacitors",
+      "topics": [
+        "capacitors"
+      ]
+    },
+    {
+      "item": "FY6 13, 14 · Semiconductors and safety",
+      "topics": [
+        "devices-safety"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,76 @@
+{
+  "id": "matrices",
+  "status": "planned",
+  "title": "Matrices and linear systems",
+  "courses": [
+    "MAA04+",
+    "MAA10+"
+  ],
+  "kind": "school",
+  "blurb": "Gaussian elimination, matrices, determinants, linear maps, vector spaces and eigenvalues.",
+  "topics": [
+    {
+      "id": "linear-systems",
+      "title": "Linear systems",
+      "blurb": "Gaussian elimination, 3×3 and 4×4 systems, parameters."
+    },
+    {
+      "id": "matrices",
+      "title": "Matrices",
+      "blurb": "Products, inverses, A x = b."
+    },
+    {
+      "id": "determinants",
+      "title": "Determinants",
+      "blurb": "2×2 and 3×3, area and volume, cofactors."
+    },
+    {
+      "id": "linear-maps",
+      "title": "Linear maps",
+      "blurb": "Rotations, reflections and scalings as matrices, kernel and image."
+    },
+    {
+      "id": "vector-spaces",
+      "title": "Vector spaces",
+      "blurb": "Span, independence, basis, dimension."
+    },
+    {
+      "id": "eigen",
+      "title": "Eigenvalues",
+      "blurb": "Eigenvalues and eigenvectors, diagonalisation."
+    }
+  ],
+  "covers": [
+    {
+      "item": "Beyond MAA04 · elimination and matrices",
+      "topics": [
+        "linear-systems",
+        "matrices"
+      ]
+    },
+    {
+      "item": "Beyond MAA04 · determinants",
+      "topics": [
+        "determinants"
+      ]
+    },
+    {
+      "item": "Beyond MAA04 · linear maps of the plane",
+      "topics": [
+        "linear-maps"
+      ]
+    },
+    {
+      "item": "Beyond MAA10 · vector spaces",
+      "topics": [
+        "vector-spaces"
+      ]
+    },
+    {
+      "item": "Beyond MAA10 · eigenvalues",
+      "topics": [
+        "eigen"
+      ]
+    }
+  ]
+}

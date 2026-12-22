@@ -1,0 +1,59 @@
+{
+  "id": "measurement",
+  "status": "planned",
+  "title": "Measurement and modelling",
+  "courses": [
+    "FY1"
+  ],
+  "kind": "school",
+  "subject": "Physics",
+  "blurb": "Units, uncertainty, graphs and models, and planning and reporting experiments.",
+  "topics": [
+    {
+      "id": "units",
+      "title": "Units and magnitudes",
+      "blurb": "SI units, prefixes, conversions, orders of magnitude."
+    },
+    {
+      "id": "uncertainty",
+      "title": "Measurement uncertainty",
+      "blurb": "Measurement error, significant figures, reliability."
+    },
+    {
+      "id": "models",
+      "title": "Graphs and models",
+      "blurb": "Graphs and linear models, slope as a quantity, density."
+    },
+    {
+      "id": "experiments",
+      "title": "Experiments",
+      "blurb": "Designing an experiment, variables, error sources, reporting."
+    }
+  ],
+  "covers": [
+    {
+      "item": "FY1 3.1, 4.1 · Units and magnitudes",
+      "topics": [
+        "units"
+      ]
+    },
+    {
+      "item": "FY1 3 · Measurement uncertainty",
+      "topics": [
+        "uncertainty"
+      ]
+    },
+    {
+      "item": "FY1 5, 5.1–5.4 · Graphs and models",
+      "topics": [
+        "models"
+      ]
+    },
+    {
+      "item": "FY1 2.1, 6 · Experiments",
+      "topics": [
+        "experiments"
+      ]
+    }
+  ]
+}

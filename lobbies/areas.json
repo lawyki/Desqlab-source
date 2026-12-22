@@ -1,0 +1,123 @@
+[
+  {
+    "id": "algebra",
+    "title": "Algebra",
+    "space": "math",
+    "lobbies": [
+      "numbers",
+      "algebra-1",
+      "algebra-2",
+      "algebra-3",
+      "abstract-algebra"
+    ]
+  },
+  {
+    "id": "trigonometry",
+    "title": "Trigonometry and complex numbers",
+    "space": "math",
+    "lobbies": [
+      "trig-1",
+      "trig-2",
+      "complex-analysis"
+    ]
+  },
+  {
+    "id": "geometry",
+    "title": "Geometry",
+    "space": "math",
+    "lobbies": [
+      "plane-geometry",
+      "analytic-geometry",
+      "space-geometry",
+      "topology"
+    ]
+  },
+  {
+    "id": "linear-algebra",
+    "title": "Vectors and linear algebra",
+    "space": "math",
+    "lobbies": [
+      "vectors",
+      "matrices",
+      "linear-algebra-proper"
+    ]
+  },
+  {
+    "id": "calculus",
+    "title": "Calculus and analysis",
+    "space": "math",
+    "lobbies": [
+      "calculus-1",
+      "calculus-2",
+      "real-analysis",
+      "multivariable",
+      "differential-equations"
+    ]
+  },
+  {
+    "id": "discrete",
+    "title": "Discrete mathematics",
+    "space": "math",
+    "lobbies": [
+      "proof",
+      "number-theory",
+      "combinatorics",
+      "sequences-finance",
+      "number-theory-deep"
+    ]
+  },
+  {
+    "id": "probability",
+    "title": "Probability",
+    "space": "math",
+    "lobbies": [
+      "probability",
+      "probability-theory"
+    ]
+  },
+  {
+    "id": "foundations",
+    "title": "Measurement and modelling",
+    "space": "physics",
+    "lobbies": [
+      "measurement"
+    ]
+  },
+  {
+    "id": "heat",
+    "title": "Energy and heat",
+    "space": "physics",
+    "lobbies": [
+      "energy-heat"
+    ]
+  },
+  {
+    "id": "mechanics",
+    "title": "Mechanics and waves",
+    "space": "physics",
+    "lobbies": [
+      "motion-forces",
+      "energy-momentum",
+      "rotation-gravitation",
+      "waves"
+    ]
+  },
+  {
+    "id": "electromagnetism",
+    "title": "Electricity, magnetism and light",
+    "space": "physics",
+    "lobbies": [
+      "electricity",
+      "electromagnetism",
+      "light"
+    ]
+  },
+  {
+    "id": "modern",
+    "title": "Modern physics",
+    "space": "physics",
+    "lobbies": [
+      "modern"
+    ]
+  }
+]

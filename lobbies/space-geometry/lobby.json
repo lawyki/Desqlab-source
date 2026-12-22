@@ -1,0 +1,54 @@
+{
+  "id": "space-geometry",
+  "status": "planned",
+  "title": "Space geometry",
+  "courses": [
+    "MAA03",
+    "MAA10"
+  ],
+  "kind": "school",
+  "blurb": "Solids, then lines, planes, angles and distances in space.",
+  "topics": [
+    {
+      "id": "solids",
+      "title": "Solids",
+      "blurb": "Prisms, pyramids, cylinders, cones, spheres; simple angles in space."
+    },
+    {
+      "id": "lines-planes",
+      "title": "Lines and planes",
+      "blurb": "r = r₀ + ts, plane equations, intersection points."
+    },
+    {
+      "id": "angles-distances",
+      "title": "Angles and distances",
+      "blurb": "Between lines and planes, point to plane, line to line."
+    }
+  ],
+  "covers": [
+    {
+      "item": "MAA03 §6 · solids",
+      "topics": [
+        "solids"
+      ]
+    },
+    {
+      "item": "MAA10 §3 · line in space",
+      "topics": [
+        "lines-planes"
+      ]
+    },
+    {
+      "item": "MAA10 §4 · plane",
+      "topics": [
+        "lines-planes"
+      ]
+    },
+    {
+      "item": "MAA10 §5 · angles",
+      "topics": [
+        "angles-distances"
+      ]
+    }
+  ]
+}

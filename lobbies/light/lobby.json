@@ -1,0 +1,59 @@
+{
+  "id": "light",
+  "status": "planned",
+  "title": "Light and radiation",
+  "courses": [
+    "FY7"
+  ],
+  "kind": "school",
+  "subject": "Physics",
+  "blurb": "Electromagnetic radiation and light: refraction, total reflection, interference, polarisation.",
+  "topics": [
+    {
+      "id": "em-radiation",
+      "title": "Electromagnetic radiation",
+      "blurb": "Spectrum, c = fλ, black-body radiation."
+    },
+    {
+      "id": "refraction",
+      "title": "Reflection and refraction",
+      "blurb": "Snell’s law, total internal reflection, dispersion."
+    },
+    {
+      "id": "interference",
+      "title": "Interference and diffraction",
+      "blurb": "Gratings, thin films."
+    },
+    {
+      "id": "polarisation",
+      "title": "Polarisation",
+      "blurb": "Polarisers and reflection."
+    }
+  ],
+  "covers": [
+    {
+      "item": "FY7 7 · electromagnetic radiation",
+      "topics": [
+        "em-radiation"
+      ]
+    },
+    {
+      "item": "FY7 8.1–8.3 · reflection, refraction, dispersion",
+      "topics": [
+        "refraction"
+      ]
+    },
+    {
+      "item": "FY7 8.4 · interference and diffraction",
+      "topics": [
+        "interference"
+      ]
+    },
+    {
+      "item": "FY7 8.5 · polarisation",
+      "topics": [
+        "polarisation"
+      ]
+    }
+  ]
+}

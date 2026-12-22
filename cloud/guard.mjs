@@ -1,0 +1,127 @@
+// Small request checks for the Worker (cloud/worker.js), kept apart so they can be tested on their own.
+
+// Who a signed-out visitor is, for the daily allowances and the rate limit: the IPv4 address, or the /64 network of
+// an IPv6 address. One home or phone connection owns a whole /64, so counting single IPv6 addresses would give it
+// as many allowances as it cares to pick addresses.
+export function clientKey(request) {
+  const ip = String(request.headers.get('cf-connecting-ip') || 'unknown').trim().toLowerCase()
+  if (!ip.includes(':') || ip.includes('.')) return ip
+  const [head, tail] = ip.split('::')
+  const h = head ? head.split(':') : []
+  const t = tail ? tail.split(':') : []
+  const groups = ip.includes('::') ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t] : h
+  return groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '')).join(':') + '::/64'
+}
+
+// Requests sent by another site's page: server/crosssite.mjs, shared with the local server.
+export { crossSiteWrite } from '../server/crosssite.mjs'
+
+// How long a browser may keep a static file without asking again. Fonts and pictures keep their content under one
+// name (icons carry ?v=), so they are kept; pages, scripts and styles change with each deploy and are always checked
+// under their plain names.
+// versioned: asked for under /v/<build>/, a name that changes with every deploy, so the file never changes under it.
+export function staticCacheControl(path, { versioned = false } = {}) {
+  if (versioned && /\.(js|mjs|css|woff2?|ttf|otf|eot|png|svg|gif)$/i.test(path) && path !== '/math.svg') return 'public, max-age=31536000, immutable'
+  if (/\.(woff2?|ttf|otf|eot)$/i.test(path)) return 'public, max-age=2592000'
+  if (/\.(png|ico|svg|jpe?g|gif|webp)$/i.test(path) && path !== '/math.svg') return 'public, max-age=604800'
+  return null
+}
+
+// What one grading may hand to Claude when it is paid with the owner's key (visitors and guests): the text the
+// grader reads (statement, answer, guidelines, step checks) and the pictures. Far above any real task; without it
+// one request could carry megabytes of text. Returns an error message, or null when the grading may run.
+export const GRADE_MAX_CHARS = 200000
+export const GRADE_MAX_IMAGES = 12
+export function gradeTooLarge({ task, items, promptItems, parts } = {}) {
+  let chars = 0
+  let images = 0
+  const text = (v) => (chars += typeof v === 'string' ? v.length : v == null ? 0 : String(v).length)
+  const list = (l) => {
+    for (const it of Array.isArray(l) ? l : []) {
+      if (it?.kind === 'image') images++
+      else {
+        text(it?.value)
+        if (it?.kind === 'figure' && it.png) images++ // a figure goes with its picture
+      }
+    }
+  }
+  const check = (c) => {
+    for (const r of Array.isArray(c?.results) ? c.results : []) {
+      text(r?.latex)
+      text(r?.message)
+    }
+  }
+  for (const k of ['title', 'subject', 'source', 'guidelines', 'leanSummary']) text(task?.[k])
+  check(task?.lastCheck)
+  list(items)
+  list(promptItems)
+  for (const p of Array.isArray(parts) ? parts : []) {
+    text(p?.label)
+    text(p?.leanSummary)
+    check(p?.lastCheck)
+    list(p?.items)
+    list(p?.promptItems)
+  }
+  if (chars > GRADE_MAX_CHARS) return 'This task and its answer are too long to grade in one go. Shorten the answer or the marking guidelines, or split the task.'
+  if (images > GRADE_MAX_IMAGES) return `A grading can read at most ${GRADE_MAX_IMAGES} pictures. Remove some pictures and grade again.`
+  return null
+}
+
+// Settings that only make sense on somebody's own computer, for the browser tests: everybody is the owner, Claude and
+// Google are stand-ins. One of them left on a live Worker by mistake would open the owner's notebook to everyone or
+// send keys elsewhere, so they are taken away unless Desq is asked for on this computer; a stand-in's address must be
+// on this computer too (that also covers the scheduled pass, which has no address of its own).
+const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/
+const localUrl = (v) => {
+  try {
+    return LOCAL.test(new URL(v).hostname)
+  } catch {
+    return false
+  }
+}
+export function withoutTestSettings(env, hostname = null) {
+  const local = hostname === null || LOCAL.test(hostname)
+  const stray = Object.keys(env).filter((k) => (/^DEV_/.test(k) ? !local || (/_URL$/.test(k) && !localUrl(env[k])) : ['ALLOW_PUBLIC', 'GRADER_MOCK', 'TURNSTILE_TEST'].includes(k) && !local))
+  if (!stray.length) return env
+  const out = { ...env }
+  for (const k of stray) delete out[k]
+  return out
+}
+
+// The path of a request in its one plain spelling: %61 is a, // is /. null for one that hides a slash or cannot be read.
+export function plainPath(path) {
+  if (/%2f|%5c|%00/i.test(path)) return null
+  try {
+    return decodeURIComponent(path).replace(/[\\/]+/g, '/')
+  } catch {
+    return null
+  }
+}
+
+// A request whose body is at most `max` bytes, or TooLarge. One that says how long it is, is believed only to refuse
+// it early; one that does not say is read only until it is too long.
+export class TooLarge extends Error {
+  status = 413
+  constructor() {
+    super('That is too much to send at once.')
+  }
+}
+export async function limitedBody(request, max) {
+  const says = request.headers.get('content-length')
+  if (says && Number(says) > max) throw new TooLarge()
+  if (says || !request.body) return request // the network layer delivers no more than the length it announced
+  const chunks = []
+  let size = 0
+  for await (const c of request.body) {
+    size += c.byteLength
+    if (size > max) throw new TooLarge()
+    chunks.push(c)
+  }
+  const bytes = new Uint8Array(size)
+  let at = 0
+  for (const c of chunks) {
+    bytes.set(c, at)
+    at += c.byteLength
+  }
+  return new Request(request.url, { method: request.method, headers: request.headers, body: bytes })
+}

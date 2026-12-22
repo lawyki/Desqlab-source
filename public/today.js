@@ -1,0 +1,226 @@
+// Today, the home of a signed-in notebook: the Visualizers window (the third card of the plan, after Continue and
+// Review) and the light that follows the pointer over the cards.
+//
+// The window is a quick selector: one tile per visualizer, each with a small live picture drawn here with cplx.js
+// (the same colours as the visualizer itself), opening it at once. The pictures are drawn once per theme and kept.
+// A visualizer that is not in this build yet is marked off and gets no tile.
+
+import * as C from './cplx.js'
+import { LENS_MARK } from './lens.js'
+import { richTag } from './texmath.js'
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+
+export const VIZ_TILES = [
+  { tab: 'planes', title: 'Two planes', line: 'A grid carried from $z$ to $w$', f: 'z^2' },
+  { tab: 'iter', title: 'Iterations and fractals', short: 'Fractals', line: '$z^2 + c$, again and again', f: 'z^2 + c' },
+  { tab: 'phase', title: 'Phase portrait', line: 'Colour by the direction of $f(z)$', f: '(z^2 - 1)/(z^2 + 1)' },
+]
+
+// the visualizers this build has
+export function vizTiles() {
+  return VIZ_TILES.filter((t) => !t.off)
+}
+
+// the card: its tiles are buttons with data-viz-open (app.js opens the visualizer)
+export function vizWindowHtml(tiles) {
+  const cells = tiles
+    .map(
+      (t) => `<button type="button" class="vz-tile" data-viz-open="${esc(t.tab)}"><span class="vz-pic" data-pic="${esc(t.tab)}" aria-hidden="true"><canvas width="1" height="1"></canvas></span><span class="vz-t">${esc(t.short || t.title)}</span>${richTag(t.line, 'span', 'class="vz-l"')}</button>`,
+    )
+    .join('')
+  return `<section class="quest vizwin a-none" aria-labelledby="vz-k"><span class="k" id="vz-k">Visualizers</span><div class="vz-row" style="--n: ${tiles.length}">${cells}</div><div class="vz-foot"><a class="go vz-all" href="#visualizers">All visualizers →</a><button type="button" class="vz-lens" data-lens-open="phase" title="Lens: a small visualizer that floats over the page">${LENS_MARK}Lens</button></div></section>`
+}
+
+// ---------------------------------------------------------------- the pictures
+const pics = new Map() // `${tab}|${dark}|${w}x${h}` -> ImageBitmap-able canvas
+function theme(el) {
+  const cs = getComputedStyle(el)
+  const v = (n, f) => cs.getPropertyValue(n).trim() || f
+  return { dark: document.documentElement.dataset.theme === 'dark', accent: v('--accent', '#025da1'), second: v('--viz-2', '#c58a00'), ink: v('--ink', '#0d1721'), panel: v('--panel', '#fff'), muted: v('--muted', '#56626e') }
+}
+const luts = {}
+function phasePic(w, h, col) {
+  const cv = document.createElement('canvas')
+  cv.width = w
+  cv.height = h
+  const ctx = cv.getContext('2d')
+  const fn = C.compile(C.parse(VIZ_TILES.find((t) => t.tab === 'phase').f))
+  const r = 2.1
+  const n = w * h
+  const xs = new Float64Array(n)
+  const ys = new Float64Array(n)
+  for (let j = 0; j < h; j++) {
+    for (let i = 0; i < w; i++) {
+      xs[j * w + i] = ((i + 0.5) / w - 0.5) * 2 * r * (w / h)
+      ys[j * w + i] = -((j + 0.5) / h - 0.5) * 2 * r
+    }
+  }
+  const re = new Float64Array(n)
+  const im = new Float64Array(n)
+  fn.many(xs, ys, n, re, im)
+  const img = ctx.createImageData(w, h)
+  C.shade(re, im, n, img.data, 0, (luts[col.dark] ||= C.phaseLut(col.dark)), { bands: true, lines: true })
+  ctx.putImageData(img, 0, 0)
+  return cv
+}
+// a dotted grid of the z-plane, carried by z² into the w-plane: Re-lines in the accent, Im-lines in amber
+function planesPic(w, h, col) {
+  const cv = document.createElement('canvas')
+  cv.width = w
+  cv.height = h
+  const ctx = cv.getContext('2d')
+  const k = h / 200
+  const s = Math.min(h / 3.25, w / 1.7) // z² carries the square [-0.88, 0.88]² to re within ±0.78, im within ±1.55: it fits the height
+  const ox = w / 2
+  const oy = h / 2
+  const put = (re, im) => [ox + re * s, oy - im * s]
+  ctx.lineCap = 'round'
+  for (const [kind, colour] of [['re', col.accent], ['im', col.second]]) {
+    ctx.strokeStyle = colour
+    ctx.globalAlpha = 0.85
+    ctx.lineWidth = 1.6 * k
+    for (let q = -4; q <= 4; q++) {
+      const c = q * 0.22
+      ctx.beginPath()
+      for (let t = -0.88; t <= 0.8801; t += 0.02) {
+        const x = kind === 're' ? c : t
+        const y = kind === 're' ? t : c
+        const [px, py] = put(x * x - y * y, 2 * x * y)
+        if (t === -0.88) ctx.moveTo(px, py)
+        else ctx.lineTo(px, py)
+      }
+      ctx.stroke()
+    }
+  }
+  // the dots where the lines cross: the drawing unit of the visualizer
+  ctx.globalAlpha = 1
+  ctx.fillStyle = col.ink
+  for (let a = -4; a <= 4; a++) {
+    for (let b = -4; b <= 4; b++) {
+      const x = a * 0.22
+      const y = b * 0.22
+      const [px, py] = put(x * x - y * y, 2 * x * y)
+      ctx.beginPath()
+      ctx.arc(px, py, 1.5 * k, 0, 2 * Math.PI)
+      ctx.fill()
+    }
+  }
+  return cv
+}
+// the Mandelbrot set by escape time, in the accent: quiet outside, deeper near the edge, ink inside
+function iterPic(w, h, col) {
+  const cv = document.createElement('canvas')
+  cv.width = w
+  cv.height = h
+  const ctx = cv.getContext('2d')
+  const img = ctx.createImageData(w, h)
+  const rgb = (hex) => {
+    ctx.fillStyle = hex
+    const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(ctx.fillStyle)
+    return m ? [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)] : [2, 93, 161]
+  }
+  const ac = rgb(col.accent)
+  const bg = rgb(col.panel)
+  const ink = rgb(col.ink)
+  const max = 64
+  const span = 3.1
+  for (let j = 0; j < h; j++) {
+    for (let i = 0; i < w; i++) {
+      const cx = -0.62 + ((i + 0.5) / w - 0.5) * span * (w / h) * 0.82
+      const cy = ((j + 0.5) / h - 0.5) * span * 0.82
+      let x = 0
+      let y = 0
+      let n = 0
+      while (n < max && x * x + y * y < 16) {
+        const t = x * x - y * y + cx
+        y = 2 * x * y + cy
+        x = t
+        n++
+      }
+      const o = (j * w + i) * 4
+      let c
+      if (n >= max) c = [0, 1, 2].map((q) => ink[q] * 0.82 + bg[q] * 0.18)
+      else {
+        const sm = n + 1 - Math.log2(Math.max(1e-9, Math.log(Math.sqrt(x * x + y * y))))
+        const a = Math.min(1, Math.pow(sm / 26, 0.8))
+        c = [0, 1, 2].map((q) => bg[q] + (ac[q] - bg[q]) * a)
+      }
+      img.data[o] = c[0]
+      img.data[o + 1] = c[1]
+      img.data[o + 2] = c[2]
+      img.data[o + 3] = 255
+    }
+  }
+  ctx.putImageData(img, 0, 0)
+  return cv
+}
+const DRAW = { phase: phasePic, planes: planesPic, iter: iterPic }
+
+// draws every tile's picture, at the device's resolution, a frame apart so Today shows at once
+export function paintPictures(host) {
+  const boxes = [...host.querySelectorAll('.vz-pic[data-pic]')]
+  if (!boxes.length) return
+  let col = null // read with the first picture, in a frame, when the page is laid out anyway
+  const dpr = Math.min(2, window.devicePixelRatio || 1)
+  let i = 0
+  const next = () => {
+    const box = boxes[i++]
+    if (!box) return
+    if (!box.isConnected) return
+    col ||= theme(host)
+    const r = box.getBoundingClientRect()
+    const w = Math.max(40, Math.round(r.width * dpr))
+    const h = Math.max(30, Math.round(r.height * dpr))
+    const key = `${box.dataset.pic}|${col.dark}|${col.accent}|${w}x${h}`
+    let pic = pics.get(key)
+    try {
+      if (!pic) {
+        pic = DRAW[box.dataset.pic]?.(w, h, col)
+        if (pic) pics.set(key, pic)
+      }
+    } catch {
+      pic = null
+    }
+    const cv = box.querySelector('canvas')
+    if (pic && cv && cv.dataset.pic !== key) {
+      cv.dataset.pic = key
+      cv.width = w
+      cv.height = h
+      cv.getContext('2d').drawImage(pic, 0, 0)
+      box.classList.add('drawn')
+    }
+    requestAnimationFrame(next)
+  }
+  requestAnimationFrame(next)
+}
+
+// ---------------------------------------------------------------- the light under the pointer
+// One listener for the whole page: the card under the pointer gets --mx / --my (its own coordinates), read once a
+// frame. CSS draws a soft light there (today.css); nothing moves, so nothing jitters.
+let bound = false
+export function bindLight(host) {
+  if (bound) return
+  bound = true
+  // the pictures follow the theme
+  new MutationObserver(() => paintPictures(host)).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+  let frame = 0
+  let last = null
+  host.addEventListener(
+    'pointermove',
+    (e) => {
+      if (e.pointerType === 'touch') return
+      last = e
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        const el = last.target.closest?.('.quest, .vz-tile, .cell:not(.off), .goal')
+        if (!el) return
+        const r = el.getBoundingClientRect()
+        el.style.setProperty('--mx', `${Math.round(last.clientX - r.left)}px`)
+        el.style.setProperty('--my', `${Math.round(last.clientY - r.top)}px`)
+      })
+    },
+    { passive: true },
+  )
+}

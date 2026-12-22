@@ -1,0 +1,60 @@
+/* ================================================================ tone: brand blue, a calmer Mathematics, deeper dark
+   (2026-12-18, lawyki: "Refine the brand blue and keep blue as the primary brand colour. Physics can keep its purple.
+   The Mathematics colour is too vibrant and could use a more subdued shade. Dark mode: try deeper blues and true
+   blacks.") Loaded after arrange.css, before lobbymap.css and corners.css; only tokens and the mark change here, so every view follows.
+
+   - Brand blue (the mark, the wordmark's tile): a deep cobalt with a soft sheen, the same in every space's light mode
+     where blue shows; Physics keeps its purple mark and Assembly its ink-and-amber mark.
+   - Mathematics: the same hue as before (250°), chroma down by about a quarter (oklch 0.47 0.105 252, was 0.137), so
+     buttons, links and the band read as calm ink-blue rather than signal blue. Tints follow, a touch greyer.
+   - Dark: true black behind everything (oklch L 0.10), panels lifted just enough to separate (L 0.165), and the
+     space's band a deep, clearly blue (or purple) night instead of a grey-blue. */
+
+/* ---------------------------------------------------------------- Mathematics, light */
+:root, body[data-space='math'] {
+  --accent: #295d94; --accent-fill: #295d94; --accent-text: #235488; --accent-soft: #dfebf8; --accent-line: #c1d7ee;
+  --pbg: #e5f0fa; --glow: rgba(41, 93, 148, 0.1);
+  --brand-top: #337fc0; --brand-bot: #154784;
+}
+
+/* ---------------------------------------------------------------- dark: true black, deeper bands */
+:root[data-theme='dark'], :root[data-theme='dark'] body[data-space='math'] {
+  --frame: #06070a; --bg: #030305; --panel: #0b0f14; --panel-2: #07090d; --field: #010102; --hover: #161b21; --track: #21272e;
+  --line-strong: #2c343d;
+  --accent: #7fb6ee; --accent-fill: #73b0ee; --accent-on: #00101f; --accent-text: #9dc9f7; --accent-soft: rgba(127, 182, 238, 0.14); --accent-line: rgba(127, 182, 238, 0.28);
+  --pbg: #051427; --glow: rgba(41, 120, 200, 0.24);
+  --glass: rgba(3, 3, 5, 0.66); --overlay: rgba(0, 0, 0, 0.7);
+}
+:root[data-theme='dark'] body[data-space='physics'] {
+  --frame: #07070b; --bg: #030305; --panel: #0f0d14; --panel-2: #09080e; --field: #010102; --hover: #1b1921; --track: #27252e;
+  --line-strong: #35323e;
+  --pbg: #160e27;
+  --glass: rgba(3, 3, 5, 0.66); --overlay: rgba(0, 0, 0, 0.7);
+}
+:root[data-theme='dark'] body[data-space='assembly'] {
+  --frame: #070708; --bg: #030304; --panel: #111214; --panel-2: #0b0b0d; --field: #010101; --hover: #1d1e21; --track: #2a2b2f;
+  --pbg: #141416;
+  --glass: rgba(3, 3, 4, 0.66); --overlay: rgba(0, 0, 0, 0.7);
+}
+/* on true black a panel needs a hairline of light on its top edge to sit above the page (no outline) */
+:root[data-theme='dark'] { --hi: inset 0 1px 0 rgba(255, 255, 255, 0.06); }
+
+/* ---------------------------------------------------------------- the mark */
+body[data-space='math'] .logo, body:not([data-space]) .logo {
+  background-color: var(--brand-bot);
+  background-image: linear-gradient(150deg, var(--brand-top), var(--brand-bot) 72%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(0, 0, 0, 0.18), 0 1px 2px rgb(var(--shc) / 0.22), 0 6px 14px -6px rgba(21, 71, 132, 0.55);
+  color: #fff;
+}
+:root[data-theme='dark'] body[data-space='math'] .logo {
+  background-image: linear-gradient(150deg, #4a95d6, #1d5aa0 72%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 0 0 1px rgba(127, 182, 238, 0.12), 0 8px 18px -8px rgba(41, 120, 200, 0.6);
+}
+
+/* ---------------------------------------------------------------- Today's first card
+   It took the colour of the task's area, so a Calculus task painted it solid amber (white text on yellow, and it read
+   like Assembly's yellow inside Mathematics). It is the space's own colour now; the area shows as a small dot of its
+   colour beside the step, as on the map. */
+.quest.first, .quest.first.a-none { --qf: var(--accent-fill); }
+.quest.first:not(.a-none) .k::after { content: ''; display: inline-block; width: 8px; height: 8px; margin-left: 8px; border-radius: 50%; vertical-align: 1px; background: var(--ac); box-shadow: 0 0 0 2px rgb(255 255 255 / 0.35); }
+:root[data-theme='dark'] .quest.first:not(.a-none) .k::after { box-shadow: 0 0 0 2px rgb(0 0 0 / 0.25); }

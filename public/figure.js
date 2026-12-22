@@ -1,0 +1,1012 @@
+// Figures: drawings with meaning (a force diagram, a circuit, a ray diagram, a measured graph, a wave), stored as
+// JSON and drawn as SVG. Shared by the page (the Figure editor, public/figureui.js), the Worker and the local server
+// (/figure.svg draws one for an <img>), the grader (server/grade.mjs reads the figure as a list and checks it against
+// the marking guidelines), and the task files (mdconv.js: a "## Figure" section holds the JSON on one line).
+//
+// A figure sits in any task HTML (statement or answer) as <img src="/figure.svg?f=<the JSON>" alt="Figure: ...">,
+// exactly like a formula sits there as /math.svg?latex=. Nothing else is needed to save, sync, print or grade it.
+//
+// Coordinates are grid units with y up (one unit = 24 px when drawn); directions are degrees counter-clockwise from
+// the right: 0 right, 90 up, 180 left, 270 down. Plain JavaScript, no DOM.
+
+export const UNIT = 24
+const PAD = 14
+export const MAX_JSON = 6000
+export const MAX_ITEMS = 160
+export const TOLERANCE = 10 // degrees: a direction further off than this is wrong
+export const COMPONENTS = ['battery', 'source', 'resistor', 'lamp', 'capacitor', 'diode', 'switch', 'ammeter', 'voltmeter']
+export const COMPONENT_NAME = { battery: 'battery', source: 'voltage source', resistor: 'resistor', lamp: 'lamp', capacitor: 'capacitor', diode: 'diode', switch: 'switch', ammeter: 'ammeter', voltmeter: 'voltmeter' }
+const TYPES = ['body', 'point', 'arrow', 'line', 'incline', 'angle', 'axes', 'data', 'fit', 'circle', 'arc', 'text', 'comp', 'wire', 'ray', 'mirror', 'interface', 'lens', 'wave']
+const ARROW_KINDS = ['force', 'velocity', 'acceleration', 'other']
+
+// ---------------------------------------------------------------- numbers and angles
+const r2 = (v) => Math.round(v * 100) / 100
+const num = (v, lo, hi, dflt) => {
+  const n = Number(v)
+  return Number.isFinite(n) ? r2(Math.max(lo, Math.min(hi, n))) : dflt
+}
+export const norm360 = (a) => ((Number(a) % 360) + 360) % 360
+// the smallest difference of two directions, 0..180
+export const angDiff = (a, b) => {
+  const d = Math.abs(norm360(a) - norm360(b))
+  return d > 180 ? 360 - d : d
+}
+const rad = (d) => (d * Math.PI) / 180
+const fmt = (v, d = 2) => String(Number(Number(v).toFixed(d)))
+const str = (v, max = 24) => String(v ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, max)
+
+// ---------------------------------------------------------------- labels
+// "F_μ", "F_{\mu}", "F_mu" -> the same label; for comparing what the guidelines name with what the figure says
+const GREEK = { alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', theta: 'θ', lambda: 'λ', mu: 'μ', nu: 'ν', rho: 'ρ', sigma: 'σ', tau: 'τ', phi: 'φ', omega: 'ω', Delta: 'Δ', Omega: 'Ω' }
+export function labelKey(s) {
+  let t = String(s ?? '').trim()
+  t = t.replace(/\\([A-Za-z]+)/g, (m, w) => GREEK[w] || w)
+  t = t.replace(/_(?:\{([^}]*)\}|(\S+))/g, (m, a, b) => '_' + (a ?? b))
+  t = t.replace(/_([A-Za-z]+)/g, (m, w) => '_' + (GREEK[w] || w))
+  t = t.replace(/^([A-Za-z])(mu|my)$/i, (m, a) => a + 'μ')
+  return t.replace(/[\s_{}\\$]/g, '').replace(/[→⃗]/g, '')
+}
+export const sameLabel = (a, b) => labelKey(a) !== '' && (labelKey(a) === labelKey(b) || labelKey(a).toLowerCase() === labelKey(b).toLowerCase())
+// a label as shown: "F_μ" -> F with μ below; "\mu" -> μ
+function labelParts(s) {
+  const t = String(s ?? '').replace(/\\([A-Za-z]+)/g, (m, w) => GREEK[w] || w)
+  const m = t.match(/^([^_^]*)(?:_(?:\{([^}]*)\}|(\S+)))?$/)
+  if (!m) return { main: t, sub: '' }
+  const sub = (m[2] ?? m[3] ?? '').replace(/^([A-Za-z]+)$/, (w) => GREEK[w] || w)
+  return { main: m[1], sub }
+}
+
+// ---------------------------------------------------------------- cleaning (every figure that comes in goes through here)
+const pt = (p) => [num(p?.[0], -200, 400, 0), num(p?.[1], -200, 400, 0)]
+// any value -> a figure made only of the known fields within their ranges, or null when nothing is left
+export function clean(input) {
+  let f = input
+  if (typeof f === 'string') {
+    if (f.length > MAX_JSON * 2) return null
+    try {
+      f = JSON.parse(f)
+    } catch {
+      return null
+    }
+  }
+  if (!f || typeof f !== 'object' || !Array.isArray(f.items)) return null
+  const out = { v: 1, w: num(f.w, 4, 60, 16), h: num(f.h, 3, 40, 10), items: [] }
+  const title = str(f.title, 60)
+  if (title) out.title = title
+  const ids = new Set()
+  let n = 0
+  for (const raw of f.items.slice(0, MAX_ITEMS)) {
+    if (!raw || !TYPES.includes(raw.t)) continue
+    let id = str(raw.id, 12).replace(/[^A-Za-z0-9_-]/g, '')
+    while (!id || ids.has(id)) id = raw.t[0] + ++n
+    ids.add(id)
+    const it = { t: raw.t, id }
+    const label = str(raw.label, 24)
+    const X = (k, d = 0) => num(raw[k], -200, 400, d)
+    switch (raw.t) {
+      case 'body':
+        Object.assign(it, { x: X('x'), y: X('y'), w: num(raw.w, 0.4, 20, 2), h: num(raw.h, 0.4, 20, 1.2), rot: r2(norm360(num(raw.rot, -720, 720, 0))) })
+        break
+      case 'point':
+        Object.assign(it, { x: X('x'), y: X('y') })
+        break
+      case 'arrow':
+        if (raw.from != null && str(raw.from, 12)) it.from = str(raw.from, 12)
+        Object.assign(it, { x: X('x'), y: X('y'), dir: r2(norm360(num(raw.dir, -720, 720, 0))), len: num(raw.len, 0.2, 40, 2) })
+        if (ARROW_KINDS.includes(raw.kind) && raw.kind !== 'force') it.kind = raw.kind
+        break
+      case 'line':
+      case 'mirror':
+      case 'interface':
+        Object.assign(it, { x1: X('x1'), y1: X('y1'), x2: X('x2', 2), y2: X('y2') })
+        if (raw.t === 'line' && raw.dash) it.dash = true
+        if (raw.t === 'line' && raw.surface) it.surface = true
+        if (raw.t === 'interface') {
+          const n1 = str(raw.n1, 12)
+          const n2 = str(raw.n2, 12)
+          if (n1) it.n1 = n1
+          if (n2) it.n2 = n2
+        }
+        break
+      case 'incline':
+        Object.assign(it, { x: X('x'), y: X('y'), len: num(raw.len, 1, 60, 8), angle: num(raw.angle, 1, 80, 30) })
+        if (raw.left) it.left = true
+        break
+      case 'angle':
+        Object.assign(it, { x: X('x'), y: X('y'), a1: r2(norm360(num(raw.a1, -720, 720, 0))), a2: r2(norm360(num(raw.a2, -720, 720, 30))), r: num(raw.r, 0.3, 20, 1.2) })
+        break
+      case 'axes':
+        Object.assign(it, {
+          x: X('x', 1), y: X('y', 1), w: num(raw.w, 2, 58, 12), h: num(raw.h, 2, 38, 7),
+          xl: str(raw.xl, 12) || 'x', xu: str(raw.xu, 12), yl: str(raw.yl, 12) || 'y', yu: str(raw.yu, 12),
+          xmin: num(raw.xmin, -1e6, 1e6, 0), xmax: num(raw.xmax, -1e6, 1e6, 10), ymin: num(raw.ymin, -1e6, 1e6, 0), ymax: num(raw.ymax, -1e6, 1e6, 10),
+        })
+        if (!(it.xmax > it.xmin)) it.xmax = it.xmin + 1
+        if (!(it.ymax > it.ymin)) it.ymax = it.ymin + 1
+        break
+      case 'data':
+        it.axes = str(raw.axes, 12)
+        it.pts = (Array.isArray(raw.pts) ? raw.pts : []).slice(0, 60).map((p) => [Number(p?.[0]), Number(p?.[1])]).filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1])).map(([a, b]) => [Number(a.toPrecision(6)), Number(b.toPrecision(6))])
+        break
+      case 'fit':
+        it.axes = str(raw.axes, 12)
+        it.data = str(raw.data, 12)
+        it.slope = Number.isFinite(Number(raw.slope)) ? Number(Number(raw.slope).toPrecision(6)) : 0
+        it.intercept = Number.isFinite(Number(raw.intercept)) ? Number(Number(raw.intercept).toPrecision(6)) : 0
+        if (raw.show) it.show = true
+        break
+      case 'circle':
+        Object.assign(it, { x: X('x'), y: X('y'), r: num(raw.r, 0.2, 30, 2) })
+        break
+      case 'arc':
+        Object.assign(it, { x: X('x'), y: X('y'), r: num(raw.r, 0.2, 30, 2), a1: r2(norm360(num(raw.a1, -720, 720, 0))), a2: r2(norm360(num(raw.a2, -720, 720, 90))) })
+        break
+      case 'text':
+        Object.assign(it, { x: X('x'), y: X('y'), text: str(raw.text, 80) })
+        if (!it.text) continue
+        break
+      case 'comp':
+        if (!COMPONENTS.includes(raw.kind)) continue
+        Object.assign(it, { kind: raw.kind, x1: X('x1'), y1: X('y1'), x2: X('x2', 2), y2: X('y2') })
+        if (raw.kind === 'switch' && raw.open) it.open = true
+        break
+      case 'wire':
+      case 'ray': {
+        const pts = (Array.isArray(raw.pts) ? raw.pts : []).slice(0, 40).map(pt)
+        if (pts.length < 2) continue
+        it.pts = pts
+        break
+      }
+      case 'lens':
+        Object.assign(it, { x: X('x'), y: X('y'), h: num(raw.h, 1, 30, 5), kind: raw.kind === 'concave' ? 'concave' : 'convex' })
+        if (raw.f != null && Number(raw.f) > 0) it.f = num(raw.f, 0.2, 60, 3)
+        break
+      case 'wave':
+        Object.assign(it, { x: X('x'), y: X('y'), len: num(raw.len, 1, 60, 10), amp: num(raw.amp, 0.1, 10, 1), lambda: num(raw.lambda, 0.3, 60, 4) })
+        break
+    }
+    if (label && !['text', 'data', 'fit', 'wire'].includes(raw.t)) it.label = label
+    out.items.push(it)
+  }
+  // links that point nowhere are dropped (an arrow then starts where it is drawn)
+  const byId = new Map(out.items.map((i) => [i.id, i]))
+  for (const it of out.items) {
+    if (it.t === 'arrow' && it.from && !['body', 'point'].includes(byId.get(it.from)?.t)) delete it.from
+  }
+  out.items = out.items.filter((it) => !['data', 'fit'].includes(it.t) || byId.get(it.axes)?.t === 'axes')
+  if (!out.items.length) return null
+  return out
+}
+export const toJson = (f) => JSON.stringify(f)
+
+// ---------------------------------------------------------------- where things are
+const byIdOf = (f) => new Map(f.items.map((i) => [i.id, i]))
+// where an arrow starts: the centre of its body or point, else its own x, y
+export function arrowStart(a, byId) {
+  const from = a.from ? byId.get(a.from) : null
+  return from ? [from.x, from.y] : [a.x, a.y]
+}
+export const arrowEnd = (a, byId) => {
+  const [x, y] = arrowStart(a, byId)
+  return [x + a.len * Math.cos(rad(a.dir)), y + a.len * Math.sin(rad(a.dir))]
+}
+// an incline's corners and its directions: up the slope, down the slope, away from the surface
+export function inclineGeom(i) {
+  const t = rad(i.angle)
+  const rise = i.len * Math.tan(t)
+  const A = [i.x, i.y]
+  const B = [i.x + i.len, i.y]
+  const C = i.left ? [i.x, i.y + rise] : [i.x + i.len, i.y + rise]
+  const up = i.left ? 180 - i.angle : i.angle
+  return { A, B, C, up: norm360(up), down: norm360(up + 180), normal: norm360(i.left ? 90 - i.angle : 90 + i.angle), corner: i.left ? B : A, top: C, low: i.left ? B : A }
+}
+const distToSeg = (p, a, b) => {
+  const dx = b[0] - a[0]
+  const dy = b[1] - a[1]
+  const L = dx * dx + dy * dy || 1
+  const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L))
+  return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy)
+}
+// the incline a body rests on (the nearest within reach), or the only incline of the figure
+export function inclineOf(f, body) {
+  const ins = f.items.filter((i) => i.t === 'incline')
+  if (!ins.length) return null
+  if (!body) return ins.length === 1 ? ins[0] : null
+  let best = null
+  let bd = Infinity
+  for (const i of ins) {
+    const g = inclineGeom(i)
+    const d = distToSeg([body.x, body.y], g.low, g.top)
+    if (d < bd) (bd = d), (best = i)
+  }
+  return bd <= Math.max(body.w || 1, body.h || 1) * 1.6 + 1 || ins.length === 1 ? best : null
+}
+// the angles a figure offers for snapping: 0, 30, 45, 60, 90 and their turns, and each incline's own slope
+export function snapAngles(f) {
+  const out = new Set()
+  for (let a = 0; a < 360; a += 15) if (a % 30 === 0 || a % 45 === 0) out.add(a)
+  for (const i of (f?.items || []).filter((x) => x.t === 'incline')) {
+    const g = inclineGeom(i)
+    for (const a of [g.up, g.down, g.normal, g.normal + 180]) out.add(r2(norm360(a)))
+  }
+  return [...out].sort((a, b) => a - b)
+}
+export function snapAngle(a, f, within = 6) {
+  let best = norm360(a)
+  let bd = within
+  for (const s of snapAngles(f)) {
+    const d = angDiff(a, s)
+    if (d <= bd) (bd = d), (best = s)
+  }
+  return r2(best)
+}
+
+// ---------------------------------------------------------------- graphs
+export function leastSquares(pts) {
+  const n = pts.length
+  if (n < 2) return null
+  const sx = pts.reduce((a, p) => a + p[0], 0)
+  const sy = pts.reduce((a, p) => a + p[1], 0)
+  const sxx = pts.reduce((a, p) => a + p[0] * p[0], 0)
+  const sxy = pts.reduce((a, p) => a + p[0] * p[1], 0)
+  const d = n * sxx - sx * sx
+  if (!d) return null
+  const slope = (n * sxy - sx * sy) / d
+  return { slope: Number(slope.toPrecision(6)), intercept: Number(((sy - slope * sx) / n).toPrecision(6)) }
+}
+// a nice tick step for a range: 1, 2 or 5 times a power of ten, about 5 ticks
+export function niceStep(range) {
+  const raw = Math.abs(range) / 5 || 1
+  const p = 10 ** Math.floor(Math.log10(raw))
+  const m = raw / p
+  return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p
+}
+// data coordinates -> figure units on axes a, and back
+export const toFig = (a, dx, dy) => [a.x + ((dx - a.xmin) / (a.xmax - a.xmin)) * a.w, a.y + ((dy - a.ymin) / (a.ymax - a.ymin)) * a.h]
+export const toData = (a, fx, fy) => [a.xmin + ((fx - a.x) / a.w) * (a.xmax - a.xmin), a.ymin + ((fy - a.y) / a.h) * (a.ymax - a.ymin)]
+const slopeUnit = (a) => (a.yu && a.xu ? `${a.yu}/${a.xu}` : a.yu || (a.xu ? `1/${a.xu}` : ''))
+
+// ---------------------------------------------------------------- circuits
+// nodes: grid points joined by wires (a wire end touching another wire joins it); every component joins two nodes
+export function circuitGraph(f) {
+  const key = (p) => `${r2(p[0])},${r2(p[1])}`
+  const parent = new Map()
+  const find = (k) => {
+    if (!parent.has(k)) parent.set(k, k)
+    let r = k
+    while (parent.get(r) !== r) r = parent.get(r)
+    parent.set(k, r)
+    return r
+  }
+  const join = (a, b) => parent.set(find(a), find(b))
+  const wires = f.items.filter((i) => i.t === 'wire')
+  const comps = f.items.filter((i) => i.t === 'comp')
+  const segs = []
+  for (const w of wires) {
+    for (let i = 1; i < w.pts.length; i++) {
+      join(key(w.pts[i - 1]), key(w.pts[i]))
+      segs.push([w.pts[i - 1], w.pts[i], key(w.pts[i])])
+    }
+  }
+  // a point (wire end or component terminal) on a wire segment joins that wire
+  const ends = [...wires.flatMap((w) => [w.pts[0], w.pts.at(-1)]), ...comps.flatMap((c) => [[c.x1, c.y1], [c.x2, c.y2]])]
+  for (const p of ends) for (const [a, b, k] of segs) if (distToSeg(p, a, b) < 0.05) join(key(p), k)
+  const node = (x, y) => find(key([x, y]))
+  const edges = comps.map((c) => ({ c, a: node(c.x1, c.y1), b: node(c.x2, c.y2) }))
+  // a node's degree: the component terminals at it
+  const degree = new Map()
+  for (const e of edges) for (const n of [e.a, e.b]) degree.set(n, (degree.get(n) || 0) + 1)
+  return { edges, degree, node }
+}
+const pairOf = (e) => [e.a, e.b].sort().join('|')
+// what a circuit does wrong by the rules of measurement: an ammeter in parallel, a voltmeter in series, a short
+export function circuitProblems(f) {
+  const { edges, degree } = circuitGraph(f)
+  const out = []
+  const nameOf = (c) => `${COMPONENT_NAME[c.kind]}${c.label ? ' ' + c.label : ''}`
+  for (const e of edges) {
+    const others = edges.filter((x) => x !== e && pairOf(x) === pairOf(e))
+    if (e.a === e.b) out.push(`the ${nameOf(e.c)} is shorted (both ends on the same wire)`)
+    else if (e.c.kind === 'ammeter' && others.length) out.push(`the ammeter${e.c.label ? ' ' + e.c.label : ''} is in parallel with the ${others.map((x) => nameOf(x.c)).join(' and the ')}: an ammeter goes in series`)
+    else if (e.c.kind === 'voltmeter' && !others.length && (degree.get(e.a) === 2 || degree.get(e.b) === 2)) out.push(`the voltmeter${e.c.label ? ' ' + e.c.label : ''} is in series: a voltmeter goes in parallel with what it measures`)
+  }
+  return out
+}
+
+// ---------------------------------------------------------------- rays
+// where a ray meets a mirror or an interface: the angle to the normal coming in and going out
+function rayHits(f) {
+  const surfaces = f.items.filter((i) => i.t === 'mirror' || i.t === 'interface')
+  const out = []
+  for (const r of f.items.filter((i) => i.t === 'ray')) {
+    for (let k = 1; k < r.pts.length - 1; k++) {
+      const p = r.pts[k]
+      const s = surfaces.find((m) => distToSeg(p, [m.x1, m.y1], [m.x2, m.y2]) < 0.15)
+      if (!s) continue
+      const along = Math.atan2(s.y2 - s.y1, s.x2 - s.x1) * (180 / Math.PI)
+      const nrm = norm360(along + 90)
+      const dirIn = Math.atan2(p[1] - r.pts[k - 1][1], p[0] - r.pts[k - 1][0]) * (180 / Math.PI)
+      const dirOut = Math.atan2(r.pts[k + 1][1] - p[1], r.pts[k + 1][0] - p[0]) * (180 / Math.PI)
+      // the angle of a direction to the normal line (0..90)
+      const toNormal = (d) => {
+        const x = angDiff(d, nrm)
+        return x > 90 ? 180 - x : x
+      }
+      out.push({ ray: r, at: p, surface: s, normal: nrm, inc: r2(toNormal(dirIn)), out: r2(toNormal(dirOut)) })
+    }
+  }
+  return out
+}
+
+// ---------------------------------------------------------------- the figure in words (for the grader and for screen readers)
+const dirWords = (d) => {
+  const n = norm360(d)
+  const named = { 0: 'right', 90: 'up', 180: 'left', 270: 'down' }
+  for (const [k, w] of Object.entries(named)) if (angDiff(n, Number(k)) < 0.5) return `${fmt(n, 0)}° (${w})`
+  return `${fmt(n, 1)}°`
+}
+// how an arrow lies against an incline, in words (within the tolerance), or ''
+function relToIncline(dir, inc) {
+  if (!inc) return ''
+  const g = inclineGeom(inc)
+  const rel = [
+    [g.normal, 'perpendicular to the incline, away from the surface'],
+    [g.normal + 180, 'perpendicular to the incline, into the surface'],
+    [g.up, 'along the incline, up the slope'],
+    [g.down, 'along the incline, down the slope'],
+  ]
+  for (const [a, words] of rel) {
+    const d = angDiff(dir, a)
+    if (d <= TOLERANCE) return d < 0.5 ? words : `${words} (${fmt(d, 1)}° off)`
+  }
+  return ''
+}
+export const arrowKind = (a) => a.kind || (/^(v|v_?\d|v0|velocity|u)$/i.test(labelKey(a.label)) ? 'velocity' : /^(a|acc)$/i.test(labelKey(a.label)) ? 'acceleration' : 'force')
+export function describe(input) {
+  const f = clean(input)
+  if (!f) return []
+  const byId = byIdOf(f)
+  const nameOf = (id) => {
+    const x = byId.get(id)
+    return x ? `${x.t}${x.label ? ' ' + x.label : ''}` : id
+  }
+  const lines = []
+  for (const it of f.items) {
+    switch (it.t) {
+      case 'body': {
+        const inc = inclineOf(f, it)
+        lines.push(`body${it.label ? ' ' + it.label : ''} at (${fmt(it.x)}, ${fmt(it.y)})${it.rot ? `, tilted ${fmt(it.rot, 1)}°` : ''}${inc ? ', resting on the incline' : ''}`)
+        break
+      }
+      case 'point':
+        lines.push(`point${it.label ? ' ' + it.label : ''} at (${fmt(it.x)}, ${fmt(it.y)})`)
+        break
+      case 'arrow': {
+        const from = it.from ? byId.get(it.from) : null
+        const inc = inclineOf(f, from?.t === 'body' ? from : null)
+        const rel = relToIncline(it.dir, inc)
+        const kind = arrowKind(it)
+        lines.push(`${kind === 'force' ? 'arrow' : kind + ' arrow'} ${it.label ? it.label : '(no label)'} from ${from ? nameOf(it.from) : `(${fmt(it.x)}, ${fmt(it.y)})`}, ${dirWords(it.dir)}${rel ? ', ' + rel : ''}, length ${fmt(it.len)}`)
+        break
+      }
+      case 'incline': {
+        const g = inclineGeom(it)
+        lines.push(`incline at ${fmt(it.angle, 1)}° to the horizontal, rising to the ${it.left ? 'left' : 'right'} (up the slope = ${fmt(g.up, 1)}°, perpendicular away from the surface = ${fmt(g.normal, 1)}°)`)
+        break
+      }
+      case 'line':
+        lines.push(`${it.surface ? 'surface' : it.dash ? 'dashed line' : 'line'}${it.label ? ' ' + it.label : ''} from (${fmt(it.x1)}, ${fmt(it.y1)}) to (${fmt(it.x2)}, ${fmt(it.y2)}), direction ${fmt(norm360(Math.atan2(it.y2 - it.y1, it.x2 - it.x1) * (180 / Math.PI)), 1)}°`)
+        break
+      case 'angle':
+        lines.push(`angle mark${it.label ? ' ' + it.label : ''} at (${fmt(it.x)}, ${fmt(it.y)}) from ${fmt(it.a1, 1)}° to ${fmt(it.a2, 1)}° (${fmt(norm360(it.a2 - it.a1), 1)}°)`)
+        break
+      case 'axes':
+        lines.push(`axes: horizontal ${it.xl}${it.xu ? ` (${it.xu})` : ''} from ${fmt(it.xmin, 4)} to ${fmt(it.xmax, 4)}, vertical ${it.yl}${it.yu ? ` (${it.yu})` : ''} from ${fmt(it.ymin, 4)} to ${fmt(it.ymax, 4)}`)
+        break
+      case 'data':
+        lines.push(`data points on the (${byId.get(it.axes).xl}, ${byId.get(it.axes).yl}) axes: ${it.pts.map((p) => `(${p[0]}, ${p[1]})`).join(', ') || 'none'}`)
+        break
+      case 'fit': {
+        const a = byId.get(it.axes)
+        const u = slopeUnit(a)
+        lines.push(`fitted line ${a.yl} = ${fmt(it.slope, 4)}·${a.xl} ${it.intercept < 0 ? '−' : '+'} ${fmt(Math.abs(it.intercept), 4)}: slope ${fmt(it.slope, 4)}${u ? ' ' + u : ''}, intercept ${fmt(it.intercept, 4)}${a.yu ? ' ' + a.yu : ''}`)
+        break
+      }
+      case 'circle':
+        lines.push(`circle${it.label ? ' ' + it.label : ''} centre (${fmt(it.x)}, ${fmt(it.y)}), radius ${fmt(it.r)}`)
+        break
+      case 'arc':
+        lines.push(`arc${it.label ? ' ' + it.label : ''} centre (${fmt(it.x)}, ${fmt(it.y)}), radius ${fmt(it.r)}, from ${fmt(it.a1, 1)}° to ${fmt(it.a2, 1)}°`)
+        break
+      case 'text':
+        lines.push(`text "${it.text}" at (${fmt(it.x)}, ${fmt(it.y)})`)
+        break
+      case 'comp':
+        lines.push(`${COMPONENT_NAME[it.kind]}${it.label ? ' ' + it.label : ''}${it.kind === 'switch' ? (it.open ? ' (open)' : ' (closed)') : ''} between (${fmt(it.x1)}, ${fmt(it.y1)}) and (${fmt(it.x2)}, ${fmt(it.y2)})`)
+        break
+      case 'wire':
+        lines.push(`wire through ${it.pts.map((p) => `(${fmt(p[0])}, ${fmt(p[1])})`).join(' → ')}`)
+        break
+      case 'ray':
+        lines.push(`ray${it.label ? ' ' + it.label : ''} through ${it.pts.map((p) => `(${fmt(p[0])}, ${fmt(p[1])})`).join(' → ')}`)
+        break
+      case 'mirror':
+        lines.push(`mirror${it.label ? ' ' + it.label : ''} from (${fmt(it.x1)}, ${fmt(it.y1)}) to (${fmt(it.x2)}, ${fmt(it.y2)})`)
+        break
+      case 'interface':
+        lines.push(`interface between media${it.n1 || it.n2 ? ` (${it.n1 || '?'} | ${it.n2 || '?'})` : ''} from (${fmt(it.x1)}, ${fmt(it.y1)}) to (${fmt(it.x2)}, ${fmt(it.y2)})`)
+        break
+      case 'lens':
+        lines.push(`${it.kind} lens${it.label ? ' ' + it.label : ''} at x = ${fmt(it.x)}${it.f ? `, focal length ${fmt(it.f)} (focal points marked)` : ''}`)
+        break
+      case 'wave':
+        lines.push(`wave${it.label ? ' ' + it.label : ''} from (${fmt(it.x)}, ${fmt(it.y)}), length ${fmt(it.len)}, amplitude ${fmt(it.amp)}, wavelength ${fmt(it.lambda)}`)
+        break
+    }
+  }
+  // what follows from the parts together
+  if (f.items.some((i) => i.t === 'comp')) {
+    const { edges } = circuitGraph(f)
+    const names = new Map()
+    let k = 0
+    for (const e of edges) for (const n of [e.a, e.b]) if (!names.has(n)) names.set(n, `node ${++k}`)
+    lines.push(`circuit connections: ${edges.map((e) => `${COMPONENT_NAME[e.c.kind]}${e.c.label ? ' ' + e.c.label : ''} joins ${names.get(e.a)} and ${names.get(e.b)}`).join('; ')}`)
+    for (const p of circuitProblems(f)) lines.push(`circuit problem: ${p}`)
+  }
+  for (const h of rayHits(f)) lines.push(`ray${h.ray.label ? ' ' + h.ray.label : ''} meets the ${h.surface.t} at (${fmt(h.at[0])}, ${fmt(h.at[1])}): ${fmt(h.inc, 1)}° to the normal coming in, ${fmt(h.out, 1)}° going out`)
+  return lines
+}
+// a short summary for the alt text and for lists: "Figure: force diagram (G, N, F_μ)"
+export function summary(input) {
+  const f = clean(input)
+  if (!f) return 'Figure'
+  const has = (t) => f.items.some((i) => i.t === t)
+  const labels = f.items.filter((i) => i.t === 'arrow' && i.label).map((i) => i.label)
+  const what = has('comp') ? 'circuit' : has('ray') || has('lens') || has('mirror') ? 'ray diagram' : has('axes') ? 'graph' : has('wave') ? 'wave' : has('arrow') ? 'force diagram' : 'drawing'
+  return `Figure: ${f.title || what}${labels.length && what === 'force diagram' ? ` (${labels.slice(0, 8).join(', ')})` : ''}`
+}
+
+// ---------------------------------------------------------------- figures in task HTML
+const FIG_SRC_RE = /(?:^|\/)figure\.svg\?f=([^"'\s>]*)/
+export const isFigureSrc = (src) => FIG_SRC_RE.test(String(src || ''))
+export function figureOfSrc(src) {
+  const m = String(src || '').match(FIG_SRC_RE)
+  if (!m) return null
+  let json = m[1].replace(/&amp;/g, '&')
+  try {
+    json = decodeURIComponent(json)
+  } catch {
+    return null
+  }
+  return clean(json)
+}
+const escAttr = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+export const figureSrc = (f, base = '') => `${base}/figure.svg?f=${encodeURIComponent(toJson(f))}`
+export function figureImgHtml(input, base = '') {
+  const f = clean(input)
+  return f ? `<img src="${escAttr(figureSrc(f, base))}" alt="${escAttr(summary(f))}">` : ''
+}
+// every figure in a piece of HTML, in order (as JSON objects)
+export function figuresIn(html) {
+  const out = []
+  for (const m of String(html || '').matchAll(/<img\b[^>]*\bsrc="([^"]*figure\.svg\?f=[^"]*)"/gi)) {
+    const f = figureOfSrc(m[1])
+    if (f) out.push(f)
+  }
+  return out
+}
+
+// ---------------------------------------------------------------- drawing (SVG)
+const INK = '#1d2433'
+const SOFT = '#5b6474'
+const ACCENT = '#2f6bd8'
+const escText = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+function labelSvg(text, x, y, { size = 15, anchor = 'middle', italic = true, color = INK } = {}) {
+  if (!text) return ''
+  const { main, sub } = labelParts(text)
+  const style = `font-family="'Times New Roman', Times, serif"${italic ? ' font-style="italic"' : ''} font-size="${size}" fill="${color}" text-anchor="${anchor}" dominant-baseline="central"`
+  return `<text x="${fmt(x)}" y="${fmt(y)}" ${style}>${escText(main)}${sub ? `<tspan font-size="${fmt(size * 0.7)}" dy="${fmt(size * 0.3)}">${escText(sub)}</tspan>` : ''}</text>`
+}
+function plainText(text, x, y, { size = 11, anchor = 'middle', color = SOFT } = {}) {
+  return `<text x="${fmt(x)}" y="${fmt(y)}" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="${size}" fill="${color}" text-anchor="${anchor}" dominant-baseline="central">${escText(text)}</text>`
+}
+// head: a filled arrowhead at (x, y) pointing along svg angle a (radians, y down)
+const head = (x, y, a, size = 9, color = INK) => {
+  const p = (d, s) => [x - size * Math.cos(a) + s * (size * 0.42) * Math.sin(a), y - size * Math.sin(a) - s * (size * 0.42) * Math.cos(a)]
+  const [l, r] = [p(0, 1), p(0, -1)]
+  return `<path d="M${fmt(x)} ${fmt(y)}L${fmt(l[0])} ${fmt(l[1])}L${fmt(r[0])} ${fmt(r[1])}Z" fill="${color}"/>`
+}
+
+// a figure -> an SVG document (string); opts.grid draws the editor's grid, opts.ids marks items for the editor
+export function render(input, opts = {}) {
+  const f = clean(input)
+  if (!f) return `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40" viewBox="0 0 120 40">${plainText('No figure', 60, 20)}</svg>`
+  const W = f.w * UNIT + 2 * PAD
+  const H = f.h * UNIT + 2 * PAD
+  const X = (x) => PAD + x * UNIT
+  const Y = (y) => PAD + (f.h - y) * UNIT
+  const byId = byIdOf(f)
+  const out = []
+  const g = (it, body) => out.push(opts.ids ? `<g data-id="${escAttr(it.id)}">${body}</g>` : body)
+  if (opts.grid) {
+    let d = ''
+    for (let i = 0; i <= f.w; i++) d += `M${X(i)} ${Y(0)}V${Y(f.h)}`
+    for (let j = 0; j <= f.h; j++) d += `M${X(0)} ${Y(j)}H${X(f.w)}`
+    out.push(`<path d="${d}" stroke="#d9dee8" stroke-width="0.6" fill="none"/>`)
+  }
+  const line = (x1, y1, x2, y2, { w = 1.6, color = INK, dash = '' } = {}) => `<line x1="${fmt(X(x1))}" y1="${fmt(Y(y1))}" x2="${fmt(X(x2))}" y2="${fmt(Y(y2))}" stroke="${color}" stroke-width="${w}" stroke-linecap="round"${dash ? ` stroke-dasharray="${dash}"` : ''}/>`
+  // hatching under a surface from a to b (the side below / to the right of the direction a -> b)
+  const hatch = (a, b) => {
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1])
+    if (!L) return ''
+    const ux = (b[0] - a[0]) / L
+    const uy = (b[1] - a[1]) / L
+    let s = ''
+    for (let t = 0.25; t < L; t += 0.45) {
+      const p = [a[0] + ux * t, a[1] + uy * t]
+      const q = [p[0] + uy * 0.35 - ux * 0.25, p[1] - ux * 0.35 - uy * 0.25]
+      s += line(p[0], p[1], q[0], q[1], { w: 0.9, color: SOFT })
+    }
+    return s
+  }
+  // draw order: surfaces and frames first, then bodies, then arrows and labels on top
+  const order = ['incline', 'line', 'interface', 'mirror', 'axes', 'wave', 'circle', 'arc', 'angle', 'wire', 'comp', 'lens', 'ray', 'data', 'fit', 'body', 'point', 'arrow', 'text']
+  const items = [...f.items].sort((a, b) => order.indexOf(a.t) - order.indexOf(b.t))
+  const nodeDots = new Set()
+  if (f.items.some((i) => i.t === 'comp' || i.t === 'wire')) {
+    const { node } = circuitGraph(f)
+    const count = new Map()
+    const at = new Map()
+    const touch = (p) => {
+      const n = node(p[0], p[1])
+      count.set(n, (count.get(n) || 0) + 1)
+      at.set(`${n}@${r2(p[0])},${r2(p[1])}`, p)
+    }
+    for (const w of f.items.filter((i) => i.t === 'wire')) for (const p of w.pts) touch(p)
+    for (const c of f.items.filter((i) => i.t === 'comp')) touch([c.x1, c.y1]), touch([c.x2, c.y2])
+    // a dot where three or more wires or terminals meet at one point
+    const perPoint = new Map()
+    for (const [k, p] of at) perPoint.set(k, p)
+    const hits = new Map()
+    const add = (p) => {
+      const k = `${r2(p[0])},${r2(p[1])}`
+      hits.set(k, (hits.get(k) || 0) + 1)
+    }
+    for (const w of f.items.filter((i) => i.t === 'wire')) w.pts.forEach((p, i) => add(p) || (i > 0 && i < w.pts.length - 1 && add(p)))
+    for (const c of f.items.filter((i) => i.t === 'comp')) add([c.x1, c.y1]), add([c.x2, c.y2])
+    for (const [k, n] of hits) if (n >= 3) nodeDots.add(k)
+  }
+  for (const it of items) {
+    switch (it.t) {
+      case 'incline': {
+        const G = inclineGeom(it)
+        const tri = `<path d="M${fmt(X(G.A[0]))} ${fmt(Y(G.A[1]))}L${fmt(X(G.B[0]))} ${fmt(Y(G.B[1]))}L${fmt(X(G.C[0]))} ${fmt(Y(G.C[1]))}Z" fill="#eef1f6" stroke="${INK}" stroke-width="1.6" stroke-linejoin="round"/>`
+        // the angle at the low corner, with its value
+        const c = G.corner
+        const a1 = it.left ? 180 - it.angle : 0
+        const a2 = it.left ? 180 : it.angle
+        const rr = Math.min(1.6, it.len * 0.25)
+        const p1 = [c[0] + rr * Math.cos(rad(a1)), c[1] + rr * Math.sin(rad(a1))]
+        const p2 = [c[0] + rr * Math.cos(rad(a2)), c[1] + rr * Math.sin(rad(a2))]
+        const mid = rad((a1 + a2) / 2)
+        const arc = `<path d="M${fmt(X(p1[0]))} ${fmt(Y(p1[1]))}A${fmt(rr * UNIT)} ${fmt(rr * UNIT)} 0 0 0 ${fmt(X(p2[0]))} ${fmt(Y(p2[1]))}" fill="none" stroke="${INK}" stroke-width="1.1"/>`
+        const lab = labelSvg(it.label || `${fmt(it.angle, 1)}°`, X(c[0] + (rr + 0.7) * Math.cos(mid)), Y(c[1] + (rr + 0.55) * Math.sin(mid)), { size: 13, italic: Boolean(it.label) })
+        g(it, tri + hatch(G.A, G.B) + arc + lab)
+        break
+      }
+      case 'line':
+        g(it, line(it.x1, it.y1, it.x2, it.y2, { dash: it.dash ? '6 5' : '' }) + (it.surface ? hatch([it.x1, it.y1], [it.x2, it.y2]) : '') + (it.label ? labelSvg(it.label, X((it.x1 + it.x2) / 2) + 10, Y((it.y1 + it.y2) / 2) - 10) : ''))
+        break
+      case 'interface': {
+        let s = `<line x1="${fmt(X(it.x1))}" y1="${fmt(Y(it.y1))}" x2="${fmt(X(it.x2))}" y2="${fmt(Y(it.y2))}" stroke="${INK}" stroke-width="1.6"/>`
+        const L = Math.hypot(it.x2 - it.x1, it.y2 - it.y1) || 1
+        const nx = -(it.y2 - it.y1) / L
+        const ny = (it.x2 - it.x1) / L
+        const mx = (it.x1 + it.x2) / 2
+        const my = (it.y1 + it.y2) / 2
+        if (it.n1) s += plainText(it.n1, X(it.x1 + (it.x2 - it.x1) * 0.12 + nx * 0.7), Y(it.y1 + (it.y2 - it.y1) * 0.12 + ny * 0.7), { size: 12 })
+        if (it.n2) s += plainText(it.n2, X(it.x1 + (it.x2 - it.x1) * 0.12 - nx * 0.7), Y(it.y1 + (it.y2 - it.y1) * 0.12 - ny * 0.7), { size: 12 })
+        if (it.label) s += labelSvg(it.label, X(mx + nx * 0.6), Y(my + ny * 0.6))
+        g(it, s)
+        break
+      }
+      case 'mirror': {
+        const L = Math.hypot(it.x2 - it.x1, it.y2 - it.y1) || 1
+        const back = [(it.y2 - it.y1) / L, -(it.x2 - it.x1) / L]
+        let s = line(it.x1, it.y1, it.x2, it.y2, { w: 2.6 })
+        for (let t = 0.2; t < L; t += 0.4) {
+          const p = [it.x1 + ((it.x2 - it.x1) * t) / L, it.y1 + ((it.y2 - it.y1) * t) / L]
+          s += line(p[0], p[1], p[0] + back[0] * 0.3 + ((it.x2 - it.x1) / L) * 0.2, p[1] + back[1] * 0.3 + ((it.y2 - it.y1) / L) * 0.2, { w: 0.9, color: SOFT })
+        }
+        g(it, s + (it.label ? labelSvg(it.label, X(it.x2) + 10, Y(it.y2) - 8) : ''))
+        break
+      }
+      case 'axes': {
+        const x0 = X(it.x)
+        const y0 = Y(it.y)
+        const x1 = X(it.x + it.w)
+        const y1 = Y(it.y + it.h)
+        let s = `<path d="M${fmt(x0)} ${fmt(y0)}H${fmt(x1 + 10)}M${fmt(x0)} ${fmt(y0)}V${fmt(y1 - 10)}" stroke="${INK}" stroke-width="1.4" fill="none"/>` + head(x1 + 14, y0, 0, 8) + head(x0, y1 - 14, -Math.PI / 2, 8)
+        const sx = niceStep(it.xmax - it.xmin)
+        const sy = niceStep(it.ymax - it.ymin)
+        const dec = (st) => Math.max(0, -Math.floor(Math.log10(st) + 1e-9))
+        for (let v = Math.ceil(it.xmin / sx) * sx; v <= it.xmax + 1e-9; v += sx) {
+          const [fx] = toFig(it, v, it.ymin)
+          s += `<line x1="${fmt(X(fx))}" y1="${fmt(y0)}" x2="${fmt(X(fx))}" y2="${fmt(y0 + 4)}" stroke="${INK}" stroke-width="1"/>` + plainText(Number(v.toFixed(dec(sx))).toString(), X(fx), y0 + 12, { size: 10 })
+        }
+        for (let v = Math.ceil(it.ymin / sy) * sy; v <= it.ymax + 1e-9; v += sy) {
+          const [, fy] = toFig(it, it.xmin, v)
+          s += `<line x1="${fmt(x0 - 4)}" y1="${fmt(Y(fy))}" x2="${fmt(x0)}" y2="${fmt(Y(fy))}" stroke="${INK}" stroke-width="1"/>` + plainText(Number(v.toFixed(dec(sy))).toString(), x0 - 7, Y(fy), { size: 10, anchor: 'end' })
+        }
+        s += labelSvg(it.xl, x1 + 12, y0 + 14, { size: 14, anchor: 'start' }) + (it.xu ? plainText(`(${it.xu})`, x1 + 12 + 9 * labelParts(it.xl).main.length + 6, y0 + 14, { size: 11, anchor: 'start' }) : '')
+        s += labelSvg(it.yl, x0 + 10, y1 - 12, { size: 14, anchor: 'start' }) + (it.yu ? plainText(`(${it.yu})`, x0 + 10 + 9 * labelParts(it.yl).main.length + 6, y1 - 12, { size: 11, anchor: 'start' }) : '')
+        g(it, s)
+        break
+      }
+      case 'data': {
+        const a = byId.get(it.axes)
+        g(it, it.pts.map(([dx, dy]) => {
+          const [fx, fy] = toFig(a, dx, dy)
+          return `<circle cx="${fmt(X(fx))}" cy="${fmt(Y(fy))}" r="3.2" fill="${INK}"/>`
+        }).join(''))
+        break
+      }
+      case 'fit': {
+        const a = byId.get(it.axes)
+        // the line across the axes, clipped to their box
+        const ys = (x) => it.slope * x + it.intercept
+        let xa = a.xmin
+        let xb = a.xmax
+        const clip = (x) => Math.max(a.xmin, Math.min(a.xmax, x))
+        if (it.slope) {
+          const xlo = (a.ymin - it.intercept) / it.slope
+          const xhi = (a.ymax - it.intercept) / it.slope
+          xa = clip(Math.max(xa, Math.min(xlo, xhi)))
+          xb = clip(Math.min(xb, Math.max(xlo, xhi)))
+        }
+        const [p1x, p1y] = toFig(a, xa, ys(xa))
+        const [p2x, p2y] = toFig(a, xb, ys(xb))
+        let s = `<line x1="${fmt(X(p1x))}" y1="${fmt(Y(p1y))}" x2="${fmt(X(p2x))}" y2="${fmt(Y(p2y))}" stroke="${ACCENT}" stroke-width="1.6"/>`
+        if (it.show) s += plainText(`slope ${fmt(it.slope, 3)}${slopeUnit(a) ? ' ' + slopeUnit(a) : ''}`, X(p2x) - 4, Y(p2y) - 12, { size: 11, anchor: 'end', color: ACCENT })
+        g(it, s)
+        break
+      }
+      case 'wave': {
+        let d = ''
+        const steps = Math.max(24, Math.round((it.len / it.lambda) * 24))
+        for (let k = 0; k <= steps; k++) {
+          const x = it.x + (it.len * k) / steps
+          const y = it.y + it.amp * Math.sin((2 * Math.PI * (x - it.x)) / it.lambda)
+          d += `${k ? 'L' : 'M'}${fmt(X(x))} ${fmt(Y(y))}`
+        }
+        g(it, `<path d="${d}" fill="none" stroke="${INK}" stroke-width="1.6"/>` + line(it.x, it.y, it.x + it.len, it.y, { w: 0.8, color: SOFT, dash: '3 4' }) + (it.label ? labelSvg(it.label, X(it.x + it.len) + 10, Y(it.y)) : ''))
+        break
+      }
+      case 'circle':
+        g(it, `<circle cx="${fmt(X(it.x))}" cy="${fmt(Y(it.y))}" r="${fmt(it.r * UNIT)}" fill="none" stroke="${INK}" stroke-width="1.6"/>` + (it.label ? labelSvg(it.label, X(it.x + it.r * 0.75) + 8, Y(it.y + it.r * 0.75) - 8) : ''))
+        break
+      case 'arc':
+      case 'angle': {
+        const span = norm360(it.a2 - it.a1) || 360
+        const p1 = [it.x + it.r * Math.cos(rad(it.a1)), it.y + it.r * Math.sin(rad(it.a1))]
+        const p2 = [it.x + it.r * Math.cos(rad(it.a2)), it.y + it.r * Math.sin(rad(it.a2))]
+        const s = `<path d="M${fmt(X(p1[0]))} ${fmt(Y(p1[1]))}A${fmt(it.r * UNIT)} ${fmt(it.r * UNIT)} 0 ${span > 180 ? 1 : 0} 0 ${fmt(X(p2[0]))} ${fmt(Y(p2[1]))}" fill="none" stroke="${INK}" stroke-width="${it.t === 'angle' ? 1.1 : 1.6}"/>`
+        const mid = rad(it.a1 + span / 2)
+        const lab = it.label ? labelSvg(it.label, X(it.x + (it.r + 0.6) * Math.cos(mid)), Y(it.y + (it.r + 0.6) * Math.sin(mid)), { size: 13, italic: !/°/.test(it.label) }) : ''
+        g(it, s + lab)
+        break
+      }
+      case 'wire': {
+        const d = it.pts.map((p, i) => `${i ? 'L' : 'M'}${fmt(X(p[0]))} ${fmt(Y(p[1]))}`).join('')
+        g(it, `<path d="${d}" fill="none" stroke="${INK}" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>`)
+        break
+      }
+      case 'comp':
+        g(it, compSvg(it, X, Y))
+        break
+      case 'lens': {
+        const top = it.y + it.h / 2
+        const bot = it.y - it.h / 2
+        let s = line(it.x, bot, it.x, top, { w: 1.8 })
+        if (it.kind === 'convex') s += head(X(it.x), Y(top), -Math.PI / 2, 8) + head(X(it.x), Y(bot), Math.PI / 2, 8)
+        else s += head(X(it.x), Y(top) + 8, Math.PI / 2, 8) + head(X(it.x), Y(bot) - 8, -Math.PI / 2, 8)
+        if (it.f) for (const s2 of [-1, 1]) s += `<circle cx="${fmt(X(it.x + s2 * it.f))}" cy="${fmt(Y(it.y))}" r="2.4" fill="${INK}"/>` + labelSvg('F', X(it.x + s2 * it.f), Y(it.y) + 12, { size: 13 })
+        s += line(it.x - Math.max(it.h, (it.f || 0) * 1.6), it.y, it.x + Math.max(it.h, (it.f || 0) * 1.6), it.y, { w: 0.8, color: SOFT, dash: '8 4 2 4' })
+        if (it.label) s += labelSvg(it.label, X(it.x) + 12, Y(top) + 4)
+        g(it, s)
+        break
+      }
+      case 'ray': {
+        let s = `<path d="${it.pts.map((p, i) => `${i ? 'L' : 'M'}${fmt(X(p[0]))} ${fmt(Y(p[1]))}`).join('')}" fill="none" stroke="${ACCENT}" stroke-width="1.6" stroke-linejoin="round"/>`
+        for (let k = 1; k < it.pts.length; k++) {
+          const [a, b] = [it.pts[k - 1], it.pts[k]]
+          const ang = Math.atan2(-(b[1] - a[1]), b[0] - a[0])
+          s += head(X((a[0] + b[0]) / 2) + 4 * Math.cos(ang), Y((a[1] + b[1]) / 2) + 4 * Math.sin(ang), ang, 8, ACCENT)
+        }
+        if (it.label) s += labelSvg(it.label, X(it.pts[0][0]) - 4, Y(it.pts[0][1]) - 12, { color: ACCENT })
+        g(it, s)
+        break
+      }
+      case 'body': {
+        const s = `<rect x="${fmt(X(it.x - it.w / 2))}" y="${fmt(Y(it.y + it.h / 2))}" width="${fmt(it.w * UNIT)}" height="${fmt(it.h * UNIT)}" rx="2" fill="#f6f2e4" stroke="${INK}" stroke-width="1.6"${it.rot ? ` transform="rotate(${fmt(-it.rot)} ${fmt(X(it.x))} ${fmt(Y(it.y))})"` : ''}/>`
+        g(it, s + (it.label ? labelSvg(it.label, X(it.x), Y(it.y), { size: 14 }) : '') + `<circle cx="${fmt(X(it.x))}" cy="${fmt(Y(it.y))}" r="2" fill="${INK}" opacity="${it.label ? 0 : 0.7}"/>`)
+        break
+      }
+      case 'point':
+        g(it, `<circle cx="${fmt(X(it.x))}" cy="${fmt(Y(it.y))}" r="3.4" fill="${INK}"/>` + (it.label ? labelSvg(it.label, X(it.x) + 10, Y(it.y) - 10) : ''))
+        break
+      case 'arrow': {
+        const [sx, sy] = arrowStart(it, byId)
+        const [ex, ey] = arrowEnd(it, byId)
+        const kind = arrowKind(it)
+        const color = kind === 'force' ? INK : ACCENT
+        const a = Math.atan2(-(ey - sy), ex - sx)
+        const len = Math.hypot(X(ex) - X(sx), Y(ey) - Y(sy))
+        const ex2 = X(ex) - 4 * Math.cos(a)
+        const ey2 = Y(ey) - 4 * Math.sin(a)
+        let s = `<line x1="${fmt(X(sx))}" y1="${fmt(Y(sy))}" x2="${fmt(len > 8 ? ex2 : X(ex))}" y2="${fmt(len > 8 ? ey2 : Y(ey))}" stroke="${color}" stroke-width="${kind === 'force' ? 2 : 1.6}"${kind === 'force' ? '' : ' stroke-dasharray="5 3"'}/>` + head(X(ex), Y(ey), a, kind === 'force' ? 10 : 8, color)
+        // the label beside the tip, pushed out along the arrow and a little to its left
+        const lx = X(ex) + 13 * Math.cos(a) - 9 * Math.sin(a)
+        const ly = Y(ey) + 13 * Math.sin(a) + 9 * Math.cos(a)
+        s += labelSvg(it.label || '', lx, ly, { color })
+        g(it, s)
+        break
+      }
+      case 'text':
+        g(it, labelSvg(it.text, X(it.x), Y(it.y), { size: 14, italic: false, anchor: 'start' }))
+        break
+    }
+  }
+  // the normals where rays meet a surface, dashed
+  for (const h of rayHits(f)) {
+    const L = 1.4
+    const n = rad(h.normal)
+    out.push(line(h.at[0] - L * Math.cos(n), h.at[1] - L * Math.sin(n), h.at[0] + L * Math.cos(n), h.at[1] + L * Math.sin(n), { w: 0.9, color: SOFT, dash: '4 3' }))
+  }
+  for (const k of nodeDots) {
+    const [x, y] = k.split(',').map(Number)
+    out.push(`<circle cx="${fmt(X(x))}" cy="${fmt(Y(y))}" r="3" fill="${INK}"/>`)
+  }
+  const bg = opts.transparent ? '' : `<rect width="${W}" height="${H}" fill="#ffffff"/>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img"><title>${escText(summary(f))}</title>${bg}${out.join('')}</svg>`
+}
+
+// one circuit component between its two terminals: leads, then the symbol in the middle
+function compSvg(c, X, Y) {
+  const x1 = X(c.x1)
+  const y1 = Y(c.y1)
+  const x2 = X(c.x2)
+  const y2 = Y(c.y2)
+  const L = Math.hypot(x2 - x1, y2 - y1)
+  const cx = (x1 + x2) / 2
+  const cy = (y1 + y2) / 2
+  const ang = (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI
+  const half = Math.min(L / 2, { battery: 6, capacitor: 6, resistor: 18, lamp: 11, source: 12, diode: 9, switch: 13, ammeter: 12, voltmeter: 12 }[c.kind])
+  const ux = (x2 - x1) / (L || 1)
+  const uy = (y2 - y1) / (L || 1)
+  const lead = (s, e) => `<line x1="${fmt(s[0])}" y1="${fmt(s[1])}" x2="${fmt(e[0])}" y2="${fmt(e[1])}" stroke="${INK}" stroke-width="1.6" stroke-linecap="round"/>`
+  let s = lead([x1, y1], [cx - ux * half, cy - uy * half]) + lead([cx + ux * half, cy + uy * half], [x2, y2])
+  const st = `stroke="${INK}" stroke-width="1.6" fill="none"`
+  let sym = ''
+  switch (c.kind) {
+    case 'resistor':
+      sym = `<rect x="-18" y="-7" width="36" height="14" fill="#fff" stroke="${INK}" stroke-width="1.6"/>`
+      break
+    case 'lamp':
+      sym = `<circle r="11" fill="#fff" ${st.replace('fill="none"', '')}/><path d="M-7.8 -7.8L7.8 7.8M-7.8 7.8L7.8 -7.8" ${st}/>`
+      break
+    case 'battery':
+      sym = `<path d="M-6 -13V13" ${st}/><path d="M6 -6.5V6.5" stroke="${INK}" stroke-width="4"/><text x="-12" y="-14" font-size="11" font-family="system-ui, sans-serif" fill="${INK}" text-anchor="middle">+</text>`
+      break
+    case 'source':
+      sym = `<circle r="12" fill="#fff" ${st.replace('fill="none"', '')}/><path d="M-7 0C-4.5 -6 -2 -6 0 0S4.5 6 7 0" ${st}/>`
+      break
+    case 'capacitor':
+      sym = `<path d="M-6 -12V12M6 -12V12" ${st}/>`
+      break
+    case 'diode':
+      sym = `<path d="M-9 -8L7 0L-9 8Z" fill="#fff" stroke="${INK}" stroke-width="1.6"/><path d="M8 -8V8" ${st}/>`
+      break
+    case 'switch':
+      sym = `<circle cx="-13" r="2.4" fill="${INK}"/><circle cx="13" r="2.4" fill="${INK}"/><path d="M-13 0L${c.open ? '10 -11' : '13 0'}" ${st}/>`
+      break
+    case 'ammeter':
+    case 'voltmeter':
+      sym = `<circle r="12" fill="#fff" ${st.replace('fill="none"', '')}/><text font-size="13" font-family="system-ui, sans-serif" font-weight="600" fill="${INK}" text-anchor="middle" dominant-baseline="central" transform="rotate(${fmt(-ang)})">${c.kind === 'ammeter' ? 'A' : 'V'}</text>`
+      break
+  }
+  s += `<g transform="translate(${fmt(cx)} ${fmt(cy)}) rotate(${fmt(ang)})">${sym}</g>`
+  if (c.label) {
+    // beside the symbol, on its upper (or left) side
+    let nx = uy
+    let ny = -ux
+    if (ny > 0.01 || (Math.abs(ny) <= 0.01 && nx > 0)) (nx = -nx), (ny = -ny)
+    s += labelSvg(c.label, cx + nx * (half > 10 ? 22 : 20), cy + ny * (half > 10 ? 20 : 20), { size: 14 })
+  }
+  return s
+}
+
+// ---------------------------------------------------------------- what the marking guidelines ask of a figure
+// A guideline line that names a figure step: "figure 2 p: G down, N perpendicular to the slope, F_μ along the slope
+// against the motion; no extra forces" (also "a) figure 2 p: ...", "- Figure (2 p): ..."). -> [{ part, points, text }]
+const FIG_LINE = /^\s*(?:[-*•]\s*)?(?:([A-Za-z0-9]{1,8})\)\s*)?(?:the\s+)?(?:figure|kuvio|kuva|diagram)\b[^:\n]*?\(?\s*(\d{1,2})\s*p(?:oints?|istettä|\.)?\s*\)?\s*:\s*(.+)$/i
+export function figureSteps(guidelines) {
+  const out = []
+  for (const l of String(guidelines || '').split('\n')) {
+    const m = l.match(FIG_LINE)
+    if (m) out.push({ part: m[1] || null, points: Number(m[2]), text: m[3].trim() })
+  }
+  return out
+}
+const COMP_WORDS = { battery: /\bbatter(y|ies)|paristo/i, resistor: /\bresistors?\b|vastus/i, lamp: /\blamps?\b|\bbulbs?\b|lamppu/i, capacitor: /\bcapacitors?\b|kondensaattori/i, diode: /\bdiodes?\b/i, switch: /\bswitch(es)?\b|kytkin/i, ammeter: /\bammeters?\b|virtamittari/i, voltmeter: /\bvoltmeters?\b|jännitemittari/i, source: /\b(voltage )?source\b|jännitelähde/i }
+// the requirement text -> what it asks: { kind: 'forces'|'circuit'|'graph'|'other', forces: [{label, want}], noExtra, ... }
+export function parseRequirement(text) {
+  const t = String(text || '')
+  const parts = t.split(/[;,]|\s+and\s+(?=[A-Z])/).map((s) => s.trim()).filter(Boolean)
+  const req = { text: t, kind: 'other', forces: [], noExtra: /\bno (other|extra|additional) forces?\b|\bno extra\b|ei muita voimia/i.test(t), comps: [], across: [], graph: null, motion: null }
+  if (/\bmov(es|ing)\s+up\b|\bslides?\s+up\b|\bup the slope\b.*\bmotion\b/i.test(t)) req.motion = 'up'
+  if (/\bmov(es|ing)\s+down\b|\bslides?\s+down\b/i.test(t)) req.motion = 'down'
+  if (Object.values(COMP_WORDS).some((re) => re.test(t)) || /\bcircuit\b|kytkentä/i.test(t)) {
+    req.kind = 'circuit'
+    for (const [k, re] of Object.entries(COMP_WORDS)) if (re.test(t)) req.comps.push(k)
+    for (const m of t.matchAll(/voltmeter\s+(?:across|in parallel (?:with|to)|parallel to|over)\s+(?:the\s+)?([A-Za-zÅÄÖåäö0-9_]+)/gi)) req.across.push(m[1])
+    req.ammeterSeries = /ammeter[^;,]*\bseries\b/i.test(t)
+    return req
+  }
+  if (/\(\s*[^,()]+,\s*[^,()]+\)\s*-?\s*(graph|kuvaaja|diagram)|\bgraph\b|\baxes\b|\bfitted line\b|\bline of best fit\b|kuvaaja|sovite/i.test(t)) {
+    const ax = t.match(/\(\s*([^,()]+?)\s*,\s*([^,()]+?)\s*\)/)
+    const sl = t.match(/slope\s*(?:≈|=|about|of)?\s*(-?\d+(?:[.,]\d+)?)/i)
+    req.kind = 'graph'
+    req.graph = { x: ax?.[1] || null, y: ax?.[2] || null, fit: /fitted|fit\b|line|sovite|suora/i.test(t), slope: sl ? Number(sl[1].replace(',', '.')) : null }
+    return req
+  }
+  for (const p of parts) {
+    const m = p.match(/^(?:the\s+)?([A-Za-zΑ-Ωα-ω](?:_?\{?[A-Za-zΑ-Ωα-ω0-9\\]+\}?)?)\s+(.+)$/)
+    if (!m || /^(no|ei)$/i.test(m[1])) continue
+    const w = m[2].toLowerCase()
+    let want = null
+    const deg = w.match(/(-?\d+(?:\.\d+)?)\s*°/)
+    if (/perpendicular|normal to|kohtisuoraan/.test(w)) want = { rel: 'normal' }
+    else if (/along|parallel to the (slope|incline|surface)|pinnan suuntaisesti|rinteen suuntaisesti/.test(w)) {
+      want = { rel: 'along' }
+      if (/against|opposite|vastakkais/.test(w)) want.sense = 'against'
+      else if (/up the (slope|incline)|uphill|ylös/.test(w)) want.sense = 'up'
+      else if (/down the (slope|incline)|downhill|alas/.test(w)) want.sense = 'down'
+      else if (/with the motion|direction of (the )?motion|liikkeen suuntaan/.test(w)) want.sense = 'with'
+    } else if (deg) want = { dir: norm360(Number(deg[1])) }
+    else if (/\b(straight |vertically )?down(ward)?s?\b|alaspäin/.test(w)) want = { dir: 270 }
+    else if (/\b(straight |vertically )?up(ward)?s?\b|ylöspäin/.test(w)) want = { dir: 90 }
+    else if (/\bleft\b|vasemmalle/.test(w)) want = { dir: 180 }
+    else if (/\bright\b|oikealle/.test(w)) want = { dir: 0 }
+    else if (/toward|centre|center|keskipiste/.test(w)) want = { rel: 'centre' }
+    req.forces.push({ label: m[1], want })
+  }
+  if (req.forces.length || req.noExtra) req.kind = 'forces'
+  return req
+}
+
+// one figure against one requirement -> { ok, problems: [..], notes: [..] }
+export function checkFigure(input, requirement) {
+  const f = clean(input)
+  const req = typeof requirement === 'string' ? parseRequirement(requirement) : requirement
+  const problems = []
+  const notes = []
+  if (!f) return { ok: false, problems: ['there is no figure'], notes }
+  const byId = byIdOf(f)
+  if (req.kind === 'forces') {
+    const arrows = f.items.filter((i) => i.t === 'arrow')
+    const forces = arrows.filter((a) => arrowKind(a) === 'force')
+    // the body the forces act on: the one most arrows start from
+    const count = new Map()
+    for (const a of forces) if (a.from) count.set(a.from, (count.get(a.from) || 0) + 1)
+    const bodyId = [...count].sort((a, b) => b[1] - a[1])[0]?.[0] || null
+    const body = bodyId ? byId.get(bodyId) : null
+    const onBody = forces.filter((a) => !bodyId || a.from === bodyId)
+    const inc = inclineOf(f, body?.t === 'body' ? body : null)
+    const G = inc ? inclineGeom(inc) : null
+    // which way the body moves: a velocity (or acceleration) arrow along the slope, or the guideline's words
+    let motion = req.motion
+    if (!motion && G) {
+      const v = arrows.find((a) => arrowKind(a) === 'velocity') || arrows.find((a) => arrowKind(a) === 'acceleration')
+      if (v) motion = angDiff(v.dir, G.up) < 90 ? 'up' : 'down'
+    }
+    for (const a of onBody) if (!a.label) problems.push(`an arrow at ${fmt(a.dir, 0)}° has no label`)
+    for (const need of req.forces) {
+      const found = onBody.filter((a) => sameLabel(a.label, need.label))
+      if (!found.length) {
+        problems.push(`${need.label} is missing`)
+        continue
+      }
+      if (found.length > 1) problems.push(`${need.label} is drawn ${found.length} times`)
+      const a = found[0]
+      const w = need.want
+      if (!w) continue
+      let ok = []
+      let say = ''
+      if (w.dir != null) {
+        ok = [w.dir]
+        say = `${fmt(w.dir, 0)}°`
+      } else if (w.rel === 'normal') {
+        if (!G) {
+          notes.push(`${need.label}: no incline or surface in the figure to be perpendicular to`)
+          continue
+        }
+        ok = [G.normal]
+        say = `perpendicular to the incline (${fmt(G.normal, 0)}°)`
+      } else if (w.rel === 'along') {
+        if (!G) {
+          notes.push(`${need.label}: no incline in the figure to be along`)
+          continue
+        }
+        const up = G.up
+        const down = G.down
+        if (w.sense === 'up') (ok = [up]), (say = `up the slope (${fmt(up, 0)}°)`)
+        else if (w.sense === 'down') (ok = [down]), (say = `down the slope (${fmt(down, 0)}°)`)
+        else if ((w.sense === 'against' || w.sense === 'with') && motion) {
+          const against = motion === 'up' ? down : up
+          ok = [w.sense === 'against' ? against : motion === 'up' ? up : down]
+          say = `along the slope ${w.sense === 'against' ? 'against' : 'with'} the motion (${fmt(ok[0], 0)}°)`
+        } else {
+          ok = [up, down]
+          say = 'along the slope'
+          if (w.sense) notes.push(`${need.label}: the figure does not show which way the body moves, so only "along the slope" was checked`)
+        }
+      } else continue
+      const off = Math.min(...ok.map((d) => angDiff(a.dir, d)))
+      if (off > TOLERANCE) problems.push(`${need.label} points at ${fmt(a.dir, 0)}°, but it should be ${say}: ${fmt(off, 0)}° off (more than ±${TOLERANCE}°)`)
+    }
+    const extra = onBody.filter((a) => a.label && !req.forces.some((n) => sameLabel(a.label, n.label)))
+    if (extra.length) (req.noExtra ? problems : notes).push(`${req.noExtra ? 'extra force' : 'also drawn'}: ${extra.map((a) => a.label).join(', ')}`)
+  } else if (req.kind === 'circuit') {
+    const comps = f.items.filter((i) => i.t === 'comp')
+    if (!comps.length) problems.push('the figure is not a circuit')
+    for (const k of req.comps) if (!comps.some((c) => c.kind === k || (k === 'source' && c.kind === 'battery') || (k === 'battery' && c.kind === 'source'))) problems.push(`no ${COMPONENT_NAME[k]} in the circuit`)
+    problems.push(...circuitProblems(f))
+    const { edges } = circuitGraph(f)
+    for (const target of req.across) {
+      const vm = edges.filter((e) => e.c.kind === 'voltmeter')
+      const tg = edges.filter((e) => e.c.kind !== 'voltmeter' && (sameLabel(e.c.label, target) || e.c.kind === target.toLowerCase() || COMP_WORDS[e.c.kind]?.test(target)))
+      if (!vm.length || !tg.length) continue
+      if (!vm.some((v) => tg.some((x) => pairOf(x) === pairOf(v)))) problems.push(`the voltmeter is not across the ${target}`)
+    }
+    // a circuit must be closed: every component end meets at least one other terminal
+    const { degree } = circuitGraph(f)
+    for (const e of edges) for (const n of [e.a, e.b]) if ((degree.get(n) || 0) < 2) {
+      problems.push(`the ${COMPONENT_NAME[e.c.kind]}${e.c.label ? ' ' + e.c.label : ''} has an end that is not connected`)
+      break
+    }
+  } else if (req.kind === 'graph') {
+    const ax = f.items.filter((i) => i.t === 'axes')
+    if (!ax.length) problems.push('the figure has no axes')
+    const a = ax[0]
+    if (a && req.graph) {
+      if (req.graph.x && !sameLabel(a.xl, req.graph.x)) problems.push(`the horizontal axis is ${a.xl}, not ${req.graph.x}`)
+      if (req.graph.y && !sameLabel(a.yl, req.graph.y)) problems.push(`the vertical axis is ${a.yl}, not ${req.graph.y}`)
+      if (!a.xu || !a.yu) problems.push('an axis has no unit')
+      const data = f.items.filter((i) => i.t === 'data' && i.axes === a.id)
+      if (!data.some((d) => d.pts.length >= 2)) problems.push('the measured points are not plotted')
+      const fit = f.items.find((i) => i.t === 'fit' && i.axes === a.id)
+      if (req.graph.fit && !fit) problems.push('there is no fitted line')
+      if (fit && req.graph.slope != null && Math.abs(fit.slope - req.graph.slope) > Math.abs(req.graph.slope) * 0.1) problems.push(`the fitted line's slope is ${fmt(fit.slope, 3)}, the guidelines expect about ${req.graph.slope}`)
+    }
+  }
+  return { ok: problems.length === 0, problems, notes }
+}
+
+// The figure steps of a task's guidelines, each checked against the figures of the answer (of its part):
+// answers: [{ part: label or null, figures: [figure] }]. -> [{ part, points, text, ok, problems, notes, figure (index) }]
+export function checkSteps(guidelines, answers) {
+  const steps = figureSteps(guidelines)
+  return steps.map((s) => {
+    const pool = answers.filter((a) => !s.part || String(a.part) === s.part).flatMap((a) => a.figures.map((fig) => ({ fig, part: a.part })))
+    if (!pool.length) return { ...s, ok: false, problems: ['the answer has no figure'], notes: [], figure: -1 }
+    const req = parseRequirement(s.text)
+    // the answer's figure that fits best (fewest problems); a step without a part takes the part of that figure
+    let best = null
+    pool.forEach(({ fig, part }, i) => {
+      const r = checkFigure(fig, req)
+      if (!best || r.problems.length < best.problems.length) best = { ...r, figure: i, part: s.part || part || null }
+    })
+    return { ...s, ...best }
+  })
+}

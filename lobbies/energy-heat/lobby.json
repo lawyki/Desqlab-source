@@ -1,0 +1,82 @@
+{
+  "id": "energy-heat",
+  "status": "planned",
+  "title": "Energy and heat",
+  "courses": [
+    "FY2",
+    "FY3"
+  ],
+  "kind": "school",
+  "subject": "Physics",
+  "blurb": "Energy and power, heat and phase changes, pressure, gases, the first law and heat engines.",
+  "topics": [
+    {
+      "id": "energy-power",
+      "title": "Energy and power",
+      "blurb": "Energy forms, power, efficiency, heating value, energy production."
+    },
+    {
+      "id": "calorimetry",
+      "title": "Heat and phase changes",
+      "blurb": "Q = cmΔT, phase changes, thermal equilibrium."
+    },
+    {
+      "id": "pressure",
+      "title": "Pressure",
+      "blurb": "Pressure, hydrostatic pressure, air pressure."
+    },
+    {
+      "id": "gases",
+      "title": "Gases",
+      "blurb": "Gas laws, pV = nRT, work pΔV."
+    },
+    {
+      "id": "heat-transfer",
+      "title": "Internal energy and heat transfer",
+      "blurb": "Work, internal energy, first law, thermal expansion, heat transfer, Earth's energy balance."
+    },
+    {
+      "id": "heat-engines",
+      "title": "Heat engines and heat pumps",
+      "blurb": "Heat engines and heat pumps, efficiency and COP."
+    }
+  ],
+  "covers": [
+    {
+      "item": "FY2 9–12 · Energy and power",
+      "topics": [
+        "energy-power"
+      ]
+    },
+    {
+      "item": "FY3 5, 6 · Heat and phase changes",
+      "topics": [
+        "calorimetry"
+      ]
+    },
+    {
+      "item": "FY3 4.2, 4.3 · Pressure",
+      "topics": [
+        "pressure"
+      ]
+    },
+    {
+      "item": "FY3 4, 8 · Gases",
+      "topics": [
+        "gases"
+      ]
+    },
+    {
+      "item": "FY3 2, 3, 7 · Internal energy and heat transfer",
+      "topics": [
+        "heat-transfer"
+      ]
+    },
+    {
+      "item": "FY3 9 · Heat engines and heat pumps",
+      "topics": [
+        "heat-engines"
+      ]
+    }
+  ]
+}

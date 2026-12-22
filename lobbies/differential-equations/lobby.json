@@ -1,0 +1,69 @@
+{
+  "id": "differential-equations",
+  "status": "planned",
+  "title": "Differential equations and Fourier",
+  "courses": [
+    "MIT 18.03"
+  ],
+  "kind": "purple",
+  "blurb": "First-order and linear ODEs, systems by eigenvectors, Laplace, Fourier series, heat and wave equations.",
+  "topics": [
+    {
+      "id": "first-order",
+      "title": "First-order equations",
+      "blurb": "Separable and linear, integrating factors, models."
+    },
+    {
+      "id": "linear",
+      "title": "Linear equations",
+      "blurb": "Characteristic equation, oscillation, damping, resonance."
+    },
+    {
+      "id": "systems",
+      "title": "Systems",
+      "blurb": "x′ = Ax by eigenvectors, the phase plane, stability."
+    },
+    {
+      "id": "laplace",
+      "title": "Laplace transform",
+      "blurb": "Step and impulse inputs."
+    },
+    {
+      "id": "fourier",
+      "title": "Fourier series and PDEs",
+      "blurb": "Fourier series, Parseval, heat and wave equations."
+    }
+  ],
+  "covers": [
+    {
+      "item": "P6 unit 1 · First-order equations",
+      "topics": [
+        "first-order"
+      ]
+    },
+    {
+      "item": "P6 unit 2 · Linear equations",
+      "topics": [
+        "linear"
+      ]
+    },
+    {
+      "item": "P6 unit 3 · Systems",
+      "topics": [
+        "systems"
+      ]
+    },
+    {
+      "item": "P6 unit 4 · Laplace transform",
+      "topics": [
+        "laplace"
+      ]
+    },
+    {
+      "item": "P6 unit 5 · Fourier series and PDEs",
+      "topics": [
+        "fourier"
+      ]
+    }
+  ]
+}

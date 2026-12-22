@@ -1,0 +1,10633 @@
+// Desq front end. Vanilla JS around the official YTL rich-text-editor bundle.
+import * as Sets from './sets.js'
+import { createPalette, modKey, isMac } from './palette.js'
+import * as I18n from './i18n.js'
+import * as Versions from './versions.js'
+import * as Search from './search.js'
+import * as Progress from './progress.js'
+import * as Formulas from './formulas.js'
+import * as Print from './print.js'
+import * as Lean from './lean.js'
+import * as Lobbies from './lobbies.js'
+import { mini } from './public-md.js'
+import { ic, ICONS, areaOf, glyphOf, glyphHtml, areaGlyphHtml, areaIconHtml, lobbyIconHtml, areaList, setAreas, AREA_GLYPH } from './icons.js'
+import { sanitizeHtml } from './sanitize.js'
+import * as Answer from './answer.js'
+import * as Display from './display.js'
+import * as DoubleSpace from './doublespace.js'
+import * as EditHistory from './edithistory.js'
+import * as Writing from './writing.js'
+import * as Learning from './learning.js'
+import { modelName } from './modelname.js'
+import * as DrillRepair from './drillrepair.js'
+import * as Origins from './origins.js'
+import * as Typeset from './typeset.js'
+import * as TypesetUi from './typesetui.js'
+import * as Assembly from './assembly.js'
+import * as AssemblyUi from './assemblyui.js'
+import { getLook, lookLocked, lockLook } from './looks.js'
+import { createVisualizers } from './vizui.js'
+import { createLens, lensFor, LENS_MARK } from './lens.js'
+import * as TableGrid from './tablegrid.js'
+import * as Figure from './figure.js'
+import * as FigureUi from './figureui.js'
+import * as Human from './human.js'
+import { initFinder } from './finder.js'
+import { langs, langOf, cleanLang, langName, contentLang, savedLang, initLangMenu } from './langs.js'
+import { quietLinks, quietTitles } from './quiet.js'
+import * as Arrange from './arrange.js'
+import * as Bands from './bands.js'
+import * as Paths from './paths.js'
+import * as Today from './today.js'
+import * as Lit from './lit.js'
+import * as MapCells from './mapcells.js'
+import * as LIntro from './lintro.js'
+import * as Nudges from './nudges.js'
+import * as TouchNav from './touchnav.js'
+import * as Morph from './morph.js'
+
+const $ = (sel) => document.querySelector(sel)
+
+const state = {
+  tasks: [],
+  current: null,
+  query: '',
+  dirty: false,
+  saveTimer: null,
+  promptHtml: '',
+  promptHtmlFi: '',
+  answerHtml: '',
+  answerText: '',
+  config: null,
+  space: 'math',
+  lang: 'en', // task statement shown in English or Finnish (EN | FI toggle)
+  saved: { en: '', fi: '' }, // statements as last saved, to notice which one changed
+  editedSide: 'en', // the statement edited last
+  pendingFrom: null, // 'en' or 'fi': that statement changed and the other one should follow
+  translateTimer: null,
+  translating: null, // id of the task being translated
+  signedIn: false,
+  sets: [], // task sets (public/sets.js), in the order made
+  setView: null, // id of the set shown in the set view
+  collapsed: new Set(), // sets folded up in the sidebar
+  course: '', // sidebar filter: only the sets of this course
+  selected: new Set(), // tasks picked in the sidebar (Ctrl/Shift+click)
+  lastPicked: null,
+  scroll: {}, // scroll position per task, kept while moving between tasks
+  parts: null, // the open task's parts a), b), ... (working copy), or null for a one-part task
+  partSaved: {}, // each part's statements as last saved, to notice which one changed
+}
+
+// ---------------------------------------------------------------- api
+// '' at http://localhost:5180/, '/desq' at https://example.com/desq/. The page's <base> (set by the server) names the
+// site's root, so this holds on a deep address like /alg1/01/m2 too
+const BASE = new URL('.', document.baseURI).pathname.replace(/\/$/, '')
+
+// wait: how long to wait for the answer in ms (0: as long as it takes, for gradings and other long work)
+async function api(method, url, body, retried = false, { wait = method === 'GET' ? 45000 : 0 } = {}) {
+  const headers = body ? { 'Content-Type': 'application/json' } : {}
+  const token = auth.token()
+  if (token) headers.Authorization = 'Bearer ' + token
+  // a connection that died without a word (the laptop slept, the network changed) never answers: give it up in time
+  const stop = wait ? new AbortController() : null
+  const timer = stop && setTimeout(() => stop.abort(), wait)
+  let res
+  let text
+  try {
+    res = await fetch(BASE + url, { method, headers, body: body ? JSON.stringify(body) : undefined, signal: stop?.signal })
+    text = await res.text()
+  } catch (e) {
+    throw stop?.signal.aborted ? Object.assign(new Error('No answer from the server'), { code: 'no-answer' }) : e
+  } finally {
+    clearTimeout(timer)
+  }
+  if (res.status === 401 && url !== '/api/config') {
+    // the Google sign-in ran out: get a fresh one quietly and try once more, else show the sign-in screen
+    if (!retried && (await auth.refresh())) return api(method, url, body, true, { wait })
+    showSignIn('Your Google sign-in ran out. Sign in again to keep saving to your account.')
+    throw new Error('Signed out: sign in again.')
+  }
+  let data = null
+  try {
+    data = JSON.parse(text)
+  } catch {}
+  // "200 OK" with a web page in it (the login page of a hotel network, a proxy) is not Desq's answer: nothing was saved
+  if (res.ok && data === null && text) throw Object.assign(new Error('The network answered in place of Desq'), { code: 'not-desq' })
+  data ??= {}
+  // a signed-out visitor's grading, typeset or Lean run: the Worker first wants to know a person asks (cloud/human.mjs)
+  if (res.status === 403 && data.code === 'human' && !retried && url !== '/api/public/human' && state.config?.turnstileKey) {
+    await humanPass()
+    return api(method, url, body, true)
+  }
+  if (!res.ok) throw Object.assign(new Error(data.error || res.statusText), { status: res.status, code: data.code })
+  return data
+}
+
+// one person check at a time: requests waiting on it at once (several gradings of a set) share it
+let humanWait = null
+function humanPass() {
+  return (humanWait ||= (async () => {
+    try {
+      const token = await Human.askToken(state.config.turnstileKey, { t: I18n.t, lang: I18n.uiLang(), dark: document.documentElement.dataset.theme === 'dark' })
+      await api('POST', '/api/public/human', { token }, true)
+    } finally {
+      humanWait = null
+    }
+  })())
+}
+
+// ---------------------------------------------------------------- Google sign-in (cloud version)
+// "Sign in with Google" (Google Identity Services). The ID token goes to the Worker once, as "Authorization:
+// Bearer", and the Worker answers with its own session: an HttpOnly cookie, 60 days, renewed on use
+// (cloud/session.mjs). The token is held in this page's memory until then and never written down, so nothing that
+// opens the notebook lies where a script could read it.
+const auth = {
+  held: null, // Google's ID token, between the sign-in and the session
+  waiting: [],
+  initialized: false,
+  token: () => (auth.held && auth.expiry(auth.held) > Date.now() + 30_000 ? auth.held : null),
+  // what the ID token says (its payload is UTF-8: names with ä or ö must survive)
+  claims(t) {
+    try {
+      const bytes = Uint8Array.from(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))
+      return JSON.parse(new TextDecoder().decode(bytes)) || {}
+    } catch {
+      return {}
+    }
+  },
+  expiry: (t) => (Number(auth.claims(t).exp) || 0) * 1000,
+  email: (t) => String(auth.claims(t).email || '').toLowerCase(),
+  // the first name for "Welcome back" (this browser only; Sign out forgets it)
+  remember(t) {
+    try {
+      localStorage.setItem('desq-was-signed-in', '1')
+      const name = String(auth.claims(t).given_name || '')
+      if (name) localStorage.setItem('desq-name', name)
+    } catch {}
+  },
+  // until 22 Dec 2026 the token could also lie in localStorage and in a cookie: gone from browsers that still have it
+  forgetOldToken() {
+    try {
+      localStorage.removeItem('desq-gid')
+    } catch {}
+    if (document.cookie.includes('desq_gid=')) document.cookie = 'desq_gid=; Path=/; Max-Age=0; SameSite=Lax'
+  },
+  // trades the Google ID token for the Worker's session cookie; true when the browser has one
+  async startSession(t) {
+    auth.held = t
+    for (let i = 0; i < 3; i++) {
+      if (i) await new Promise((resolve) => setTimeout(resolve, i * 700))
+      try {
+        const res = await fetch(BASE + '/api/session', { method: 'POST', headers: { Authorization: 'Bearer ' + t } })
+        const data = await res.json().catch(() => ({}))
+        if (res.ok && data.ok === true) {
+          auth.held = null // the session has taken over
+          return true
+        }
+        if (res.status < 500 && res.status !== 429) break
+      } catch {}
+    }
+    return false
+  },
+  async init() {
+    if (auth.initialized || !state.config?.googleClientId) return
+    await loadGsi()
+    google.accounts.id.initialize({
+      client_id: state.config.googleClientId,
+      auto_select: true,
+      use_fedcm_for_prompt: true,
+      itp_support: true,
+      cancel_on_tap_outside: false,
+      callback: (r) => auth.onCredential(r.credential),
+    })
+    auth.initialized = true
+  },
+  async onCredential(t) {
+    const before = state.config?.user
+    auth.remember(t)
+    const started = await auth.startSession(t)
+    auth.waiting.splice(0).forEach((resolve) => resolve(t))
+    // first sign-in, or another account: start again with that notebook
+    if (!before || before !== auth.email(t)) {
+      if (!started) return toast('The sign-in did not go through. Try again.')
+      if (state.dirty) flushSave().finally(() => location.reload())
+      else location.reload()
+    }
+  },
+  // a new ID token without a click if Google can give one (auto_select / One Tap); null if not
+  async refresh() {
+    if (!state.config?.googleClientId) return null
+    await auth.init()
+    return new Promise((resolve) => {
+      auth.waiting.push(resolve)
+      const done = (v) => {
+        const i = auth.waiting.indexOf(resolve)
+        if (i >= 0) {
+          auth.waiting.splice(i, 1)
+          resolve(v)
+        }
+      }
+      setTimeout(() => done(null), 15_000)
+      try {
+        google.accounts.id.prompt()
+      } catch {
+        done(null)
+      }
+    })
+  },
+  // everywhere: the sessions of this account on every device, not only this browser's
+  async signOut({ everywhere = false } = {}) {
+    if (everywhere) await api('POST', '/api/session/end-all')
+    else await fetch(BASE + '/api/session/end', { method: 'POST' }).catch(() => {})
+    auth.held = null
+    try {
+      localStorage.removeItem('desq-was-signed-in')
+      localStorage.removeItem('desq-name')
+    } catch {}
+    try {
+      google.accounts.id.disableAutoSelect()
+    } catch {}
+    location.reload()
+  },
+}
+
+// the Terms of use (public/terms.html, published 18 Dec 2026; set to '' to hide every Terms link)
+const TERMS_URL = 'terms.html'
+// the free gradings left today, for a visitor (the server counts them)
+const quotaLine = (left) => `${left} of ${state.config?.freeGradesPerDay ?? left} free ${left === 1 ? 'grading' : 'gradings'} left today · step checks are unlimited`
+// signed out on the cloud version: the notebook works in this browser; the note in the sidebar and the header's
+// "Sign in" open the dialog with Google's own button (the first sign-in creates the account)
+async function showSignIn(message) {
+  $('#signin-box').classList.remove('hidden')
+  if (message) {
+    $('#signin-text').textContent = message
+    openSignIn(message)
+  }
+}
+const signinUi = { back: null }
+async function openSignIn(message) {
+  const dlg = $('#signin-dialog')
+  $('#signin-why').textContent = message || 'One Google account is your notebook. The first sign-in creates it; there is no separate sign-up.'
+  $('#signin-terms').classList.toggle('hidden', !TERMS_URL)
+  if (dlg.classList.contains('hidden')) signinUi.back = document.activeElement
+  dlg.classList.remove('hidden')
+  $('#signin-close').focus()
+  const host = $('#signin-button')
+  if (!state.config?.googleClientId) {
+    host.innerHTML = '<p class="muted small">Signing in with Google is part of the cloud version at www.desqlab.com. This copy keeps its notebook on this computer.</p>'
+    return
+  }
+  try {
+    await auth.init()
+    host.innerHTML = ''
+    google.accounts.id.renderButton(host, { theme: document.documentElement.dataset.theme === 'dark' ? 'filled_black' : 'outline', size: 'large', text: 'continue_with', shape: 'pill', locale: 'en', width: Math.min(320, host.clientWidth || 320) })
+  } catch (e) {
+    host.textContent = 'Could not load Google sign-in: ' + e.message
+  }
+}
+function closeSignIn() {
+  if ($('#signin-dialog').classList.contains('hidden')) return
+  $('#signin-dialog').classList.add('hidden')
+  signinUi.back?.focus?.()
+  signinUi.back = null
+}
+
+// ---------------------------------------------------------------- helpers
+const esc = (s) =>
+  String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
+
+const mathImg = (latex) => `<img class="m" alt="${esc(latex)}" src="${BASE}/math.svg?latex=${encodeURIComponent(latex)}">`
+
+// text with $latex$ segments -> HTML with rendered formulas
+function richText(s) {
+  const parts = String(s ?? '').split(/(\$[^$]+\$)/g)
+  return parts
+    .map((p) => (p.startsWith('$') && p.endsWith('$') && p.length > 2 ? mathImg(p.slice(1, -1)) : esc(p)))
+    .join('')
+}
+
+// one formatter each, made once: toLocaleDateString builds a new one on every call, which made redrawing the
+// sidebar (every row has a date) a noticeable pause while typing on a slow machine
+const DAY_FMT = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' })
+const TIME_FMT = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
+function fmtDate(iso) {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  return DAY_FMT.format(d) + ' ' + TIME_FMT.format(d)
+}
+
+function scoreClass(points, max) {
+  if (points == null) return ''
+  const r = points / (max || 12)
+  return r >= 0.75 ? 'good' : r >= 0.45 ? 'mid' : 'low'
+}
+
+// Answer HTML -> ordered items: text, math (latex from alt), image, br (public/answer.js)
+const extractItems = (html) => Answer.extractItems(html)
+
+// ---------------------------------------------------------------- where the tasks live
+// Signed in (and the local server): on the server. Signed out on the cloud version: in this browser
+// (IndexedDB); step checks and a few free gradings a day still go through the server, which keeps nothing.
+const saveWait = () => window.desqSaveTimeout || 30000 // (a browser test sets a shorter one)
+// a failure that passes by itself: no connection, no answer, a server that is starting or busy
+const isPassing = (e) => e instanceof TypeError || ['no-answer', 'not-desq'].includes(e?.code) || e?.status >= 500 || e?.status === 429
+const remoteStore = {
+  kind: 'server',
+  list: () => api('GET', '/api/tasks'),
+  get: (id) => api('GET', `/api/tasks/${id}`),
+  create: (body) => api('POST', '/api/tasks', body, false, { wait: 45000 }),
+  update: (id, body) => api('PUT', `/api/tasks/${id}`, body, false, { wait: saveWait() }),
+  repair: (id, body) => api('PUT', `/api/tasks/${id}?via=repair`, body),
+  remove: (id) => api('DELETE', `/api/tasks/${id}`),
+  check: (id, items, partId) => api('POST', `/api/tasks/${id}/check`, { items, partId }),
+  // extra: { parts: [{ id, items, promptItems }], lang }
+  grade: (id, items, promptItems, extra = {}) => api('POST', `/api/tasks/${id}/grade`, { items, promptItems, ...extra }),
+  translate: (id, from, partId) => api('POST', `/api/tasks/${id}/translate`, { from, partId }),
+  // Lean (part C): body { action: statement | approve | run, partId, ... } -> { lean }
+  lean: (id, body) => api('POST', `/api/tasks/${id}/lean`, body),
+  leanStatus: () => api('GET', '/api/lean/status'),
+  // Typeset (public/typeset.js): Claude's LaTeX of the saved answer, edits to it, and pdflatex
+  typeset: (id, lang) => api('POST', `/api/tasks/${id}/typeset`, { lang }),
+  saveTypeset: (id, latex, start = {}) => api('PUT', `/api/tasks/${id}/typeset`, { latex, ...start }),
+  // at: { taskId, lang }, whose pictures the LaTeX may show (\dqpicture{N})
+  compile: (latex, at = {}) => api('POST', '/api/typeset/compile', { latex, ...at }),
+  listSets: () => api('GET', '/api/sets'),
+  createSet: (body) => api('POST', '/api/sets', body),
+  updateSet: (id, body) => api('PUT', `/api/sets/${id}`, body, false, { wait: saveWait() }),
+  removeSet: (id) => api('DELETE', `/api/sets/${id}`),
+  setTasks: (id, ops) => api('POST', `/api/sets/${id}/tasks`, ops),
+  listVersions: (id) => api('GET', `/api/tasks/${id}/versions`),
+  getVersion: (id, key) => api('GET', `/api/tasks/${id}/versions/${key}`),
+  restoreVersion: (id, key) => api('POST', `/api/tasks/${id}/versions/${key}/restore`),
+  listTrash: () => api('GET', '/api/trash'),
+  restoreTask: (id) => api('POST', `/api/trash/tasks/${id}/restore`),
+  restoreSet: (id) => api('POST', `/api/trash/sets/${id}/restore`),
+  searchIndex: () => api('GET', '/api/search-index'),
+  progressData: () => api('GET', '/api/progress-data'),
+  progressTopics: (lang) => api('POST', '/api/progress/topics', { lang }),
+  async pasteImage(file) {
+    const headers = { 'Content-Type': file.type }
+    if (auth.token()) headers.Authorization = 'Bearer ' + auth.token()
+    const res = await fetch(BASE + '/api/images', { method: 'POST', headers, body: file })
+    const out = await res.json().catch(() => ({}))
+    if (!res.ok || !out.src) {
+      const why = out.error || 'no answer from the server'
+      toast('Could not save the picture: ' + why)
+      throw new Error(why)
+    }
+    return BASE + out.src
+  },
+}
+
+const idb = {
+  db: null,
+  open() {
+    return (idb.db ||= new Promise((resolve, reject) => {
+      const r = indexedDB.open('desq', 3)
+      r.onupgradeneeded = () => {
+        for (const n of ['tasks', 'trash', 'moved', 'sets', 'setTrash', 'movedSets']) {
+          if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n, { keyPath: 'id' })
+        }
+        // version history (versions.js): one record per version, keyed [taskId, key]
+        if (!r.result.objectStoreNames.contains('history')) r.result.createObjectStore('history', { keyPath: ['taskId', 'key'] })
+      }
+      r.onsuccess = () => {
+        // a newer Desq in another tab upgrades the database, or the browser closes it: the next use opens it again
+        r.result.onversionchange = () => {
+          r.result.close()
+          idb.db = null
+        }
+        r.result.onclose = () => (idb.db = null)
+        resolve(r.result)
+      }
+      r.onerror = () => {
+        idb.db = null // asked again the next time, not refused for good
+        reject(r.error)
+      }
+    }))
+  },
+  async run(name, mode, fn) {
+    let tx
+    try {
+      tx = (await idb.open()).transaction(name, mode)
+    } catch (e) {
+      if (e?.name !== 'InvalidStateError') throw e
+      idb.db = null // the database was closed under this page
+      tx = (await idb.open()).transaction(name, mode)
+    }
+    return new Promise((resolve, reject) => {
+      let failed = null
+      const req = fn(tx.objectStore(name), (e) => {
+        failed = e
+        tx.abort()
+      })
+      tx.oncomplete = () => resolve(req instanceof IDBRequest ? req.result : req?.value)
+      tx.onerror = () => reject(tx.error)
+      // a full disk ends the write with "abort" and no "error": without this it would seem to go on for ever
+      tx.onabort = () => reject(failed || (tx.error?.name === 'QuotaExceededError' ? new Error('this browser has no room left for Desq') : tx.error) || new Error('the browser stopped the save'))
+    })
+  },
+  // read one object, change it and write it back in one go, so two changes at the same moment both hold. fn changes the
+  // object in place (nothing is written when it returns false) and must not wait for anything. Gives the object back.
+  change: (name, id, fn) =>
+    idb.run(name, 'readwrite', (os, fail) => {
+      const out = { value: undefined }
+      const g = os.get(id)
+      g.onsuccess = () => {
+        try {
+          if (!g.result) throw new Error('Not found')
+          out.value = g.result
+          if (fn(g.result) !== false) os.put(g.result)
+        } catch (e) {
+          fail(e)
+        }
+      }
+      return out
+    }),
+  all: (name) => idb.run(name, 'readonly', (os) => os.getAll()),
+  get: (name, id) => idb.run(name, 'readonly', (os) => os.get(id)),
+  put: (name, v) => idb.run(name, 'readwrite', (os) => os.put(v)),
+  del: (name, id) => idb.run(name, 'readwrite', (os) => os.delete(id)),
+  range: (name, lo, hi) => idb.run(name, 'readonly', (os) => os.getAll(IDBKeyRange.bound(lo, hi))),
+}
+
+// the versions of a task in this browser, oldest first
+const localVersions = async (id) => (await idb.range('history', [id, ''], [id, '\uffff'])).sort((a, b) => a.key.localeCompare(b.key))
+async function recordLocalVersion(task, prev, via, fork = false) {
+  try {
+    const stored = await localVersions(task.id)
+    const { writes } = await Versions.planSave({ latest: stored.at(-1) || null, prev, task, via, fork })
+    for (const w of writes) await idb.put('history', { taskId: task.id, ...w })
+    if (writes.length) {
+      const keys = new Set([...stored.map((v) => v.key), ...writes.map((w) => w.key)])
+      for (const k of Versions.pruneKeys(keys)) await idb.del('history', [task.id, k])
+    }
+  } catch (e) {
+    console.error('version history', e)
+  }
+}
+
+function taskSummary(t) {
+  const last = (t.gradings || []).at(-1)
+  const steps = t.lastCheck?.results || []
+  return {
+    id: t.id, title: t.title, subject: t.subject, source: t.source, maxPoints: t.maxPoints,
+    updatedAt: t.updatedAt, createdAt: t.createdAt,
+    lastScore: last ? last.result.points : null,
+    gradedAt: last ? last.at : null,
+    stepErrors: steps.filter((r) => r.status === 'error').length,
+    stepWarnings: steps.filter((r) => r.status === 'warn').length,
+    setId: t.setId || undefined,
+    copyOf: t.copyOf || undefined,
+    ...Sets.taskStatus(t),
+  }
+}
+
+const EDITABLE = ['title', 'subject', 'source', 'maxPoints', 'promptHtml', 'promptHtmlFi', 'guidelines', 'answerHtml', 'answerText', 'parts', 'packRef', 'skills', 'originKind', 'help', 'moveOn', 'doc']
+const randomHex = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, '0')).join('')
+
+// a visitor's pictures live in the task as data: URLs: [{ n, data }] for pdflatex (only those the LaTeX asks for)
+function browserPictures(task, lang, latex) {
+  const used = latex == null ? null : new Set(Typeset.picturesUsed(latex))
+  return Typeset.picturesOf(task, lang)
+    .map((src, i) => ({ n: i + 1, data: String(src).match(/^data:image\/(?:png|jpeg);base64,(.*)$/)?.[1] }))
+    .filter((p) => p.data && (!used || used.has(p.n)))
+}
+
+// a task leaves a set of the browser's notebook (which may be gone itself)
+const leaveLocalSet = (setId, id) =>
+  idb.change('sets', setId, (s) => {
+    s.taskIds = (s.taskIds || []).filter((x) => x !== id)
+    s.updatedAt = new Date().toISOString()
+  }).catch(() => {})
+// task.setId follows the set: only where it still says what is expected
+const setLocalSetId = (id, from, to) =>
+  idb.change('tasks', id, (t) => {
+    if (from !== undefined && t.setId !== from) return false
+    if (to) t.setId = to
+    else delete t.setId
+  }).catch(() => {})
+const browserStore = {
+  kind: 'browser',
+  async list() {
+    return (await idb.all('tasks')).map(taskSummary).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''))
+  },
+  async get(id) {
+    const t = await idb.get('tasks', id)
+    if (!t) throw new Error('Not found')
+    return t
+  },
+  async create(body) {
+    const now = new Date().toISOString()
+    const t = {
+      id: now.slice(0, 10) + '-' + randomHex(3), title: body.title || 'Untitled task',
+      subject: body.subject || 'Mathematics (long)', source: body.source || '', maxPoints: body.maxPoints ?? 12,
+      promptHtml: body.promptHtml || '', promptHtmlFi: body.promptHtmlFi || '', guidelines: body.guidelines || '',
+      answerHtml: '', answerText: '', createdAt: now, updatedAt: now, lastCheck: null, gradings: [],
+    }
+    if (body.parts) Sets.applyTaskEdit(t, { parts: body.parts }, ['parts'])
+    Sets.creationFields(t, body)
+    await idb.put('tasks', t)
+    if (body.setId && (await idb.get('sets', body.setId))) {
+      await browserStore.setTasks(body.setId, { add: [t.id], index: body.index })
+      t.setId = body.setId
+    }
+    return t
+  },
+  async update(id, body, via = 'edit') {
+    let prev = null
+    let refused = null
+    const t = await idb.change('tasks', id, (t) => {
+      prev = structuredClone(t)
+      Sets.applyTaskEdit(t, body, EDITABLE)
+      t.updatedAt = via === 'repair' ? DrillRepair.repairStamp(prev.updatedAt) : new Date().toISOString()
+      refused = 'gradingMode' in body ? Sets.modeChange(t, body.gradingMode) : null
+    })
+    await recordLocalVersion(t, prev, via, Versions.isFork(prev, body))
+    return { ok: true, updatedAt: t.updatedAt, gradingMode: t.gradingMode || 'drill', leanState: Sets.leanState(t), ...(refused && !refused.ok ? { refused: refused.error } : {}) }
+  },
+  repair: (id, body) => browserStore.update(id, body, 'repair'),
+  async remove(id) {
+    const t = await browserStore.get(id)
+    await idb.put('trash', { ...t, deletedAt: new Date().toISOString() })
+    await idb.del('tasks', id)
+    if (t.setId) await leaveLocalSet(t.setId, id)
+  },
+  async listSets() {
+    return (await idb.all('sets')).sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''))
+  },
+  async createSet(body) {
+    let set = Sets.newSet({ ...body, id: undefined })
+    await idb.put('sets', set)
+    if (Array.isArray(body.taskIds) && body.taskIds.length) set = await browserStore.setTasks(set.id, { add: body.taskIds })
+    return set
+  },
+  async updateSet(id, body) {
+    return idb.change('sets', id, (set) => {
+      const next = Sets.updateSet(set, body)
+      for (const k of Object.keys(set)) if (!(k in next)) delete set[k]
+      Object.assign(set, next)
+    })
+  },
+  async removeSet(id) {
+    const set = await idb.get('sets', id)
+    if (!set) return
+    for (const tid of set.taskIds || []) await setLocalSetId(tid, id, null)
+    await idb.put('setTrash', { ...set, deletedAt: new Date().toISOString() })
+    await idb.del('sets', id)
+  },
+  async listVersions(id) {
+    return (await localVersions(id)).reverse().map(({ fields, hash, taskId, ...v }) => v)
+  },
+  async getVersion(id, key) {
+    const v = await idb.get('history', [id, key])
+    if (!v) throw new Error('Not found')
+    return v
+  },
+  async restoreVersion(id, key) {
+    const v = await browserStore.getVersion(id, key)
+    let prev = null
+    const t = await idb.change('tasks', id, (t) => {
+      prev = structuredClone(t)
+      Sets.applyTaskEdit(t, { ...v.fields, parts: v.fields.parts || [] }, Versions.FIELDS)
+      t.updatedAt = new Date().toISOString()
+    })
+    await recordLocalVersion(t, prev, 'restore')
+    return t
+  },
+  searchIndex: async () => (await idb.all('tasks')).map(Search.searchDoc),
+  progressData: async () => (await idb.all('tasks')).map(Progress.progressDoc),
+  progressTopics: null, // grouping by topic needs Claude: signed-in notebooks only
+  async listTrash() {
+    const newest = (a, b) => (b.deletedAt || '').localeCompare(a.deletedAt || '')
+    const tasks = (await idb.all('trash')).map((t) => ({ id: t.id, title: t.title || 'Untitled', subject: t.subject || '', setId: t.setId, deletedAt: t.deletedAt || t.updatedAt || '' }))
+    const sets = (await idb.all('setTrash')).map((x) => ({ id: x.id, title: x.title || 'Untitled', course: x.course || '', subject: x.subject || '', taskCount: (x.taskIds || []).length, deletedAt: x.deletedAt || x.updatedAt || '' }))
+    return { tasks: tasks.sort(newest), sets: sets.sort(newest) }
+  },
+  async restoreTask(id) {
+    const t = await idb.get('trash', id)
+    if (!t) throw new Error('Not found')
+    if (await idb.get('tasks', id)) throw new Error('A task with this id is already in the notebook.')
+    const { deletedAt, setId, ...task } = t
+    task.updatedAt = new Date().toISOString()
+    await idb.put('tasks', task)
+    await idb.del('trash', id)
+    let set = setId ? await idb.get('sets', setId) : null
+    if (set) set = await browserStore.setTasks(set.id, { add: [id] })
+    else if (setId) {
+      const ts = await idb.get('setTrash', setId)
+      if (ts && !(ts.taskIds || []).includes(id)) await idb.put('setTrash', { ...ts, taskIds: [...(ts.taskIds || []), id] })
+    }
+    return { ok: true, task: { id, title: task.title, setId: set?.id }, set: set ? { id: set.id, title: set.title } : null }
+  },
+  async restoreSet(id) {
+    const x = await idb.get('setTrash', id)
+    if (!x) throw new Error('Not found')
+    if (await idb.get('sets', id)) throw new Error('A set with this id is already in the notebook.')
+    const { deletedAt, ...set } = x
+    const ids = set.taskIds || []
+    let next = { ...set, taskIds: [], updatedAt: new Date().toISOString() }
+    await idb.put('sets', next)
+    await idb.del('setTrash', id)
+    const back = []
+    for (const tid of ids) {
+      const t = await idb.get('tasks', tid)
+      if (t && !t.setId) back.push(tid)
+    }
+    if (back.length) next = await browserStore.setTasks(id, { add: back })
+    return { ok: true, set: next, tasks: back.length, left: ids.length - back.length }
+  },
+  // add, remove or reorder; tasks that join leave their old set, and task.setId follows (as on the server)
+  async setTasks(id, ops) {
+    const now = new Date().toISOString()
+    const known = new Set((await idb.run('tasks', 'readonly', (os) => os.getAllKeys())).map(String))
+    let added = []
+    let removed = []
+    const next = await idb.change('sets', id, (set) => {
+      const out = Sets.setTaskOps(set, ops)
+      added = out.added.filter((x) => known.has(x))
+      removed = out.removed
+      set.taskIds = out.set.taskIds.filter((x) => known.has(x) || !out.added.includes(x))
+      set.updatedAt = now
+    })
+    for (const tid of added) {
+      const old = (await idb.get('tasks', tid))?.setId
+      if (old && old !== id) await leaveLocalSet(old, tid)
+      await setLocalSetId(tid, undefined, id)
+    }
+    for (const tid of removed) await setLocalSetId(tid, id, null)
+    return next
+  },
+  async check(id, items, partId) {
+    const t0 = await browserStore.get(id)
+    const set0 = t0.setId ? await idb.get('sets', t0.setId) : null
+    if (Sets.checksLocked(t0, set0)) throw new Error('Scored task: step checks open after the official grading.')
+    const out = await api('POST', '/api/public/check', { items })
+    const check = { at: new Date().toISOString(), items, results: out.results || [] }
+    await idb.change('tasks', id, (t) => {
+      const part = partId ? (t.parts || []).find((p) => p.id === partId) : null
+      if (part) part.lastCheck = check
+      else t.lastCheck = check
+      Learning.markHelp(t, 'steps', check.at) // Check steps before the first try is help
+    })
+    return check
+  },
+  async grade(id, items, promptItems, extra = {}) {
+    const t0 = await browserStore.get(id)
+    const set = t0.setId ? await idb.get('sets', t0.setId) : null
+    if (Sets.gradingWaits(set)) throw new Error(Sets.GRADING_WAITS)
+    const { title, subject, source, maxPoints, guidelines } = t0
+    const parts = Sets.gradeParts(t0, extra.parts)
+    // a grading runs on the saved answer only: what was sent must hold the formulas of what is stored
+    if (!Answer.sentMatchesSaved(t0, items, parts)) throw Object.assign(new Error(Answer.NOT_SAVED), { code: 'answer-not-saved' })
+    const version = { key: (await localVersions(id)).at(-1)?.key || null, at: t0.updatedAt }
+    // a scored task's step checks wait for the official grading: the grader still gets one, made here
+    const checkHere = Sets.checksLocked(t0, set)
+    if (checkHere) {
+      const run = async (list) => (list.some((i) => i.kind === 'math') ? { at: new Date().toISOString(), items: list, results: (await api('POST', '/api/public/check', { items: list })).results || [] } : null)
+      if (parts) for (const p of parts) p.lastCheck = (await run(p.items)) || p.lastCheck
+      else t0.lastCheck = (await run(items)) || t0.lastCheck
+    }
+    const r = await api('POST', '/api/public/grade', {
+      task: {
+        title, subject, source, maxPoints, guidelines, mechanical: Learning.isMechanical(t0, set), lastCheck: t0.lastCheck, leanSummary: parts ? '' : Sets.taskLeanSummary(t0, items),
+        parts: parts?.map((p) => ({ label: p.label, maxPoints: p.maxPoints, lastCheck: p.lastCheck, leanSummary: p.leanSummary })),
+      },
+      items, promptItems, lang: extra.lang,
+      parts: parts?.map((p) => ({ items: p.items, promptItems: p.promptItems })),
+    })
+    let entry
+    const t = await idb.change('tasks', id, (t) => {
+      if (checkHere) {
+        t.lastCheck = t0.lastCheck
+        for (const p of t.parts || []) p.lastCheck = parts?.find((x) => x.id === p.id)?.lastCheck ?? p.lastCheck
+      }
+      entry = Sets.recordGrading(t, { model: r.model, usage: r.usage, result: r.result, lang: extra.lang, version }, set, r.at, t0)
+    })
+    entry.after = {
+      officialGrade: t.officialGrade || null, firstTry: t.firstTry || null, mode: Sets.effectiveMode(t, set), lastCheck: t.lastCheck || null,
+      partChecks: (t.parts || []).map((p) => ({ id: p.id, lastCheck: p.lastCheck || null })),
+    }
+    if (typeof r.freeLeft === 'number') {
+      $('#model-line').textContent = quotaLine(r.freeLeft)
+    }
+    return entry
+  },
+  translate: () => Promise.reject(new Error('Translation is only available to the notebook owner.')),
+  // Typeset without signing in: the browser sends its task as typeset input and keeps the LaTeX
+  async typeset(id, lang) {
+    const t0 = await browserStore.get(id)
+    const r = await api('POST', '/api/public/typeset', { input: Typeset.typesetInput(t0, lang), pictures: browserPictures(t0, lang) })
+    const t = await idb.change('tasks', id, (t) => {
+      t.typeset = { latex: r.latex, stamp: Typeset.stampOf(t0, lang), lang, at: r.at, model: r.model, edited: false }
+    })
+    if (typeof r.freeLeft === 'number') state.freeTypesetsLeft = r.freeLeft
+    return { typeset: t.typeset, compiled: r.compiled }
+  },
+  async saveTypeset(id, latex, start = {}) {
+    const now = new Date().toISOString()
+    const t = await idb.change('tasks', id, (t) => {
+      t.typeset = { ...(t.typeset || { stamp: start.stamp || '', lang: start.lang || 'en', at: now, model: 'plain layout (no AI)' }), latex, edited: true, editedAt: now }
+    })
+    return { typeset: t.typeset }
+  },
+  async compile(latex, at = {}) {
+    const t = at.taskId ? await idb.get('tasks', at.taskId) : null
+    return api('POST', '/api/public/compile', { latex, pictures: t ? browserPictures(t, at.lang, latex) : [] })
+  },
+  // Lean without signing in: the server keeps nothing, the task's Lean statement and results stay in this browser
+  async lean(id, body) {
+    const t0 = await browserStore.get(id)
+    const target = (t) => (body.partId ? (t.parts || []).find((p) => p.id === body.partId) : t)
+    const x = target(t0)
+    if (!x) throw new Error('not found')
+    if (body.action === 'run') {
+      const set = t0.setId ? await idb.get('sets', t0.setId) : null
+      if (Sets.checksLocked(t0, set)) throw new Error('Scored task: Lean opens after the official grading, like the step checks.')
+    }
+    const r = await api('POST', '/api/public/lean', { ...body, lean: x.lean || null })
+    await idb.change('tasks', id, (t) => {
+      const y = target(t)
+      if (!y) throw new Error('not found')
+      if (body.action !== 'statement' && y.lean?.statement !== x.lean?.statement) throw new Error('The Lean statement changed meanwhile. Approve it again.')
+      if (body.action === 'run' && !y.lean?.approvedAt) throw new Error('The task statement was edited meanwhile: approve the Lean statement again.')
+      y.lean = r.lean
+    })
+    if (typeof r.freeLeft === 'number') $('#model-line').textContent = quotaLine(r.freeLeft)
+    return { lean: r.lean }
+  },
+  leanStatus: () => api('POST', '/api/public/lean', { action: 'status' }),
+  // pasted images stay inside the task as data: URLs
+  pasteImage: (file) =>
+    new Promise((resolve, reject) => {
+      const fr = new FileReader()
+      fr.onload = () => resolve(fr.result)
+      fr.onerror = () => reject(fr.error)
+      fr.readAsDataURL(file)
+    }),
+}
+
+let store = remoteStore
+window.desqStore = { idb } // for the browser tests
+
+// after signing in: tasks written in this browser while signed out can move into the account
+async function offerMove() {
+  let local = []
+  let localSets = []
+  try {
+    local = await idb.all('tasks')
+    localSets = await idb.all('sets')
+  } catch {
+    return
+  }
+  if (!local.length) return
+  const el = $('#move-box')
+  el.classList.remove('hidden')
+  el.innerHTML = `${local.length} ${local.length === 1 ? 'task' : 'tasks'} saved in this browser · <a href="#" id="move-tasks">Move to my account</a>`
+  $('#move-tasks').onclick = async (e) => {
+    e.preventDefault()
+    el.textContent = 'Moving…'
+    try {
+      // source: 'browser' = this notebook's own pages moving in, not an import to show in Today's activity
+      await api('POST', '/api/import', { tasks: local, sets: localSets, source: 'browser' })
+      for (const t of local) {
+        await idb.put('moved', t)
+        await idb.del('tasks', t.id)
+      }
+      for (const s of localSets) {
+        await idb.put('movedSets', s)
+        await idb.del('sets', s.id)
+      }
+      el.textContent = `Moved ${local.length} ${local.length === 1 ? 'task' : 'tasks'} to your account.`
+      await loadTasks()
+    } catch (err) {
+      el.textContent = 'Could not move the tasks: ' + err.message
+    }
+  }
+}
+
+// ---------------------------------------------------------------- sidebar
+
+// two separate spaces with their own colour: physics tasks in one, everything else in mathematics
+const SPACES = {
+  math: { logo: '∂', defaultSubject: 'Mathematics (long)' },
+  physics: { logo: 'ħ', defaultSubject: 'Physics' },
+  // Assembly: documents (public/assembly.js). A document is a task whose subject is "Document".
+  assembly: { logo: '¶', defaultSubject: Assembly.SUBJECT },
+}
+const spaceOf = (subject) => (subject === 'Physics' ? 'physics' : subject === Assembly.SUBJECT ? 'assembly' : 'math')
+const inAssembly = () => state.space === 'assembly'
+const docOpen = () => Boolean(state.current && Assembly.isDoc(state.current) && state.view === 'task')
+
+// Switching space recolours the whole page. With every colour transition running, the browser repaints the page on
+// each frame and Safari and Firefox drop most frames of the Physics lattice turn. So the recolour is instant and the
+// turn (and the band's entry) get the frames to themselves.
+function swapInstantly(change) {
+  const root = document.documentElement
+  root.classList.add('space-swap')
+  change()
+  getComputedStyle(document.body).color // apply the new colours while transitions are off
+  requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('space-swap')))
+}
+function setSpace(space) {
+  if (!SPACES[space]) space = 'math'
+  state.space = space
+  if (document.body.dataset.space === space) document.body.dataset.space = space
+  else swapInstantly(() => (document.body.dataset.space = space))
+  tintBrowserBar()
+  $('#space-now').textContent = `Home. Space: ${SPACE_NAME[space]}`
+  applySpaceLabels()
+  document.querySelectorAll('.spaces button[data-space]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.space === space)))
+  try {
+    localStorage.setItem('desq-space', space)
+  } catch {}
+  if (formulasOpen()) renderFormulas()
+}
+
+// A formula image that fails to load (the renderer was restarting) quietly tries again until it comes back:
+// the same src is fetched in the background with growing pauses, then the image is pointed at it once more.
+function healFormulaImages() {
+  const waiting = new Map() // src -> images
+  const retry = async (src) => {
+    for (let wait = 1500; wait < 120000; wait = Math.round(wait * 1.8)) {
+      await new Promise((r) => setTimeout(r, wait))
+      const ok = await fetch(src, { cache: 'reload' }).then((r) => r.ok, () => false)
+      if (!ok) continue
+      for (const img of waiting.get(src) || []) {
+        if (img.getAttribute('src') !== src) continue
+        img.removeAttribute('src')
+        img.setAttribute('src', src)
+      }
+      break
+    }
+    waiting.delete(src)
+  }
+  // meanwhile the formula shows as its LaTeX in a quiet chip (style.css img.math-failed), not as a broken image
+  document.addEventListener(
+    'load',
+    (e) => {
+      if (e.target instanceof HTMLImageElement && e.target.classList.contains('math-failed')) e.target.classList.remove('math-failed')
+    },
+    true,
+  )
+  document.addEventListener(
+    'error',
+    (e) => {
+      const img = e.target
+      if (!(img instanceof HTMLImageElement) || !/math\.svg\?/.test(img.getAttribute('src') || '')) return
+      img.classList.add('math-failed')
+      const src = img.getAttribute('src')
+      if (waiting.has(src)) return void waiting.get(src).add(img)
+      waiting.set(src, new Set([img]))
+      retry(src)
+    },
+    true,
+  )
+}
+
+// the start page (the lobbies home): the logo and name lead there
+function goHome() {
+  closeTask()
+  if (isPhone()) setSidebar(false)
+  scroller().scrollTop = 0
+}
+
+function initialSpace() {
+  try {
+    return localStorage.getItem('desq-space') || 'math'
+  } catch {
+    return 'math'
+  }
+}
+
+// A list that did not come is asked for once more, and then the load fails as a whole: an empty list of sets in its place
+// would show the notebook without its sets, and the lobbies would then be added a second time.
+let loadTurn = 0
+let loadShown = 0
+async function loadTasks() {
+  const turn = ++loadTurn
+  const list = (fn) => fn().catch((e) => (isPassing(e) ? new Promise((r) => setTimeout(r, 700)).then(fn) : Promise.reject(e)))
+  const [tasks, sets] = await Promise.all([list(() => store.list()), list(() => store.listSets())])
+  if (turn < loadShown) return // a newer list is here already
+  loadShown = turn
+  state.tasks = tasks
+  state.sets = sets
+  // mechanical drills (level m, by packRef or set) are counted apart everywhere (public/learning.js)
+  for (const t of tasks) t.mechanical = Learning.isMechanical(t, setOf(t)) || undefined
+  for (const id of [...state.selected]) if (!tasks.some((t) => t.id === id)) state.selected.delete(id)
+  renderList()
+  renderCourseList()
+  if (state.current) {
+    renderSetNav()
+    renderTaskSetSelect()
+    renderScoreLine()
+    renderTaskHead()
+    updateCheckButtons()
+  }
+  if (state.setView) renderSetView()
+  if (state.lobbyView) renderLobbyView()
+  else if (state.view === 'empty') renderHome()
+  else if (state.lobbiesView) renderLobbies()
+  else if (state.examsView) renderExams()
+  if (drive.sync) renderDrive() // the conflict count comes from the task list
+  tickExam() // a running exam's timer (also one started in another tab)
+}
+
+// the sidebar with nothing to show: say why, and what to do next
+function emptyList(narrowed) {
+  const space = SPACE_NAME[state.space]
+  if (inAssembly()) {
+    if (narrowed) return `<li class="empty-state"><strong>${state.query.trim() ? `Nothing matches “${esc(state.query.trim())}” in Assembly.` : 'No documents here.'}</strong><span>Try another word, or <button type="button" class="link-btn" data-empty="clear">clear the search</button>.</span></li>`
+    return '<li class="empty-state"><strong>No documents yet.</strong><span>New document opens a blank page; the Assembly home has templates to start from.</span></li>'
+  }
+  if (state.course) {
+    return `<li class="empty-state"><strong>No sets in the course ${esc(state.course)} here.</strong><span>Make one with New set, or <button type="button" class="link-btn" data-empty="courses">show all courses</button>.</span></li>`
+  }
+  if (narrowed) {
+    return `<li class="empty-state"><strong>Nothing matches “${esc(state.query.trim())}” in ${esc(space)}.</strong><span>Try another word, or <button type="button" class="link-btn" data-empty="clear">clear the search</button>.</span></li>`
+  }
+  const drive = !$('#drive-open').classList.contains('hidden')
+  if (!state.member) return `<li class="empty-state"><strong>No ${esc(space.toLowerCase())} pages in this browser yet.</strong><span>New page opens a blank one; a ready task on Start opens straight in the editor.</span></li>`
+  return `<li class="empty-state"><strong>No ${esc(space.toLowerCase())} tasks yet.</strong><span>Press New task to write or paste one${drive ? ', or Open from Google Drive to make tasks from a file' : ''}. New set groups tasks into a course session or a mock exam.</span></li>`
+}
+
+// My notebook: pressing a row opens or closes it, and its count rolls up on hover to give its place to a symbol that
+// goes there. A lobby and its topics carry the mark of Lobbies in the navigation, a set the mark of a list.
+const LOBBY_MARK = 'M3.5 2.5h2.5a1 1 0 0 1 1 1v2.5a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1zM10 2.5h2.5a1 1 0 0 1 1 1v2.5a1 1 0 0 1-1 1H10a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1zM3.5 9h2.5a1 1 0 0 1 1 1v2.5a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1zM10 9h2.5a1 1 0 0 1 1 1v2.5a1 1 0 0 1-1 1H10a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1z'
+const rowRoll = (label, d, count) =>
+  `<span class="s-roll">${count ? `<span class="s-meta">${count}</span>` : ''}<button type="button" class="s-go" aria-label="${label}" title="${label}"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="${d}"/></svg></button></span>`
+const rowKey = (li) => li.dataset.id || li.dataset.set || li.dataset.lobbyNode || li.className.replace(/ ?\b(hov|active)\b/g, '')
+function goRow(li) {
+  if (li.dataset.set) return enterSet(li.dataset.set)
+  const [lid, tid] = li.dataset.lobbyNode.split('/')
+  return enterTopic(lid, tid)
+}
+function pressRow(li) {
+  const caret = li.querySelector('.caret')
+  // a search keeps every section open, and the narrow icon column has nothing to unfold: there the row goes to its place
+  if (!li.classList.contains('own-node') && (state.query.trim() || !caret.offsetParent)) return goRow(li)
+  toggleTree(caret.dataset.treeToggle, caret.dataset.open === '1')
+}
+
+function renderList() {
+  // the list is redrawn as a whole: a row that had the focus gets it back (else the next Tab starts at the top)
+  const had = document.activeElement?.closest?.('#task-list li')
+  const onPart = ['.caret', '.s-go'].find((c) => had && document.activeElement.matches(c))
+  // the row under the pointer stays rolled over to its symbol (.hov, until the pointer moves and :hover takes over)
+  const under = $('#task-list').querySelector('li:is(.tree-head, .set-head):is(:hover, .hov)')
+  const refocus = had && (had.dataset.id ? `li[data-id="${had.dataset.id}"]` : had.dataset.set ? `li[data-set="${had.dataset.set}"]` : had.dataset.lobbyNode ? `li[data-lobby-node="${had.dataset.lobbyNode}"]` : had.classList.contains('own-node') ? 'li.own-node' : null)
+  const inSpace = state.tasks.filter((t) => spaceOf(t.subject) === state.space)
+  renderCourseFilter()
+  const q = state.query.toLowerCase()
+  // the title, or the content once the search index is here (search.js)
+  const terms = Search.parseQuery(state.query)
+  const inContent = (t) => {
+    const d = searchUi.docs?.get(t.id)
+    return Boolean(d && terms.length && Search.matchDoc(d, terms))
+  }
+  const match = (t) => !q || `${t.title} ${t.source}`.toLowerCase().includes(q) || inContent(t)
+  const all = $('#search-all')
+  all.classList.toggle('hidden', !state.query.trim())
+  if (state.query.trim()) all.textContent = `Search all content for “${state.query.trim()}”`
+  const narrowed = Boolean(q)
+  const byId = new Map(state.tasks.map((t) => [t.id, t]))
+  const setIds = new Set(state.sets.map((s) => s.id))
+  // a set shows in its own space, and in any other space that holds some of its tasks
+  const groups = state.sets.filter(
+    (s) =>
+      (!state.course || s.course === state.course) &&
+      (spaceOf(s.subject) === state.space || (s.taskIds || []).some((id) => byId.has(id) && spaceOf(byId.get(id).subject) === state.space)),
+  )
+  // a set's head and its tasks ('' when a search leaves nothing of it). Lobby sets fold up by default; the other sets
+  // do too once the notebook is long (over 20 tasks here), so the column stays short. The set that is open now unfolds.
+  const roomy = inSpace.length <= 20
+  const block = (s, inTree) => {
+    const st = setStats(s)
+    const shown = st.tasks.filter((t) => spaceOf(t.subject) === state.space && match(t))
+    const titleHit = q && `${s.title} ${s.course}`.toLowerCase().includes(q)
+    if (narrowed && !shown.length && !titleHit) return ''
+    const open = (narrowed && shown.length > 0) || treeOpen('S:' + s.id, here.set === s.id || (!inTree && roomy))
+    const hide = hideScores(s)
+    // the average is over the graded tasks; the set view's total also gives the share of all its points
+    const meta = [`${st.done.length}/${st.tasks.length}${inTree ? '' : ' done'}`, !hide && st.avg != null ? `avg ${st.avg}%` : '', inTree ? '' : s.course, s.mode === 'exam' ? 'exam' : ''].filter(Boolean).join(' · ')
+    const toggle = `data-tree-toggle="S:${s.id}" data-open="${open ? 1 : 0}"`
+    let h = `<li class="set-head${s.tier === 'purple' ? ' purple' : ''}${inTree ? ' in-tree' : ''}${state.setView === s.id ? ' active' : ''}" data-set="${s.id}" tabindex="0">
+      <button type="button" class="caret" ${toggle} aria-expanded="${open}" aria-label="${open ? 'Hide' : 'Show'} the tasks of this set">▶</button>
+      <span class="s-title"${inTree ? ` title="${esc(s.title)}"` : ''}>${inTree ? ldot(s.level) + esc(treeSetLabel(s)) : esc(s.title)}</span>${inTree ? '' : `<span class="s-meta">${esc(meta)}</span>`}${rowRoll('Open the set', 'M5.5 4h8M5.5 8h8M5.5 12h8M2.5 4h.01M2.5 8h.01M2.5 12h.01', inTree ? esc(meta) : '')}</li>`
+    if (open) h += shown.map((t) => taskRow(t, s, inTree)).join('') || (narrowed ? '' : `<li class="set-empty" data-in-set="${s.id}">No tasks yet: drag tasks here</li>`)
+    return h
+  }
+  // under its topic a level set is named by its level (the topic is the row above); a renamed set keeps its name
+  const treeSetLabel = (s) => {
+    if (s.title !== Lobbies.setName(topicTitle(s.lobby, s.topic), s.level, s.setNo)) return s.title
+    const lv = Lobbies.isLevel(s.level) ? Lobbies.levelName(s.level) : Lobbies.levelShort(s.level)
+    return (String(s.level) === '2' && knownLobbies().find((l) => l.id === s.lobby)?.kind === 'purple' ? 'Level II' : lv) + (s.setNo > 1 ? ` · set ${s.setNo}` : '')
+  }
+  // Lobby › Topic › level sets, in the catalog's order; the branch of what is open now starts unfolded
+  // a Review task shows nothing of where it is from until it is graded
+  const curSet = state.setView ? state.sets.find((s) => s.id === state.setView) : reviewBlind(state.current) ? null : setOf(state.current ? rowOf(state.current.id) || state.current : null)
+  const here = { set: curSet?.id, lobby: curSet?.lobby || state.lobbyView, topic: curSet?.lobby ? curSet.topic : null }
+  const inLobby = groups.filter((s) => Lobbies.setKey(s))
+  const lobbyIds = [...new Set(inLobby.map((s) => s.lobby))]
+  const lobbyRank = (id) => {
+    const i = knownLobbies().findIndex((l) => l.id === id)
+    return i < 0 ? 1e3 : i
+  }
+  lobbyIds.sort((a, b) => lobbyRank(a) - lobbyRank(b) || a.localeCompare(b))
+  let html = ''
+  for (const lid of lobbyIds) {
+    const ls = inLobby.filter((s) => s.lobby === lid)
+    const cat = knownLobbies().find((l) => l.id === lid)
+    const topicRank = (tid) => {
+      const i = cat ? cat.topics.findIndex((t) => t.id === tid) : -1
+      return i < 0 ? 1e3 : i
+    }
+    const tids = [...new Set(ls.map((s) => s.topic))].sort((a, b) => topicRank(a) - topicRank(b) || a.localeCompare(b))
+    let inner = ''
+    const lOpen = treeOpen('L:' + lid, here.lobby === lid)
+    for (const tid of tids) {
+      const ts = ls.filter((s) => s.topic === tid).sort(Lobbies.bySetOrder)
+      const tOpen = treeOpen(`T:${lid}/${tid}`, here.lobby === lid && here.topic === tid)
+      const sets = ts.map((s) => block(s, true)).join('')
+      if (narrowed && !sets) continue
+      const tp = Lobbies.progressOf(ts.flatMap(tasksOf))
+      inner += `<li class="tree-head topic-node${here.lobby === lid && here.topic === tid ? ' here' : ''}" data-lobby-node="${esc(lid)}/${esc(tid)}" tabindex="0">
+        <button type="button" class="caret" data-tree-toggle="T:${esc(lid)}/${esc(tid)}" data-open="${tOpen || narrowed ? 1 : 0}" aria-expanded="${tOpen || narrowed}" aria-label="${tOpen ? 'Hide' : 'Show'} the sets of this topic">▶</button>
+        <span class="s-title">${esc(topicTitle(lid, tid))}</span>${rowRoll('Open the topic in its lobby', LOBBY_MARK, `${tp.done}/${tp.total}`)}</li>`
+      if (tOpen || narrowed) inner += sets
+    }
+    if (narrowed && !inner) continue
+    const lp = Lobbies.progressOf(ls.flatMap(tasksOf))
+    // the lobby's group in the sidebar: its rows on the area's tint, the lobby row with the area's tile
+    let g = `<li class="tree-head lobby-node${cat?.kind === 'purple' ? ' purple' : ''}${state.lobbyView === lid ? ' active' : ''}" data-lobby-node="${esc(lid)}" tabindex="0">
+      <button type="button" class="caret" data-tree-toggle="L:${esc(lid)}" data-open="${lOpen || narrowed ? 1 : 0}" aria-expanded="${lOpen || narrowed}" aria-label="${lOpen ? 'Hide' : 'Show'} the topics of this lobby">▶</button>
+      <span class="s-title"><span class="tile s" aria-hidden="true">${glyphHtml(lid)}</span>${cat?.kind === 'purple' ? '<span class="ldot purple" aria-hidden="true"></span>' : ''}${esc(lobbyTitle(lid))}</span>${rowRoll('Open the lobby', LOBBY_MARK, `${lp.done}/${lp.total}`)}</li>`
+    if (lOpen || narrowed) g += inner
+    const gcls = `grp a-${areaOf(lid)}${cat?.kind === 'purple' ? ' uni' : ''}`
+    g = g.replace(/<li([^>]*?)class="/g, `<li$1class="${gcls} `)
+    const end = g.lastIndexOf(`class="${gcls} `)
+    html += end < 0 ? g : g.slice(0, end) + `class="${gcls} grp-end ` + g.slice(end + `class="${gcls} `.length)
+  }
+  const ownSets = groups.filter((s) => !Lobbies.setKey(s))
+  const others = ownSets.map((s) => block(s, false)).join('')
+  const loose = state.course ? [] : inSpace.filter((t) => !(t.setId && setIds.has(t.setId)) && match(t))
+  if (html) {
+    // beside the lobbies, everything of one's own (own sets, personal copies, tasks in no set) is one row that
+    // stays folded until it is asked for, or until something in it is open
+    const n = ownSets.reduce((a, s) => a + tasksOf(s).filter((t) => spaceOf(t.subject) === state.space).length, 0) + loose.length
+    if (others || loose.length || !narrowed) {
+      const hereOwn = Boolean((curSet && !Lobbies.setKey(curSet)) || (state.current && !curSet))
+      const oOpen = narrowed || treeOpen('O:own', hereOwn)
+      const meta = [ownSets.length ? plural(ownSets.length, 'set', 'sets') : '', plural(n, 'task', 'tasks')].filter(Boolean).join(' · ')
+      html += `<li class="tree-head own-node" data-loose="1" tabindex="0" title="Your own sets, personal copies and tasks outside the lobbies">
+        <button type="button" class="caret" data-tree-toggle="O:own" data-open="${oOpen ? 1 : 0}" aria-expanded="${oOpen}" aria-label="${oOpen ? 'Hide' : 'Show'} your own sets and tasks">▶</button>
+        <span class="s-title">My own</span><span class="s-meta">${esc(meta)}</span></li>`
+      if (oOpen) {
+        html += others
+        if (loose.length) html += '<li class="loose-head" data-loose="1">Not in a set</li>' + loose.map((t) => taskRow(t, null)).join('')
+        else if (!others) html += '<li class="loose-empty" data-loose="1">New task and New set put your own work here</li>'
+      }
+    }
+  } else {
+    html += others
+    // "Not in a set" is also where tasks are dragged out of a set, so it stays unless a search hides everything
+    if (groups.length && !state.course && loose.length) html += `<li class="loose-head" data-loose="1">Not in a set</li>`
+    html += loose.map((t) => taskRow(t, null)).join('')
+  }
+  $('#task-list').innerHTML = html || emptyList(narrowed)
+  $('#task-list').removeAttribute('aria-busy')
+  renderSetsInProgress(groups)
+  if (refocus) $('#task-list').querySelector(refocus + (onPart ? ' ' + onPart : ''))?.focus({ preventScroll: true })
+  if (under) [...$('#task-list').children].find((li) => rowKey(li) === rowKey(under))?.classList.add('hov')
+  renderSelectBar()
+
+  const due = reviewInSpace().length
+  $('#review-count').innerHTML = `${due}<span class="sr-only"> to practise</span>`
+  $('#review-count').classList.toggle('hidden', !due)
+  if (state.reviewView) renderReview()
+  const graded = inSpace.filter((t) => t.lastScore != null && !hideScores(setOf(t)))
+  const n = inSpace.length
+  const word = inAssembly() ? ['document', 'documents'] : state.member ? ['task', 'tasks'] : ['page', 'pages']
+  if (graded.length) {
+    const pct = Math.round((100 * graded.reduce((a, t) => a + t.lastScore / (t.maxPoints || 12), 0)) / graded.length)
+    $('#stats').textContent = `${plural(n, ...word)} · ${graded.length} graded · ${pct}%`
+    $('#stats').title = `${plural(n, ...word)} in ${SPACE_NAME[state.space]}, ${graded.length} graded, average ${pct}%`
+  } else {
+    $('#stats').textContent = plural(n, ...word)
+    $('#stats').title = ''
+  }
+  syncSidebarToggle()
+  // a visitor's sidebar stays the editor's: Review and Progress join it once something here is graded
+  document.body.classList.toggle('no-grades', !state.member && !state.tasks.some((x) => x.lastScore != null))
+  if (state.member) renderClaudeMini()
+}
+
+// ---------------------------------------------------------------- sets: sidebar groups, set view, previous/next
+const LOCK = '<svg class="lock" viewBox="0 0 16 16" role="img" aria-label="Scored task"><path fill="currentColor" d="M5 7V5a3 3 0 0 1 6 0v2h.5c.83 0 1.5.67 1.5 1.5v5c0 .83-.67 1.5-1.5 1.5h-7A1.5 1.5 0 0 1 3 13.5v-5C3 7.67 3.67 7 4.5 7H5zm1.5 0h3V5a1.5 1.5 0 0 0-3 0v2z"/></svg>'
+// A page asks for hundreds of sets and their tasks: where each id sits is worked out once per list, not once per ask
+// (with a thousand tasks that was most of the work of opening Today). A list that has changed is indexed again.
+function finder(listOf) {
+  let of = null
+  let n = 0
+  let at = new Map()
+  return (id) => {
+    const list = listOf()
+    if (list !== of || list.length !== n) {
+      of = list
+      n = list.length
+      at = new Map(list.map((x, i) => [x.id, i]))
+    }
+    const x = list[at.get(id)]
+    return x?.id === id ? x : list.find((y) => y.id === id) || null
+  }
+}
+const rowOf = finder(() => state.tasks)
+const setById = finder(() => state.sets)
+const setOf = (t) => (t?.setId ? setById(t.setId) : null)
+const tasksOf = (set) => (set?.taskIds || []).map(rowOf).filter(Boolean)
+// an exam that has not been submitted keeps its scores out of sight
+const hideScores = (set) => Boolean(set && set.mode === 'exam' && !set.exam?.submittedAt)
+// the sets that are started and not finished, the latest work first: the short list above the notebook
+function renderSetsInProgress(groups) {
+  const host = $('#sets-progress')
+  if (!host) return
+  const rows = groups
+    .map((s) => {
+      const st = setStats(s)
+      const answered = st.tasks.filter((t) => t.lastScore != null || t.answered)
+      const at = st.tasks.reduce((m, t) => (String(t.gradedAt || t.updatedAt || '') > m ? String(t.gradedAt || t.updatedAt) : m), '')
+      return { s, done: st.done.length, total: st.tasks.length, started: answered.length, at }
+    })
+    .filter((x) => x.total && x.started && x.done < x.total && !(x.s.mode === 'exam' && x.s.exam?.submittedAt))
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .slice(0, 3)
+  host.classList.toggle('hidden', !rows.length)
+  host.innerHTML = rows.length
+    ? `<div class="eyebrow">Sets in progress</div><div class="splist">${rows
+        .map(({ s, done, total }) => {
+          const name = s.lobby ? `${topicTitle(s.lobby, s.topic)} · ${Lobbies.levelShort(s.level)}${s.setNo > 1 ? ` · set ${s.setNo}` : ''}` : s.title || 'Untitled set'
+          return `<a class="srow sp a-${s.lobby ? areaOf(s.lobby) : 'none'}${state.setView === s.id ? ' active' : ''}" href="#set=${esc(s.id)}" title="${esc(name)}: ${done} of ${total} done"><span class="tile s" aria-hidden="true">${(s.lobby ? glyphHtml(s.lobby) : '≡')}</span><span class="sn"><span class="st">${esc(name)}</span><span class="sbar" aria-hidden="true"><i style="width: ${Math.round((100 * done) / total)}%"></i></span></span><span class="m">${done}/${total}</span></a>`
+        })
+        .join('')}</div>`
+    : ''
+}
+function setStats(set) {
+  const tasks = tasksOf(set)
+  const graded = tasks.filter((t) => t.lastScore != null)
+  return {
+    tasks,
+    graded,
+    done: tasks.filter(Learning.isDone),
+    points: graded.reduce((a, t) => a + t.lastScore, 0),
+    max: tasks.reduce((a, t) => a + (Number(t.maxPoints) || 0), 0),
+    avg: graded.length ? Math.round((100 * graded.reduce((a, t) => a + t.lastScore / (t.maxPoints || 12), 0)) / graded.length) : null,
+  }
+}
+function statusOf(t, set) {
+  if (t.lastScore != null && !hideScores(set)) return ['graded', 'Graded']
+  if (t.checked) return ['checked', 'Checked']
+  if (t.answered) return ['progress', 'In progress']
+  return ['', 'Not started']
+}
+
+function taskRow(t, set, deep = false) {
+  if (Assembly.isDoc(t)) {
+    const classes = [state.current?.id === t.id && 'active', state.selected.has(t.id) && 'selected', 'doc-row'].filter(Boolean).join(' ')
+    return `<li data-id="${esc(t.id)}" data-loose="1" class="${classes}" tabindex="0">
+    <span class="t-title">${esc(t.title)}</span>
+    <span class="t-score none">${t.answered ? '' : 'Empty'}</span>
+    <span class="t-meta">Document · ${fmtDate(t.updatedAt)}</span>
+  </li>`
+  }
+  const hide = hideScores(set)
+  const scored = Sets.effectiveMode(t, set) === 'scored'
+  const sc = !hide && t.lastScore != null ? `${t.lastScore}/${t.maxPoints}` : t.stepErrors ? `${t.stepErrors} ✗` : '–'
+  const cls = !hide && t.lastScore != null ? scoreClass(t.lastScore, t.maxPoints) : sc === '–' ? 'none' : ''
+  const grading = gradingNow.has(t.id)
+  // the source is left out where the row above already says it (a lobby tree, a set of the same course)
+  const src = (t.source || '').trim()
+  const quietSrc = deep || (set && src && src === (set.course || '').trim())
+  const classes = [state.current?.id === t.id && !reviewBlind(t) && 'active', state.selected.has(t.id) && 'selected', set && 'in-set', set?.tier === 'purple' && !deep && 'purple-task', deep && 'deep']
+    .filter(Boolean)
+    .join(' ')
+  return `<li data-id="${esc(t.id)}" ${set ? `data-in-set="${esc(set.id)}"` : 'data-loose="1"'} class="${classes}" draggable="true" tabindex="0">
+    <span class="t-title">${scored ? LOCK : ''}${esc(t.title)}${t.partCount ? `<span class="parts-badge">${Number(t.partCount) || 0} parts</span>` : ''}</span>
+    <span class="t-score ${grading ? 'grading' : cls}">${grading ? 'Grading…' : esc(sc)}</span>
+    <span class="t-meta">${quietSrc ? '' : `${esc(t.source || t.subject)} · `}${fmtDate(t.updatedAt)}</span>
+  </li>`
+}
+
+const courseRank = (c) => {
+  const i = Sets.COURSES.indexOf(c)
+  return i < 0 ? 1000 : i
+}
+const byCourse = (a, b) => courseRank(a) - courseRank(b) || a.localeCompare(b)
+let drawCourses = null
+function renderCourseFilter() {
+  const sets = new Map()
+  for (const s of state.sets) {
+    const c = (s.course || '').trim()
+    if (c) sets.set(c, (sets.get(c) || 0) + 1)
+  }
+  const courses = [...sets.keys()].sort(byCourse)
+  // remembered for the next load, so the filter's place is kept from the first paint (index.html)
+  document.documentElement.classList.remove('cf-boot')
+  try {
+    localStorage.setItem('desq-courses', courses.length ? '1' : '')
+  } catch {}
+  if (state.course && !courses.includes(state.course)) state.course = ''
+  drawCourses ??= initFinder({
+    onCourse: (c) => {
+      state.course = c
+      renderList()
+    },
+  })
+  drawCourses(courses.map((name) => ({ name, sets: sets.get(name) })), state.course)
+}
+// suggestions for the course field: the YO courses, then any others already used
+function renderCourseList() {
+  const used = state.sets.map((s) => (s.course || '').trim()).filter((c) => c && !Sets.COURSES.includes(c))
+  $('#course-list').innerHTML = [...Sets.COURSES, ...new Set(used)].map((c) => `<option value="${esc(c)}">`).join('')
+}
+
+// the tasks picked in the sidebar, in sidebar order
+const orderedSelection = () => [...$('#task-list').querySelectorAll('li[data-id]')].map((li) => li.dataset.id).filter((id) => state.selected.has(id))
+function pickTask(id, range) {
+  if (range && state.lastPicked) {
+    const ids = [...$('#task-list').querySelectorAll('li[data-id]')].map((li) => li.dataset.id)
+    const [a, b] = [ids.indexOf(state.lastPicked), ids.indexOf(id)].sort((x, y) => x - y)
+    if (a >= 0 && b >= 0) ids.slice(a, b + 1).forEach((x) => state.selected.add(x))
+  } else if (state.selected.has(id)) state.selected.delete(id)
+  else state.selected.add(id)
+  state.lastPicked = id
+  renderList()
+}
+function renderSelectBar() {
+  const bar = $('#select-bar')
+  const ids = [...state.selected]
+  bar.classList.toggle('hidden', !ids.length)
+  if (!ids.length) return
+  const inSets = ids.some((id) => rowOf(id)?.setId)
+  bar.innerHTML =
+    `<span>${ids.length} selected</span>` +
+    '<button type="button" class="btn" data-act="make-set">Make a set from these</button>' +
+    (inSets ? '<button type="button" class="btn" data-act="ungroup">Take out of their set</button>' : '') +
+    '<button type="button" class="btn ghost" data-act="clear">Clear</button>'
+}
+
+// membership changes can be undone: the sets' task lists before the change are put back
+const membershipSnapshot = () => state.sets.map((s) => ({ id: s.id, taskIds: [...(s.taskIds || [])] }))
+async function restoreMembership(snap) {
+  const now = new Map((await store.listSets()).map((s) => [s.id, s]))
+  for (const s of snap) {
+    const cur = now.get(s.id)?.taskIds
+    if (!cur || JSON.stringify(cur) === JSON.stringify(s.taskIds)) continue
+    await store.setTasks(s.id, { remove: cur.filter((x) => !s.taskIds.includes(x)), add: s.taskIds.filter((x) => !cur.includes(x)), order: s.taskIds })
+  }
+  await loadTasks()
+  driveChanged()
+}
+async function changeMembership(message, fn) {
+  const snap = membershipSnapshot()
+  try {
+    await fn()
+  } catch (e) {
+    toast('Could not change the set: ' + e.message)
+  }
+  await loadTasks()
+  driveChanged()
+  if (message) toast(message, () => restoreMembership(snap))
+}
+// A ready-made set (a level set of a lobby) keeps its tasks and their order: nothing is dragged into it, out of it or
+// around in it. Changing one starts from a personal copy (copySet).
+// a set of a planned lobby is not ready-made yet: it holds one's own tasks
+const readyMade = (set) => Sets.isReadyMade(set) && !isPlanned(set.lobby)
+const READY_STAYS = 'A ready-made set stays as it is. To change it, open the set and copy it to My own.'
+// the ids that may move; says why when some may not
+function movable(ids) {
+  const ok = ids.filter((id) => !readyMade(setOf(rowOf(id))))
+  if (ok.length < ids.length) toast(READY_STAYS)
+  return ok
+}
+// take tasks out of whatever set they are in
+async function ungroup(ids) {
+  const bySet = new Map()
+  for (const id of ids) {
+    const sid = rowOf(id)?.setId
+    if (sid) bySet.set(sid, [...(bySet.get(sid) || []), id])
+  }
+  for (const [sid, list] of bySet) await store.setTasks(sid, { remove: list })
+}
+
+async function makeSetFrom(ids) {
+  ids = movable(ids)
+  if (!ids.length) return
+  const first = rowOf(ids[0])
+  const set = await store.createSet({ title: 'New set', subject: first?.subject || SPACES[state.space].defaultSubject, taskIds: ids })
+  state.selected.clear()
+  await loadTasks()
+  driveChanged()
+  await openSetView(set.id, { focusTitle: true })
+  toast(`Made a set of ${plural(ids.length, 'task', 'tasks')}.`, async () => {
+    await store.removeSet(set.id)
+    if (state.setView === set.id) closeTask()
+    await loadTasks()
+  })
+}
+
+// ---------------------------------------------------------------- lobbies
+// lobby-data/index.json (built from lobbies/ at deploy) lists every lobby; lobby-data/<id>.json holds its tasks.
+// A lobby is topics, each with level sets (I, II, III, mechanical). "Add" copies a lobby, a topic or one level set
+// into this notebook (signed in or not); "Update" adds only the pack tasks the notebook lacks, found by packRef, and
+// never touches a task that is already here.
+let catalog = null // the catalog once loaded, for the sidebar and the palette
+let catalogP = null
+// planned lobbies (lobby.json "status": "planned"): not public, no pages, not in the catalog; their titles still
+// name the sets that the Inbox and imports put in them, and their sets stay open for one's own tasks
+let planned = []
+function loadCatalog() {
+  catalogP = catalogP || Promise.all([
+    fetch(`${BASE}/lobby-data/index.json`, { cache: 'no-cache', signal: AbortSignal.timeout(20000) }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))),
+    fetch(`${BASE}/lobby-data/planned.json`, { cache: 'no-cache', signal: AbortSignal.timeout(20000) }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
+    fetch(`${BASE}/lobby-data/areas.json`, { cache: 'no-cache', signal: AbortSignal.timeout(20000) }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
+  ])
+    .then(([list, plan, areas]) => {
+      planned = Array.isArray(plan) ? plan : []
+      setAreas(areas)
+      return (catalog = list)
+    })
+    .catch((e) => { catalogP = null; throw e })
+  return catalogP
+}
+// every lobby a set may belong to: the live ones, then the planned ones
+const knownLobbies = () => [...(catalog || []), ...planned]
+const isPlanned = (id) => planned.some((l) => l.id === id)
+// the notebook's owner (signed in to their own notebook, or the local server) sees the planned lobbies as lobbies,
+// with an "in the making" tag: they open, hold his own sets and any tasks already written. Everyone else sees live ones only.
+const ownerView = () => Boolean(state.member && (isCloud() ? state.config?.isOwner === true : true))
+const lobbyData = new Map()
+const lobbyHere = new Set() // the lobbies whose data has come
+function loadLobby(id) {
+  if (!lobbyData.has(id)) {
+    const p = isPlanned(id)
+      ? ownerView() ? api('GET', `/api/planned-lobby/${encodeURIComponent(id)}`) : Promise.reject(new Error('no such lobby'))
+      : fetch(`${BASE}/lobby-data/${encodeURIComponent(id)}.json`, { cache: 'no-cache', signal: AbortSignal.timeout(20000) }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status === 404 ? 'no such lobby' : `HTTP ${r.status}`))))
+    lobbyData.set(id, p.then((l) => (lobbyHere.add(id), l), (e) => { lobbyData.delete(id); throw e }))
+  }
+  return lobbyData.get(id)
+}
+// a lobby with the notebook's own level sets in it: a set that names this lobby, topic and level but that the
+// lobby's files do not have (a planned lobby's sets are all like that) shows on its rung like a lobby set
+function withOwnSets(lobby) {
+  const topics = (lobby.topics || []).map((tp) => {
+    const have = new Set((tp.sets || []).map((ps) => Lobbies.packSetKey(lobby.id, tp.id, ps)))
+    const own = state.sets
+      .filter((s) => s.lobby === lobby.id && s.topic === tp.id && Lobbies.setKey(s) && !have.has(Lobbies.setKey(s)))
+      // its tasks stand in for the lobby's (refs: none are missing; renderLobbyView clears what addPlan would add)
+      .map((s) => ({ level: String(s.level), setNo: Number(s.setNo) > 1 ? Number(s.setNo) : 1, name: s.title || Lobbies.setName(tp.title, s.level, s.setNo), tasks: tasksOf(s).map((t) => ({ packRef: t.packRef || null, title: t.title })), refs: [], own: true }))
+    return own.length ? { ...tp, sets: [...(tp.sets || []), ...own].sort(Lobbies.bySetOrder) } : tp
+  })
+  return { ...lobby, topics }
+}
+// a lobby's intro in paragraphs: the first says why the lobby matters and stays in view; the rest opens on "About"
+// a text that comes in both languages; the CSS shows the one the app is in (areas.css, .by-lang)
+const byLang = (tag, en, fi) => (fi ? `<${tag} class="by-lang" lang="en" translate="no" data-auto>${en}</${tag}><${tag} class="by-lang" lang="fi" translate="no">${fi}</${tag}>` : en)
+const introHtml = (lobby, part) => {
+  const html = (md) => mini(part(introParas(md)))
+  return byLang('div', html(lobby.intro), lobby.introFi && html(lobby.introFi))
+}
+const introParas = (md) => String(md || '').split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean)
+const MAKING_TIP = 'In the making: not public yet. Your own tasks and sets are here; the lobby goes live once every topic has tasks.'
+const PLAN_TAG = `<span class="plantag" title="${MAKING_TIP}">in the making</span>`
+// where tasks of one's own come in for a topic that has none yet
+const inboxHint = (lid, tid) => `Drop task files into Desq/Inbox in Drive with <code>lobby: ${esc(lid)}</code>, <code>topic: ${esc(tid)}</code> and <code>level: m</code>, <code>m2</code>, <code>1</code>, <code>2</code> or <code>pink</code> (or <code>origin: yo</code> with its <code>source:</code>), and they land here.`
+const lobbyTitle = (id) => knownLobbies().find((l) => l.id === id)?.title || id
+const topicTitle = (lid, tid) => knownLobbies().find((l) => l.id === lid)?.topics.find((t) => t.id === tid)?.title || tid
+const haveRefs = () => new Set(state.tasks.map((t) => t.packRef).filter(Boolean))
+// a level as a small cap (I, II, III, M) before a name that says the rest; lvTag: the cap alone, read out by name
+const ldot = (level) => `<span class="lvcap s lv-${esc(level)}" aria-hidden="true">${esc(Lobbies.levelShort(level))}</span>`
+// a done cell's own facet shape (craft.css pv0..pv23), fixed by its set so it never changes between visits
+const cellShape = (id) => [...String(id)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % 24
+const lvTag = (level) => `<span class="lvcap s lv-${esc(level)}" title="${esc(Lobbies.levelName(level))}">${esc(Lobbies.levelShort(level))}</span>`
+const scoreOf = (p) => (p.firstAvg != null ? p.firstAvg : p.mechanical?.accuracy != null ? p.mechanical.accuracy : p.avg)
+
+// ---- the lobbies, in the space that is open (the lobbies are mathematics; a lobby can say space: 'physics')
+const lobbySpace = (l) => (l.space === 'physics' ? 'physics' : 'math')
+const spaceLobbies = (list) => (list || []).filter((l) => lobbySpace(l) === state.space)
+// ---- the area map: every area of the space, its lobbies in order (planned ones quiet), a cell per topic
+// a lobby's colour classes: its area, and .uni (purple) for a university lobby
+const areaCls = (l) => `a-${areaOf(l.id)}${l.kind === 'purple' ? ' uni' : ''}`
+// A lobby's card and its own band (the lobby and its topics) show the lobby's icon, the one it has everywhere else
+const bandTile = (l) => `<span class="tile l" aria-hidden="true">${lobbyIconHtml(l.id)}</span>`
+const tileOf = (l, size = '') => `<span class="tile${size ? ' ' + size : ''}" aria-hidden="true">${glyphHtml(l.id)}</span>`
+// a level's cap (I, II, III, M) and, with its name, a chip; levels are never shown as a bare dot
+const lvCap = (level, cls = '') => `<span class="lvcap lv-${esc(level)}${cls ? ' ' + cls : ''}" aria-hidden="true">${esc(Lobbies.levelShort(level))}</span>`
+const lvChip = (level, extra = '') => `<span class="lvchip lv-${esc(level)}">${lvCap(level)}<span>${esc(Lobbies.levelName(level))}${extra}</span></span>`
+// a topic's numbers in one lobby (catalog entry or full lobby): its sets, with pack tasks the notebook lacks
+function topicProgress(l, tp, refs = haveRefs()) {
+  const parts = (tp.sets || []).map((ps) => Lobbies.packSetProgress(ps, Lobbies.findNotebookSet(state.sets, Lobbies.packSetKey(l.id, tp.id, ps)), tasksOf, refs))
+  // the notebook's own level sets of this topic that the lobby's files lack (all of a planned lobby's)
+  const known = new Set((tp.sets || []).map((ps) => Lobbies.packSetKey(l.id, tp.id, ps)))
+  for (const s of state.sets) if (s.lobby === l.id && s.topic === tp.id && Lobbies.setKey(s) && !known.has(Lobbies.setKey(s))) parts.push({ rows: tasksOf(s), missing: 0, mech: Lobbies.isMechLevel(s.level) })
+  return Lobbies.sumProgress(parts)
+}
+// the lobbies of the space by area, in areas.json order; a lobby no area names goes into an area of its own
+function spaceAreas() {
+  const live = spaceLobbies(catalog || [])
+  const plan = ownerView() ? spaceLobbies(planned) : []
+  const byId = new Map([...plan.map((l) => [l.id, { ...l, planned: true }]), ...live.map((l) => [l.id, l])])
+  const out = []
+  const seen = new Set()
+  for (const a of areaList.filter((x) => x.space === state.space)) {
+    const lobbies = a.lobbies.map((id) => byId.get(id)).filter(Boolean)
+    lobbies.forEach((l) => seen.add(l.id))
+    if (lobbies.length) out.push({ id: a.id, title: a.title, lobbies })
+  }
+  for (const l of [...live, ...plan]) if (!seen.has(l.id)) out.push({ id: areaOf(l.id), title: l.title, lobbies: [byId.get(l.id)] })
+  return out
+}
+// the map's markup: a band per area with its lobbies; here: the lobby to mark (the one you are in)
+function mapHtml({ here = null } = {}) {
+  const refs = haveRefs()
+  const areas = spaceAreas()
+  if (!areas.length) return ''
+  return `<div class="amap">${areas.map((a) => {
+    // each area is one still lit panel in its own tone; the lobbies inside it are the glass buttons
+    const lead = a.lobbies.find((l) => !l.planned && l.kind !== 'purple') || a.lobbies.find((l) => l.kind !== 'purple') || a.lobbies[0]
+    const tone = Lit.toneOf(lead?.id, { space: state.space, uni: !!lead && lead.kind === 'purple' })
+    let done = 0
+    let total = 0
+    const live = a.lobbies.filter((l) => !l.planned)
+    const lobs = a.lobbies.map((l) => {
+      // a planned lobby (only the owner sees one) counts his own sets in it
+      const tps = (l.topics || []).map((tp) => topicProgress(l, tp, refs))
+      const d = tps.reduce((x, p) => x + p.done, 0)
+      const t = tps.reduce((x, p) => x + p.total, 0)
+      done += d
+      total += t
+      const cells = tps.map((p, i) => `<i class="${p.total && p.done === p.total ? 'c3' : p.done ? 'c2' : ''}" title="${esc(l.topics[i].title)}: ${p.total ? `${p.done} of ${p.total} done` : 'no tasks yet'}"></i>`).join('')
+      const uni = l.kind === 'purple'
+      const inner = `<span class="t">${uni ? tileOf(l, 's') : ''}<span>${esc(l.title)}</span></span><span class="f">${l.planned && !t ? '' : `<span class="cells" aria-hidden="true">${cells}</span>`}<span class="num">${l.planned ? PLAN_TAG : ''}${l.planned && !t ? '' : `${d}/${t}`}</span></span>`
+      const cls = `alob${uni ? ' uni' : ''}${l.planned ? ' planned' : ''}${t ? '' : ' no-tasks'}${here === l.id ? ' here' : ''}`
+      return `<a class="${cls}" href="#lobby=${esc(l.id)}" data-map-lobby="${esc(l.id)}"${here === l.id ? ' aria-current="true"' : ''}>${inner}<span class="sr-only">${l.planned ? ', in the making' : ''}, ${d} of ${t} tasks done</span></a>`
+    }).join('')
+    const meta = live.length || total ? `${done} of ${total} tasks` : 'In the making'
+    return `<section class="arow ${Lit.litCls(tone)} a-${esc(a.id)}${live.length ? '' : ' planned'}" style="${Lit.styleOf(tone)}" aria-label="${esc(a.title)}${live.length ? '' : ', in the making'}">${Lit.artHtml(tone)}<div class="ahead"><span class="tile" aria-hidden="true">${areaIconHtml(a.id)}</span><span><span class="n">${esc(a.title)}</span><span class="m">${esc(meta)}</span></span></div><div class="alobs">${lobs}</div></section>`
+  }).join('')}</div>`
+}
+// Today's map, the quiet one: every area a line, every lobby a small tile in its own tone. One colouring per situation:
+// not started (neutral), under way (a tint and a filling bar), done (the tone itself), planned (dotted), and the lobby
+// you are in (lifted, with its light). here: the ids of the lobbies in hand.
+function yourMapHtml(here = []) {
+  const refs = haveRefs()
+  const areas = spaceAreas()
+  if (!areas.length) return ''
+  return `<div class="ymap">${areas.map((a) => {
+    let done = 0
+    let total = 0
+    const lobs = a.lobbies.map((l) => {
+      const tps = (l.topics || []).map((tp) => topicProgress(l, tp, refs))
+      const d = tps.reduce((x, p) => x + p.done, 0)
+      const t = tps.reduce((x, p) => x + p.total, 0)
+      done += d
+      total += t
+      const uni = l.kind === 'purple'
+      const tone = Lit.toneOf(l.id, { space: state.space, uni })
+      const st = l.planned && !t ? 'planned' : t && d === t ? 'done' : d ? 'way' : 'todo'
+      const isHere = here.includes(l.id)
+      const say = st === 'planned' ? 'in the making, no tasks yet' : st === 'done' ? 'done' : `${d} of ${t} tasks done`
+      return `<a class="yl ${st}${uni ? ' uni' : ''}${isHere ? ' here' : ''}" href="#lobby=${esc(l.id)}" style="--yc: ${tone.base[1]}; --ya: ${tone.a}; --yd: ${tone.deep}; --p: ${t ? (d / t).toFixed(3) : 0}" title="${esc(`${l.title}: ${say}`)}"${isHere ? ' aria-current="true"' : ''}><span class="yl-n">${esc(l.title)}</span><span class="yl-m">${st === 'planned' ? 'no tasks' : st === 'done' ? 'done' : `${d}/${t}`}</span>${st === 'todo' ? '<span class="yl-go" aria-hidden="true">Start here →</span>' : ''}<i class="yl-bar" aria-hidden="true"><i></i></i><span class="sr-only">, ${say}${isHere ? ', you are here' : ''}</span></a>`
+    }).join('')
+    return `<div class="ya a-${esc(a.id)}"><div class="ya-h"><span class="tile" aria-hidden="true">${areaIconHtml(a.id)}</span><span class="ya-n">${esc(a.title)}</span><span class="ya-m">${total ? `${done}/${total}` : ''}</span></div><div class="ya-l">${lobs}</div></div>`
+  }).join('')}<p class="ymap-key" aria-hidden="true"><span><i class="todo"></i>not started</span><span><i class="way"></i>under way</span><span><i class="done"></i>done</span><span><i class="here"></i>you are here</span><span><i class="planned"></i>in the making</span></p></div>`
+}
+// the share of a lobby's tasks at each level, for the strip on its card
+function levelMix(l) {
+  const n = { m: 0, m2: 0, 1: 0, 2: 0, pink: 0 }
+  for (const tp of l.topics || []) for (const ps of tp.sets || []) n[ps.level] = (n[ps.level] || 0) + (ps.refs?.length || ps.tasks?.length || 0)
+  return Lobbies.LEVEL_ORDER.filter((lv) => n[lv]).map((lv) => `<i class="l-${lv}" style="flex:${n[lv]}"></i>`).join('')
+}
+// Cards (a card per lobby, grouped by area) or Map (all areas at once); Cards are the norm, the choice is remembered.
+// The map itself also lives on Today.
+// ---- Start or Continue: work is an answer or a grading. Having a lobby's tasks in the notebook is not work yet.
+const workedOn = (t) => Boolean(t.answered || t.lastScore != null || t.checked)
+// the lobbies with work in them
+function begunLobbies() {
+  const lobbyOfSet = new Map(state.sets.map((s) => [s.id, s.lobby]))
+  const out = new Set()
+  for (const t of state.tasks) if (workedOn(t)) out.add(lobbyOfSet.get(t.setId) || Lobbies.parsePackRef(t.packRef)?.lobby)
+  return out
+}
+const startWord = (begun) => (begun ? 'Continue' : 'Start')
+// The first time into a lobby, whatever was pressed, leads to the lobby's own page and its introduction. After that
+// (or once there is work in it) the button goes where it says. An address typed or shared opens what it names.
+function enterLobby(id, go) {
+  if (!id || state.lobbyView === id || LIntro.visited(id) || begunLobbies().has(id) || !knownLobbies().some((l) => l.id === id)) return go()
+  return openLobby(id)
+}
+const enterSet = (id) => enterLobby(state.sets.find((s) => s.id === id)?.lobby, () => openSetView(id))
+const enterTask = (id) => enterLobby(setOf(rowOf(id))?.lobby, () => openTask(id))
+const enterTopic = (lid, tid) => enterLobby(tid ? lid : null, () => openLobby(lid, tid || null))
+// Lobbies are cards (a card per lobby, grouped by area). The map view was taken away on 2026-12-18; mapHtml() still
+// draws the map for ⌘K.
+const lobbiesMode = () => 'cards'
+function lobbyCard(l, refs, begun) {
+  const p = Lobbies.lobbyProgress(l, state.sets, tasksOf, refs)
+  const inNb = state.sets.some((s) => s.lobby === l.id)
+  const pct = p.total ? Math.round((100 * p.done) / p.total) : 0
+  // per level: done of all, as chips with their cap
+  const lv = {}
+  for (const tp of l.topics || []) for (const ps of tp.sets || []) {
+    const pr = Lobbies.packSetProgress(ps, Lobbies.findNotebookSet(state.sets, Lobbies.packSetKey(l.id, tp.id, ps)), tasksOf, refs)
+    const x = (lv[ps.level] ||= { done: 0, total: 0 })
+    x.done += pr.done
+    x.total += pr.total
+  }
+  // the tier strip: one even column per level in the lobby (cap, a short bar in the level's colour, done of all), so the
+  // tiers read as a row of their own colours rather than a wrap of chips
+  const chips = Lobbies.LEVEL_ORDER.filter((k) => lv[k]?.total).map((k) => `<span class="lvt lv-${k}${lv[k].done === lv[k].total ? ' full' : ''}" title="${esc(Lobbies.levelName(k))}: ${lv[k].done} of ${lv[k].total} done" style="--p:${Math.round((100 * lv[k].done) / lv[k].total)}%">${lvCap(k)}<span class="num">${lv[k].done}<small>/${lv[k].total}</small></span><i aria-hidden="true"></i></span>`).join('')
+  // the next set: the first unfinished one in the notebook, in the lobby's order
+  let next = null
+  for (const tp of l.topics || []) {
+    for (const ps of tp.sets || []) {
+      const set = Lobbies.findNotebookSet(state.sets, Lobbies.packSetKey(l.id, tp.id, ps))
+      if (!set) continue
+      const pr = Lobbies.packSetProgress(ps, set, tasksOf, refs)
+      if (pr.total && pr.done < pr.total) {
+        next = { set, tp }
+        break
+      }
+    }
+    if (next) break
+  }
+  const uni = l.kind === 'purple'
+  // The card is a lit panel in the lobby's own tone (public/lit.js). It stays still; its name, its topics (the three
+  // in hand: the first ones not finished yet), the pill and "All topics" are the buttons.
+  const tone = Lit.toneOf(l.id, { space: state.space, uni })
+  const tps = (l.topics || []).map((tp) => ({ tp, pr: topicProgress(l, tp, refs) }))
+  const firstOpen = Math.max(0, Math.min(tps.findIndex((x) => !(x.pr.total && x.pr.done === x.pr.total)), tps.length - 3))
+  const rows = tps.slice(firstOpen, firstOpen + 3).map(({ tp, pr }) => `<a class="lit-row" href="#lobby=${esc(l.id)}/${esc(tp.id)}" data-lobby-topic="${esc(l.id)}/${esc(tp.id)}"><span class="dot${pr.total && pr.done === pr.total ? ' full' : pr.done ? ' part' : ''}" aria-hidden="true"></span><span class="t">${esc(tp.title)}</span><span class="n${pr.total ? '' : ' none'}">${pr.total ? `${pr.done} / ${pr.total}` : 'No tasks'}</span>${Lit.CHEV}</a>`).join('')
+  // (phones show the first half only: phone.css)
+  const eyeA = [uni ? 'University' : '', ...l.courses].filter(Boolean).map((x, i) => `<span${uni && i ? ' class="lc-size"' : ''}>${i ? ' · ' : ''}${esc(x)}</span>`).join('')
+  const eye = `${eyeA ? `<span>${eyeA}</span>` : ''}<span class="lc-size">${eyeA ? ' · ' : ''}${plural(l.topics.length, 'topic', 'topics')} · ${plural(l.taskCount, 'task', 'tasks')}</span>`
+  const go = startWord(begun.has(l.id))
+  const pill = next
+    ? `<a class="lit-pill lc-next" href="#set=${esc(next.set.id)}" data-set="${esc(next.set.id)}" title="${esc(`${go}: ${next.tp.title}`)}">${go}${Lit.CHEV}</a>`
+    : `<a class="lit-pill lc-next" href="#lobby=${esc(l.id)}" data-lobby-open="${esc(l.id)}">${inNb || (l.planned && !p.total) ? 'Open' : 'Start'}${Lit.CHEV}</a>`
+  // a lobby in the making says how far it is: a cell per topic, filled once the topic has tasks
+  const filled = tps.filter((x) => x.pr.total).length
+  const making = l.planned
+    ? `<div class="lc-make"><span class="cells" aria-hidden="true">${tps.map((x) => `<i${x.pr.total ? ' class="on"' : ''}></i>`).join('')}</span><span class="lc-of">${filled} of ${tps.length} topics have tasks</span></div>`
+    : ''
+  return `<div class="lobby-card ${Lit.litCls(tone)} ${areaCls(l)}${uni ? ' purple' : ''}${l.planned ? ' planned' : ''}" data-lobby="${esc(l.id)}" style="${Lit.styleOf(tone)}">${Lit.artHtml(tone)}
+    ${l.planned ? `<span class="lc-state" title="${MAKING_TIP}">In the making</span>` : ''}
+    <div class="lc-head"><span class="lc-eye">${eye}${uni ? '<span class="ldot purple" aria-hidden="true"></span>' : ''}</span>
+    <div class="lc-name">${bandTile(l)}<a class="lc-title lit-go" href="#lobby=${esc(l.id)}" data-lobby-open="${esc(l.id)}">${esc(l.title)}${l.planned ? '<span class="sr-only"> (in the making)</span>' : ''}${Lit.CHEV}</a></div>
+    <span class="lc-blurb">${esc(l.blurb)}</span></div>
+    ${rows ? `<div class="lit-glass">${rows}</div>` : ''}
+    ${chips ? `<div class="lc-lv">${chips}</div>` : ''}
+    ${making}
+    <div class="lc-foot">${pill}<a class="lit-go on-art" href="#lobby=${esc(l.id)}" data-lobby-open="${esc(l.id)}">All ${plural(l.topics.length, 'topic', 'topics')}${Lit.CHEV}</a><span class="sp"></span>${p.total && inNb ? `<span class="lc-done" title="${esc(`${p.done} of ${p.total} tasks done`)}">${pct}%</span>` : ''}</div>
+  </div>`
+}
+// A page that comes back with nothing changed keeps what it has: the browser does not take it apart and lay out the
+// same thing again. Returns whether anything was put in place.
+const putHtmls = new WeakMap() // element -> { html, first }
+function putHtml(el, html) {
+  const had = putHtmls.get(el)
+  if (had && had.html === html && el.firstChild && el.firstChild === had.first) return false
+  el.innerHTML = html
+  putHtmls.set(el, { html, first: el.firstChild })
+  return true
+}
+async function renderLobbies() {
+  const grid = $('#lobby-grid')
+  $('#lobbies-title').textContent = `${SPACE_NAME[state.space]} lobbies`
+  let list
+  try {
+    list = await loadCatalog()
+  } catch {
+    grid.innerHTML = '<p class="empty">The lobbies could not be loaded. Reload the page to try again.</p>'
+    return
+  }
+  const refs = haveRefs()
+  const begun = begunLobbies()
+  const mine = spaceLobbies(list)
+  const mode = lobbiesMode()
+  const areas = spaceAreas()
+  const nLobbies = areas.reduce((a, x) => a + x.lobbies.length, 0)
+  $('#lobbies-eyebrow').textContent = nLobbies ? `${SPACE_NAME[state.space]} · ${plural(areas.length, 'area', 'areas')} · ${plural(nLobbies, 'lobby', 'lobbies')}` : SPACE_NAME[state.space]
+  $('#lobbies-title').textContent = mode === 'map' && nLobbies ? 'The map' : inAssembly() ? 'Lobbies' : `${SPACE_NAME[state.space]} lobbies`
+  for (const b of document.querySelectorAll('#lobbies-mode [data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === mode))
+  $('#lobbies-mode').classList.toggle('hidden', !nLobbies)
+  $('#lobbies-view').dataset.mode = mode
+  if (!nLobbies) {
+    grid.innerHTML = inAssembly()
+      ? '<p class="note">Assembly has no lobbies of its own: it puts documents together from the answers and formulas you write in Mathematics and Physics. Their lobbies are in those spaces.</p>'
+      : `<p class="note">${SPACE_NAME[state.space]} is its own place, with its own tasks, sets and progress. There are no ${SPACE_NAME[state.space].toLowerCase()} lobbies in Desq yet: write or paste a task with ${state.member ? 'New task' : 'New page'}, and group tasks with New set.</p>`
+  } else if (mode === 'map') {
+    grid.innerHTML = mapHtml()
+  } else {
+    const jump = areas.length > 1 ? `<nav class="area-jump" aria-label="Areas">${areas.filter((a) => a.lobbies.length).map((a) => `<button type="button" data-area-jump="${esc(a.id)}">${esc(a.title)}</button>`).join('')}</nav>` : ''
+    putHtml(grid, jump + areas.map((a) => {
+      const live = a.lobbies
+      if (!live.length) return ''
+      const p = live.map((l) => Lobbies.lobbyProgress(l, state.sets, tasksOf, refs)).reduce((a, x) => ({ done: a.done + x.done, total: a.total + x.total }), { done: 0, total: 0 })
+      const pct = p.total ? Math.round((100 * p.done) / p.total) : 0
+      return `<section class="asec a-${esc(a.id)}${live.some((l) => !l.planned) ? '' : ' planned'}"><div class="asec-h"><span class="tile" aria-hidden="true">${areaIconHtml(a.id)}</span><div><h2>${esc(a.title)}</h2><p class="muted small">${plural(live.length, 'lobby', 'lobbies')} · ${p.done} of ${p.total} tasks done${a.lobbies.some((l) => l.planned) ? ` · ${a.lobbies.filter((l) => l.planned).length} in the making` : ''}</p></div><span class="asec-bar"><span class="bar area"><i style="width:${pct}%"></i></span><span class="num">${pct}%</span></span></div>
+        <div class="lcards">${live.map((l) => lobbyCard(l, refs, begun)).join('')}</div></section>`
+    }).join(''))
+  }
+  grid.removeAttribute('aria-busy')
+  $('#lobbies-view .legend').classList.toggle('hidden', !mine.length && !nLobbies)
+  renderSortOffer()
+}
+
+// ---- opening one lobby task (the Start page's ready tasks, Today's "Start task k"): its level set comes along, so
+// the task sits where "Add" would put it and the lobby's progress counts it
+async function openPackTask(lobbyId, packRef) {
+  const have = state.tasks.find((t) => t.packRef === packRef)
+  if (have) return openTask(have.id)
+  let lobby
+  try {
+    lobby = await loadLobby(lobbyId)
+  } catch (e) {
+    return toast(`That lobby could not be loaded (${e.message}).`)
+  }
+  for (const tp of lobby.topics) {
+    for (const ps of tp.sets) {
+      if (!ps.tasks.some((t) => t.packRef === packRef)) continue
+      await flushSave()
+      const [p] = Lobbies.addPlan(lobby, state.sets, state.tasks, { topic: tp.id, level: ps.level, setNo: ps.setNo || 1 })
+      if (p?.missing.length) {
+        try {
+          const set = p.set || (await store.createSet(p.create))
+          for (const t of p.missing) await store.create(Lobbies.taskBody(lobby, p.ps, t, set.id))
+        } catch (e) {
+          return toast('Could not open the task: ' + e.message)
+        }
+        await loadTasks()
+        driveChanged()
+      }
+      const t = state.tasks.find((x) => x.packRef === packRef)
+      return t ? openTask(t.id) : toast('Could not open the task.')
+    }
+  }
+  toast('That task is not in the lobby any more.')
+}
+
+// ---- the home: Start (not signed in) or Today (signed in)
+// The progress docs (every task's gradings in short), kept while the notebook's task list is unchanged: switching
+// space or coming back home asked the server for all of them each time (4–5 s on a large notebook, 2026-12-18).
+// Any save, grading or import changes the task list's rows, and the next call fetches afresh.
+const progressMemo = { key: '', p: null, here: false }
+function progressDocs() {
+  const key = JSON.stringify(state.tasks)
+  if (progressMemo.p && progressMemo.key === key) return progressMemo.p
+  progressMemo.key = key
+  progressMemo.here = false
+  const p = store.progressData()
+  p.then(
+    () => progressMemo.p === p && (progressMemo.here = true),
+    () => progressMemo.p === p && (progressMemo.p = null),
+  )
+  return (progressMemo.p = p)
+}
+// whether Today and Progress can be drawn from what is here already
+const progressReady = () => Boolean(catalog && progressMemo.p && progressMemo.here && progressMemo.key === JSON.stringify(state.tasks))
+const homeUi = { token: 0 }
+
+// ---- the header band's picture (public/bands.js). A home render keeps the band that is up when it is of the same
+// space: its picture goes on (no second entry animation, no empty frame) and only the text and cards around it change.
+const bandUi = { h: {}, ro: null }
+function bandGeometry(band) {
+  const box = band.getBoundingClientRect()
+  const text = [...band.children].find((c) => !c.matches('.band-art, .goal, .demo, .card'))
+  const card = band.querySelector(':scope > .goal, :scope > .demo')
+  let right = 0
+  // the text's own right edge: where its words end (the boxes holding them may be wider)
+  const range = document.createRange()
+  for (const el of text ? text.querySelectorAll('h1, p, .row > *') : []) {
+    range.selectNodeContents(el)
+    right = Math.max(right, range.getBoundingClientRect().right - box.left)
+  }
+  const from = right ? right + 40 : box.width * 0.42
+  const to = card && card.offsetParent ? card.getBoundingClientRect().left - box.left - 24 : box.width - 24
+  return { w: box.width, h: box.height, from, to }
+}
+// onRead: what else has to read the page, done while its layout is known and before the picture changes it
+function paintBand(band, { still = false, onRead = null } = {}) {
+  if (!band || !['math', 'physics'].includes(state.space)) return
+  // the visitor's start band leaves no gap between its words and the example: the graph is drawn in the example
+  // card itself (Bands.demoPlot), the band keeps only its dots
+  if (band.classList.contains('hero') && state.space === 'math') return band.querySelector(':scope > .band-art')?.remove()
+  const g = bandGeometry(band)
+  onRead?.()
+  const old = band.querySelector(':scope > .band-art')
+  if (old && old.dataset.space === state.space) {
+    const k = JSON.parse(old.dataset.g || '{}')
+    // close enough: keep the picture as it is (its animation runs on)
+    if (Math.abs(k.w - g.w) < 24 && Math.abs(k.h - g.h) < 24 && Math.abs(k.from - g.from) < 48 && Math.abs(k.to - g.to) < 48) return
+  }
+  const t = document.createElement('template')
+  t.innerHTML = Bands.art(state.space, { ...g, still: still || Boolean(old && performance.now() - Number(old.dataset.at || 0) > 1600) })
+  const svg = t.content.firstElementChild
+  if (!svg) return
+  svg.dataset.space = state.space
+  svg.dataset.g = JSON.stringify({ w: g.w, h: g.h, from: g.from, to: g.to })
+  svg.dataset.at = old?.dataset.at || String(performance.now())
+  if (old) old.replaceWith(svg)
+  else band.prepend(svg)
+  if (!band.classList.contains('waiting')) bandUi.h[state.space] = Math.round(g.h)
+  // a resize (the window, the sidebar, the goal card wrapping) draws it again (without the entry once that is over)
+  if (!bandUi.ro) bandUi.ro = new ResizeObserver((es) => es.forEach((e) => e.target.isConnected && paintBand(e.target)))
+  bandUi.ro.observe(band)
+}
+// Puts a home page in place. The band of the same space that is already up stays (with its picture); everything
+// else is replaced.
+// Today comes back unchanged most of the time: then the page is left as it is (keep).
+// first: more that is written into the new page (Today's map); what it returns runs once the page is laid out.
+function setHome(host, html, { keep = false, first = null } = {}) {
+  const had = putHtmls.get(host)
+  if (keep && had && had.html === html && host.firstChild && host.firstChild === had.first) {
+    first?.()?.()
+    return
+  }
+
+  const t = document.createElement('template')
+  t.innerHTML = html
+  const nb = t.content.querySelector(':scope > .hello, :scope > .hero')
+  const ob = host.querySelector(':scope > .hello, :scope > .hero')
+  const art = ob?.querySelector(':scope > .band-art')
+  requestAnimationFrame(tintScreen)
+  if (nb && ob && art && art.dataset.space === state.space && ob.classList.contains('hello') === nb.classList.contains('hello')) {
+    for (const c of [...ob.childNodes]) if (c !== art) c.remove()
+    ob.append(...nb.childNodes)
+    for (const a of [...ob.attributes]) if (!nb.hasAttribute(a.name)) ob.removeAttribute(a.name)
+    for (const a of [...nb.attributes]) ob.setAttribute(a.name, a.value)
+    for (const c of [...host.childNodes]) if (c !== ob) c.remove()
+    const kids = [...t.content.childNodes]
+    const i = kids.indexOf(nb)
+    ob.before(...kids.slice(0, i))
+    ob.after(...kids.slice(i + 1))
+    putHtmls.set(host, { html, first: host.firstChild })
+    paintBand(ob, { onRead: first?.() })
+    return
+  }
+  host.replaceChildren(t.content)
+  putHtmls.set(host, { html, first: host.firstChild })
+  paintBand(host.querySelector(':scope > .hello, :scope > .hero'), { onRead: first?.() })
+}
+// Today (welcome back, the plan, your map) is the home of anyone with work in the notebook; the introduction (Start)
+// is for a visitor whose notebook is still empty
+const showToday = () => state.member || state.tasks.length > 0
+async function renderHome() {
+  const token = ++homeUi.token
+  const host = $('#home-body')
+  // the home of the space being left must not stay up while this one loads (Assembly's yellow lines showed in the
+  // Mathematics band for a moment): its band comes first, empty, with this space's own lattice, and stays put
+  if (host.dataset.space !== state.space) {
+    host.dataset.space = state.space
+    if (!inAssembly()) setHome(host, `<div class="${showToday() ? `hello${helloLit().cls}` : 'hero'} waiting" aria-hidden="true" style="${showToday() ? helloLit().style.replace(/^ style="|"$/g, '') : ''}${bandUi.h[state.space] ? `;min-height: ${bandUi.h[state.space]}px` : ''}">${showToday() ? helloLit().art : ''}</div>${showToday() ? '<div class="home-wait" role="status" aria-label="Loading your plan"><i></i><i></i><i></i></div>' : ''}`)
+  }
+  if (inAssembly()) await AssemblyUi.renderHome(host, () => token === homeUi.token && inAssembly())
+  else if (showToday()) await renderToday(host, token)
+  else await renderStart(host, token)
+  if (token === homeUi.token) host.removeAttribute('aria-busy')
+  applySpaceLabels()
+  renderCrumb()
+}
+
+// Start: the math-editor software for visitors. The demo shows what a checked answer looks like (an example, said so).
+const DEMO = [
+  ['ok', 'x³ − 4x ≥ 0', 'OK', 'The inequality as given.'],
+  ['ok', 'x(x − 2)(x + 2) ≥ 0', 'OK', 'Factored correctly.'],
+  ['warn', 'x ≥ 2', 'Check', 'Solutions lost: −2 ≤ x ≤ 0 also satisfies the previous line.'],
+  ['ok', '−2 ≤ x ≤ 0 ∨ x ≥ 2', 'OK', 'Equivalent to step 2.'],
+]
+// the Physics space shows a physics answer (the same one as the introduction page), not the inequality
+const DEMO_PHYS = [
+  ['ok', 'v² = v₀² + 2as', 'OK', 'Constant acceleration; time is not needed.'],
+  ['ok', 'a = (v² − v₀²) / 2s', 'OK', 'Solved for a correctly.'],
+  ['ok', 'a = (0 − 25²) / (2 · 50) m/s²', 'OK', 'Values substituted.'],
+  ['warn', 'a = 6.25 m/s²', 'Check', 'Sign lost: the line above gives −6.25 m/s².'],
+]
+// four ready tasks: the first task of these topics, one per area (whatever the lobbies hold today)
+const READY = [['algebra-1', 'inequalities'], ['trig-1', null], ['algebra-2', null], ['proof', null]]
+async function readyTasks() {
+  const out = []
+  for (const [lid, tid] of READY) {
+    try {
+      const l = await loadLobby(lid)
+      const tp = (tid && l.topics.find((t) => t.id === tid)) || l.topics[0]
+      const ps = tp?.sets.find((s) => String(s.level) === '1') || tp?.sets[0]
+      const t = ps?.tasks[0]
+      if (t) out.push({ lobby: l, tp, ps, t })
+    } catch {}
+  }
+  return out
+}
+async function renderStart(host, token) {
+  const isMath = state.space === 'math'
+  const demo = (isMath ? DEMO : DEMO_PHYS).map(([st, f, w, m]) => `<div class="dstep ${st === 'warn' ? 'warn' : ''}"><span class="mk ${st}" aria-hidden="true"></span><div><div class="fm f">${esc(f)}</div><div class="msg"><b>${w}</b> · ${esc(m)}</div></div></div>`).join('')
+  const m = modKey()
+  const head = `<div class="hero"><span class="hero-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+    <div class="hc"><p class="eyebrow">${SPACE_NAME[state.space]} · exam-style notebook · free, no account</p>
+      <h1>Write the solution.<br>Every step gets checked.</h1>
+      <p class="lead">Type in the matriculation exam's editor. SymPy compares each step with the one before it, and Claude grades the whole answer when you ask.</p>
+      <div class="row hero-acts"><button type="button" class="btn primary lg" data-home-act="blank">${ic('plus')}New blank page</button>${isMath ? '<button type="button" class="btn lg" data-home-act="sample">Open the sample</button>' : ''}<span class="hero-free">Free, no account</span><a class="lnk hero-intro" href="welcome.html">Introduction →</a></div>
+      <p class="keys-line">Formulas with <kbd>Ctrl</kbd> <kbd>E</kbd> · search with <kbd>${m} K</kbd> · nothing leaves this browser until you check or grade</p></div>
+    <div class="card demo hc" role="figure" aria-label="Example: how a checked answer looks"><div class="dh"><span class="eyebrow">Example answer</span><span class="grow"></span><span class="pill ok">${ic('ok')}3 OK</span><span class="pill warn">${ic('warn')}1 to check</span></div>${isMath ? `<div class="demo-plot">${Bands.demoPlot()}</div>` : ''}<div class="db">${demo}</div></div></div>`
+  setHome(host, head + '<div class="cols" id="start-cols"></div>')
+  let list = []
+  try {
+    list = spaceLobbies(await loadCatalog())
+  } catch {}
+  const ready = isMath ? await readyTasks() : []
+  if (token !== homeUi.token) return
+  startUi.ready = ready
+  const cards = ready.map(({ lobby, ps, t }, i) => {
+    const mode = Lobbies.levelMode(lobby.kind, ps.level)
+    return `<button type="button" class="qcard a-${areaOf(lobby.id)}" data-ready="${i}">
+      <span class="qm"><span class="tile s" aria-hidden="true">${glyphHtml(lobby.id)}</span><span>${ldot(ps.level)}${esc(lobby.title)} · ${esc(t.maxPoints)} p${mode === 'scored' ? ' · scored' : ''}</span></span>
+      <span class="qt">${esc(t.title)}</span><span class="qs">${byLang('span', richText(t.promptMd || ''), t.promptFiMd && richText(t.promptFiMd))}</span><span class="qo">Open →</span></button>`
+  }).join('')
+  $('#start-cols').innerHTML = `<section><div class="sech"><h2>Start from a task</h2><span class="muted small">opens straight in the editor</span><span class="grow"></span>${list.length ? '<a class="lnk small" href="#lobbies">All lobbies →</a>' : ''}</div>
+      ${cards ? `<div class="qgrid">${cards}</div>` : `<p class="note">${isMath ? 'The ready tasks could not be loaded. A blank page works.' : 'Physics pages work today: open a blank page and write. There are no physics lobbies in Desq yet.'}</p>`}</section>`
+}
+const startUi = { ready: [] }
+
+// ---- Today: a restrained game layer. Points, done/total and levels only: no streaks, no confetti, no XP.
+const GOAL_KEY = 'desq-goal'
+function weeklyGoal() {
+  try {
+    const n = Number(localStorage.getItem(GOAL_KEY))
+    return n >= 1 && n <= 200 ? Math.round(n) : 10
+  } catch {
+    return 10
+  }
+}
+const startOfWeek = (d = new Date()) => {
+  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate())
+  x.setDate(x.getDate() - ((x.getDay() + 6) % 7)) // Monday
+  return x
+}
+const dayKey = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+const pctOf = (p, max) => Math.round((100 * p) / (max || 12))
+// the first name from the Google sign-in, if this browser has it (auth.remember keeps it)
+function firstName() {
+  try {
+    return state.config?.user ? localStorage.getItem('desq-name') || '' : ''
+  } catch {
+    return ''
+  }
+}
+// pips for a set: done (≥ 75% ok, else warn), the one in hand (now), the rest empty
+const pipsHtml = (set, nowId) => {
+  const ts = set ? tasksOf(set) : []
+  if (!ts.length || ts.length > 16) return ''
+  return `<span class="pips" aria-hidden="true">${ts.map((t) => `<i class="${t.id === nowId ? 'now' : t.lastScore != null ? (pctOf(t.lastScore, t.maxPoints) >= 75 ? 'ok' : 'warn') : ''}"></i>`).join('')}</span>`
+}
+const setLabel = (set) => (set?.lobby ? `${lobbyTitle(set.lobby)} · ${Lobbies.levelShort(set.level)}${set.setNo > 1 ? ` · set ${set.setNo}` : ''}` : set?.title || '')
+// the catalog's pack sets of the lobbies this notebook has, in order, with their progress
+function packSetsInNotebook(cat) {
+  const refs = haveRefs()
+  const out = []
+  for (const l of spaceLobbies(cat)) {
+    if (!state.sets.some((s) => s.lobby === l.id)) continue
+    for (const tp of l.topics) {
+      for (const ps of tp.sets) {
+        const set = Lobbies.findNotebookSet(state.sets, Lobbies.packSetKey(l.id, tp.id, ps))
+        out.push({ l, tp, ps, set, pr: Lobbies.packSetProgress(ps, set, tasksOf, refs) })
+      }
+    }
+  }
+  return out
+}
+// Today's first step: a lit panel in the colours of the lobby it belongs to (or of the space); only its pill is a button
+// the greeting band as a lit panel in the space's own tone (Assembly keeps its paper band)
+const helloLit = () => {
+  if (!['math', 'physics'].includes(state.space)) return { cls: '', style: '', art: '' }
+  const tone = Lit.toneOf(null, { space: state.space })
+  return { cls: ` ${Lit.litCls(tone)}`, style: ` style="${Lit.styleOf(tone)}"`, art: Lit.artHtml(tone) }
+}
+const litQuest = (tone, cls, k, title, meta, pips, go, attrs) => `<div class="quest first ${Lit.litCls(tone)} ${cls}" style="${Lit.styleOf(tone)}">${Lit.artHtml(tone)}<span class="k">${k}</span><b>${esc(title)}</b><span class="muted small">${esc(meta)}</span>${pips}<button type="button" class="lit-pill" ${attrs}>${go}${Lit.CHEV}</button></div>`
+const isUniLobby = (id) => !!id && [...(catalog || []), ...(planned || [])].some((l) => l.id === id && l.kind === 'purple')
+// ---- quiet notes on Today (public/nudges.js): one slim line, on by default, Settings → Reminders
+const nudgeUi = { ctx: null, note: null }
+const readJson = (key) => {
+  try {
+    return JSON.parse(localStorage.getItem(key) || 'null')
+  } catch {
+    return null
+  }
+}
+const nudgePrefs = () => Nudges.cleanPrefs(readJson(Nudges.PREFS_KEY))
+const nudgeQuiet = () => readJson(Nudges.QUIET_KEY) || {}
+function setNudgePrefs(patch) {
+  setPref(Nudges.PREFS_KEY, JSON.stringify({ ...nudgePrefs(), ...patch }))
+  if (state.view === 'empty') renderHome()
+}
+function nudgeContext({ mine, due, cont, contGo, next, path, gradings, thisWeek, goal }) {
+  const open = (t) => !hideScores(setOf(t)) && !examSet(t)
+  const fixes = mine
+    .filter((t) => open(t) && t.lastScore != null && !Learning.isDone(t) && !Learning.isMechanical(t, setOf(t)))
+    .map((t) => ({ id: t.id, title: t.title, points: t.lastScore, max: Number(t.maxPoints) || 12, at: t.gradedAt || t.first?.at || t.updatedAt }))
+    .filter((f) => f.points >= f.max / 2 && f.at)
+    .sort((a, b) => String(b.at).localeCompare(String(a.at)))
+  const ungraded = mine.filter((t) => open(t) && t.answered && t.lastScore == null && t.updatedAt).map((t) => ({ id: t.id, title: t.title, at: t.updatedAt })).sort((a, b) => String(b.at).localeCompare(String(a.at)))
+  const nearSets = path.filter((x) => x.set && x.pr.total && x.pr.done > 0 && x.pr.done < x.pr.total).map((x) => ({ id: x.set.id, label: `${x.tp.title} · ${Lobbies.levelShort(x.ps.level)}`, left: x.pr.total - x.pr.done })).sort((a, b) => a.left - b.left)
+  const lastAt = gradings.reduce((m, { g }) => (String(g.at) > m ? String(g.at) : m), '')
+  return {
+    review: due.map((r) => ({ skill: r.skill, task: { id: r.task.id } })),
+    fixes,
+    ungraded,
+    nearSets,
+    week: { count: thisWeek.length, goal },
+    cont: cont ? { id: cont.id, title: cont.title, fresh: contGo === 'Start' } : null,
+    idleDays: lastAt ? (Date.now() - new Date(lastAt)) / 864e5 : 0,
+    next: next ? { key: `${next.l.id}/${next.tp.id}/${next.ps.level}`, label: `${next.tp.title} · ${Lobbies.levelShort(next.ps.level)}`, href: next.set ? `#set=${next.set.id}` : `#lobby=${next.l.id}/${next.tp.id}` } : null,
+  }
+}
+const nudgeHtml = (n) =>
+  `<div class="nudge" role="status" data-nudge-id="${esc(n.id)}"><i class="dot" aria-hidden="true"></i><span class="nt"><b>${esc(n.text)}</b>${n.detail ? `<span class="nd">${esc(n.detail)}</span>` : ''}</span><button type="button" class="btn primary small nb go" data-nudge="go">${esc(n.act)}</button><button type="button" class="nb later" data-nudge="later">Not today</button></div>`
+async function onNudge(kind) {
+  const n = nudgeUi.note
+  if (!n) return
+  setPref(Nudges.QUIET_KEY, JSON.stringify(Nudges.handle(nudgeQuiet(), n.id, { later: kind === 'later' })))
+  nudgeUi.note = null
+  const el = $('#home-body .nudge')
+  if (kind === 'later') {
+    if (el) {
+      el.classList.add('out')
+      el.closest('.hello-l')?.classList.remove('has-nudge')
+      setTimeout(() => el.remove(), stillOn() ? 0 : 260)
+    }
+    return
+  }
+  const go = n.go || {}
+  if (go.review) return startReview(go.review)
+  if (go.task) return enterTask(go.task)
+  if (go.set) return openSetView(go.set)
+  if (go.href) goLink(go.href.slice(1))
+}
+// the browser notification, when chosen: at most once a day, only while Desq is open but out of sight
+function nudgeDevice() {
+  const p = nudgePrefs()
+  if (!p.on || !p.device || !nudgeUi.ctx || !document.hidden || typeof Notification === 'undefined' || Notification.permission !== 'granted') return
+  const q = nudgeQuiet()
+  const today = Nudges.dayOf()
+  if (q.notified === today) return
+  const n = Nudges.pickNudge(nudgeUi.ctx, { prefs: p, quiet: q })
+  if (!n) return
+  setPref(Nudges.QUIET_KEY, JSON.stringify({ ...q, notified: today }))
+  try {
+    const note = new Notification('Desq', { body: `${I18n.t(n.text)}${n.detail ? ` · ${I18n.t(n.detail)}` : ''}`, tag: 'desq-nudge', silent: true })
+    note.onclick = () => {
+      window.focus()
+      nudgeUi.note = n
+      onNudge('go')
+      note.close()
+    }
+  } catch {}
+}
+async function setNudgeDevice(on) {
+  if (!on) return setNudgePrefs({ device: false })
+  if (typeof Notification === 'undefined') return toast('This browser has no notifications. The note on Today stays.')
+  const got = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission().catch(() => 'denied')
+  if (got !== 'granted') return toast('The browser did not allow notifications. The note on Today stays.')
+  setNudgePrefs({ device: true })
+}
+document.addEventListener('visibilitychange', () => document.hidden && setTimeout(nudgeDevice, 60e3))
+setInterval(nudgeDevice, 10 * 60e3)
+
+async function renderToday(host, token) {
+  const space = state.space
+  const mine = state.tasks.filter((t) => spaceOf(t.subject) === space)
+  let docs = []
+  let cat = []
+  try {
+    ;[docs, cat] = await Promise.all([progressDocs().catch(() => []), loadCatalog().catch(() => [])])
+  } catch {}
+  if (token !== homeUi.token || !showToday()) return
+  docs = docs.filter((d) => spaceOf(d.subject) === space && !hideScores(setOf(rowOf(d.id) || d)))
+  const name = firstName()
+  if (!mine.length) {
+    setHome(host, `<div class="hello${helloLit().cls}"${helloLit().style}>${helloLit().art}<div><h1>${space === 'physics' ? 'Physics' : name ? `Welcome, ${esc(name)}` : 'Welcome'}</h1><p class="muted">${space === 'physics' ? 'Its own place: separate tasks, sets and progress.' : 'Your notebook is empty. Start with a lobby set or a task of your own.'}</p></div></div>
+      <div class="plan">${litQuest(Lit.toneOf(null, { space }), 'a-none', 'Start', `New ${space === 'physics' ? 'physics ' : ''}task`, `Write or paste a task; the editor takes formulas${space === 'physics' ? ', units and vectors' : ''}`, '', 'Open a blank page', 'data-home-act="blank"')}
+      <div class="quest a-none"><span class="k">Explore</span><b>${SPACE_NAME[space]} lobbies</b><span class="muted small">${spaceLobbies(cat).length ? 'Whole areas, topic by topic, level by level' : 'No physics lobbies yet'}</span><a class="go qgo" href="#lobbies">See the lobbies${Lit.CHEV}</a></div>${Today.vizWindowHtml(Today.vizTiles())}</div>
+      <p class="note" style="margin-top: 16px">Nothing graded in ${SPACE_NAME[space]} yet. Your map, milestones and activity appear here after the first graded task.</p>`)
+    Today.paintPictures(host)
+    Today.bindLight(host)
+    return
+  }
+  // the week: gradings since Monday, one dot per day
+  const week0 = startOfWeek()
+  const gradings = docs.flatMap((d) => d.gradings.map((g) => ({ d, g })))
+  const thisWeek = gradings.filter(({ g }) => new Date(g.at) >= week0)
+  const goal = weeklyGoal()
+  const graded = new Set(thisWeek.map(({ g }) => dayKey(new Date(g.at))))
+  const today = dayKey(new Date())
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(week0)
+    d.setDate(d.getDate() + i)
+    const k = dayKey(d)
+    return `<i class="${[graded.has(k) ? 'on' : '', k === today ? 'now' : ''].join(' ').trim()}" title="${d.toLocaleDateString('en-GB', { weekday: 'long' })}${graded.has(k) ? ': graded' : ''}"></i>`
+  }).join('')
+  const ringPct = Math.min(100, Math.round((100 * thisWeek.length) / goal))
+  const wkPct = thisWeek.length ? Math.round((100 * thisWeek.reduce((a, { d, g }) => a + g.points / (g.max || d.maxPoints), 0)) / thisWeek.length) : null
+  const due = reviewInSpace().filter(({ task }) => spaceOf(task.subject) === space)
+  const open = mine.filter((t) => t.lastScore == null && t.answered).length
+  // 1. continue: the latest task not graded yet
+  const recent = [...mine].sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))
+  const cont = recent.find((t) => t.lastScore == null && !hideScores(setOf(t)))
+  const contSet = cont ? setOf(cont) : null
+  const contGo = startWord(!contSet?.lobby || begunLobbies().has(contSet.lobby)) // a page of one's own is always gone on with
+  // the next set on the path (the first unfinished lobby set after the one in hand): the map marks it NEXT
+  const path = packSetsInNotebook(cat)
+  const next = path.find((x) => x.set?.id !== contSet?.id && x.pr.total && x.pr.done < x.pr.total)
+  const vizTiles = Today.vizTiles()
+  // a step is a still panel: it does not move or take a click; the button at its foot does
+  const card = (cls, k, title, meta, pips, go, attrs) => `<div class="quest ${cls}"><span class="k">${k}</span><b>${esc(title)}</b><span class="muted small">${esc(meta)}</span>${pips}<button type="button" class="go qgo" ${attrs}>${go}${Lit.CHEV}</button></div>`
+  const nPrefs = nudgePrefs()
+  nudgeUi.ctx = nudgeContext({ mine, due, cont, contGo, next, path, gradings, thisWeek, goal })
+  nudgeUi.note = Nudges.pickNudge(nudgeUi.ctx, { prefs: nPrefs, quiet: nudgeQuiet() })
+  for (const el of document.querySelectorAll('[data-tb="review"]')) el.classList.toggle('has-due', nPrefs.on && due.length > 0)
+  const plan = []
+  if (cont) {
+    const pos = contSet ? `task ${tasksOf(contSet).findIndex((t) => t.id === cont.id) + 1} of ${tasksOf(contSet).length}` : ''
+    plan.push(litQuest(Lit.toneOf(contSet?.lobby, { space, uni: isUniLobby(contSet?.lobby) }), `a-${areaOf(contSet?.lobby)}`, contGo, cont.title || 'Untitled task', [setLabel(contSet), pos].filter(Boolean).join(' · ') || 'Not in a set', pipsHtml(contSet, cont.id), contGo, `data-open-task="${esc(cont.id)}"`))
+  } else plan.push(litQuest(Lit.toneOf(null, { space }), 'a-none', 'Start', 'A new task', 'Write or paste one, or pick a lobby set', '', 'Open a blank page', 'data-home-act="blank"'))
+  const r = due[0]
+  if (r) {
+    plan.push(card('a-none', 'Review', plural(due.length, 'task', 'tasks'), 'Skills you missed, with tasks you have not seen yet', '', 'Start', `data-review="${esc(r.task.id)}"`))
+  } else plan.push(`<div class="quest quiet a-none"><span class="k">Review</span><b>Nothing to review</b><span class="muted small">A skill comes back 3, 7 and 21 days after a first try that was not done</span><a class="go qgo" href="#review">Open Review${Lit.CHEV}</a></div>`)
+  // 3. Visualizers: a window onto them, a tile each, opening the one picked
+  plan.push(Today.vizWindowHtml(vizTiles))
+  // the map: topics this notebook has, level by level
+  // the topics in hand: something done in them, or the next set; a notebook with nothing graded shows its first few
+  const allTopics = []
+  for (const x of path) if (x.set && !allTopics.some((k) => k.l === x.l && k.tp === x.tp)) allTopics.push({ l: x.l, tp: x.tp })
+  const inHand = allTopics.filter(({ l, tp }) => path.some((x) => x.l === l && x.tp === tp && (x.pr.done > 0 || x === next)))
+  const topicKeys = (inHand.length ? inHand : allTopics.slice(0, 4)).slice(0, 6) // the page does not scroll: the rest is in the lobbies
+  // M2 only where it fits: the column shows when a topic on the map has an M2 set
+  const mapLevels = Lobbies.LEVEL_ORDER.filter((lv) => lv !== 'm2' || path.some((x) => String(x.ps.level) === 'm2' && topicKeys.some((k) => k.l === x.l && k.tp === x.tp)))
+  const mapRows = topicKeys.map(({ l, tp }) => {
+    const cells = mapLevels.map((lv) => {
+      const xs = path.filter((x) => x.l === l && x.tp === tp && String(x.ps.level) === lv)
+      if (!xs.length) return '<span class="cell off" aria-hidden="true">—</span>'
+      const done = xs.reduce((a, x) => a + x.pr.done, 0)
+      const total = xs.reduce((a, x) => a + x.pr.total, 0)
+      const rows = xs.flatMap((x) => x.pr.rows || [])
+      const avg = Lobbies.progressOf(rows).avg
+      const isNext = next && xs.includes(next)
+      const inNb = xs.filter((x) => x.set)
+      const cls = (isNext ? 'next' : !inNb.length ? 'add' : done && done === total ? 'full' : done ? 'part' : '') + ` lvt-${lv}` + (!isNext && avg != null && avg < 75 ? ' low' : '')
+      const share = total ? Math.round((100 * done) / total) : 0
+      const label = `${tp.title} ${Lobbies.levelShort(lv)}: ${done} of ${total} done${avg != null ? `, ${avg}%` : ''}${isNext ? ', the next set' : ''}`
+      const attrs = inNb.length === 1 ? `data-open-set="${esc(inNb[0].set.id)}"` : `data-open-lobby="${esc(l.id)}/${esc(tp.id)}"`
+      return `<button type="button" class="cell ${cls}" style="--p: ${share}%" data-k="${esc(`${l.id}/${tp.id}/${lv}`)}" ${attrs} title="${esc(label)}"><span class="sr-only">${esc(tp.title)} ${esc(Lobbies.levelShort(lv))}: </span><span>${done}/${total}</span>${isNext ? '<em>NEXT</em>' : ''}<span class="sc">${!isNext && avg != null ? `${avg}%` : ''}</span></button>`
+    }).join('')
+    const mineHere = path.filter((x) => x.l === l && x.tp === tp)
+    const tot = { done: mineHere.reduce((a, x) => a + x.pr.done, 0), total: mineHere.reduce((a, x) => a + x.pr.total, 0) }
+    return `<div class="trow a-${areaOf(l.id)}"><span class="n"><button type="button" class="tico" data-open-lobby="${esc(l.id)}" aria-label="Open the lobby ${esc(l.title)}"><span class="tile s" aria-hidden="true">${glyphHtml(l.id)}</span><span class="lab" aria-hidden="true"><span class="tile">${glyphHtml(l.id)}</span><span><b>${esc(l.title)}</b><span class="m">Open the lobby →</span></span></span></button><span style="min-width: 0"><a class="tt" href="#lobby=${esc(l.id)}/${esc(tp.id)}">${esc(tp.title)}</a><span class="ts">${esc(l.title)} · ${tot.done}/${tot.total}</span></span></span>${cells}</div>`
+  }).join('')
+  // milestones: a finished level (every task done), a mastered skill, or full points on a first try without help.
+  // Nothing else earns one.
+  const earned = []
+  for (const x of path) {
+    if (!x.set || !x.pr.total || x.pr.done < x.pr.total || x.pr.missing) continue
+    const at = tasksOf(x.set).reduce((m, t) => (String(t.gradedAt || '') > m ? String(t.gradedAt) : m), '')
+    earned.push({ at, area: areaOf(x.l.id), g: Lobbies.levelShort(x.ps.level), n: `Level ${Lobbies.levelShort(x.ps.level)} cleared`, l: x.tp.title, href: `#set=${x.set.id}` })
+  }
+  for (const t of mine) {
+    const f = t.first
+    if (!f || f.help || Number(f.points) < Number(f.max || t.maxPoints || 12) || hideScores(setOf(t)) || Learning.isMechanical(t, setOf(t))) continue
+    earned.push({ at: String(f.at || ''), area: areaOf(setOf(t)?.lobby), g: `${f.max}/${f.max}`, n: 'Full points, first try', l: t.title || 'Untitled task', href: `#${t.id}` })
+  }
+  const skillStates = Learning.skillStates(learningRows(mine), { hidden: (t) => hideScores(setOf(t)) })
+  for (const st of skillStates.values()) {
+    if (st.mastered) earned.push({ at: String(st.last?.at || ''), area: 'none', g: '✓', n: 'Skill mastered', l: st.skill, href: '#progress' })
+  }
+  earned.sort((a, b) => b.at.localeCompare(a.at))
+  const close = path.filter((x) => x.set && x.pr.total && x.pr.done < x.pr.total && x.pr.done > 0).sort((a, b) => (a.pr.total - a.pr.done) - (b.pr.total - b.pr.done)).slice(0, 2)
+  const medal = (m, off) => `<a class="medal a-${m.area}${off ? ' off' : ''}" href="${m.href}"><span class="tile" aria-hidden="true">${esc(m.g)}</span><b>${esc(m.n)}</b><span class="l">${esc(m.l)}</span></a>`
+  const medals = earned.slice(0, 6).map((m) => medal(m, false)).join('') +
+    close.map((x) => medal({ area: areaOf(x.l.id), g: Lobbies.levelShort(x.ps.level), n: `${plural(x.pr.total - x.pr.done, 'task', 'tasks')} to go`, l: `${x.tp.title} · ${Lobbies.levelShort(x.ps.level)}`, href: `#set=${x.set.id}` }, true)).join('')
+  // activity: gradings in Desq, imports through /api/import, Google Drive sync
+  const act = []
+  for (const { d, g } of gradings) {
+    const pct = pctOf(g.points, g.max || d.maxPoints)
+    const official = d.official && d.official.gradingId && d.official.gradingId === g.id
+    act.push({ at: g.at, mk: pct >= 75 ? 'ok' : pct >= 45 ? 'warn' : 'err', n: `${official ? 'Official score' : 'Graded'} ${g.points} / ${g.max || d.maxPoints} · ${d.title}`, m: 'graded in Desq', href: `#${d.id}` })
+  }
+  const imports = new Map()
+  for (const t of mine) {
+    if (!t.importedAt) continue
+    const k = `${String(t.importedAt).slice(0, 16)}|${t.setId || ''}`
+    if (!imports.has(k)) imports.set(k, { at: t.importedAt, set: setOf(t), tasks: [] })
+    imports.get(k).tasks.push(t)
+  }
+  for (const x of imports.values()) {
+    act.push({ at: x.at, mk: 'cl', n: x.tasks.length === 1 && !x.set ? `Imported “${x.tasks[0].title || 'Untitled task'}”` : `Imported ${plural(x.tasks.length, 'task', 'tasks')}${x.set ? ` into “${x.set.title || 'Untitled set'}”` : ''}`, m: 'through /api/import', href: x.set ? `#set=${x.set.id}` : `#${x.tasks[0].id}` })
+  }
+  if (drive.sync?.lastSync && !drive.sync.disconnected) {
+    const rep = drive.report
+    const changed = rep?.changedTasks?.length || 0
+    act.push({ at: drive.sync.lastSync, mk: 'dr', n: changed ? `Google Drive: ${plural(changed, 'task', 'tasks')} synced` : 'Synced with Google Drive', m: `Desq/${SPACE_NAME[space]}`, href: '#connections' })
+    for (const t of mine.filter((x) => x.driveConflict)) act.push({ at: drive.sync.lastSync, mk: 'warn', n: 'Edited on both sides: a Drive copy was kept', m: t.title || 'Untitled task', href: `#${t.id}` })
+  }
+  act.sort((a, b) => String(b.at).localeCompare(String(a.at)))
+  const actHtml = act.slice(0, 6).map((a) => `<li class="li"><span class="mk b ${a.mk}" aria-hidden="true"></span><span class="x"><a href="${a.href}">${esc(a.n)}</a><span>${esc(a.m)} · ${esc(timeShort(a.at))}</span></span></li>`).join('')
+  const sub = [SPACE_NAME[space], open ? `${plural(open, 'task', 'tasks')} answered, not graded` : '', due.length ? `${due.length} to review` : ''].filter(Boolean).join(' · ')
+  // the page holds the greeting, the plan and the map, and does not scroll. The greeting opens a sheet with the rest:
+  // milestones, activity and the week.
+  setHome(host, `
+    <div class="hello${helloLit().cls}"${helloLit().style}>${helloLit().art}<div class="hello-l${nudgeUi.note ? ' has-nudge' : ''}"><button type="button" class="mebtn" data-me="open" aria-haspopup="dialog" aria-controls="me-sheet" aria-label="${name ? `Welcome back, ${esc(name)}` : 'Welcome back'}. ${esc(sub)}. Open milestones, activity and this week"><h1>${name ? `Welcome back, ${esc(name)}` : 'Welcome back'}<span class="chevd" aria-hidden="true">${ic('next')}</span></h1><p class="muted">${esc(sub)}</p></button>${nudgeUi.note ? nudgeHtml(nudgeUi.note) : ''}</div>
+      <div class="card goal"><div class="ring s" style="background: conic-gradient(var(--ok) ${ringPct}%, var(--track) 0)" role="img" aria-label="${thisWeek.length} of ${goal} graded this week"><div class="ring-in${thisWeek.length >= goal || thisWeek.length > 99 ? ' solo' : ''}${thisWeek.length > 99 ? ' wide' : ''}"><b>${thisWeek.length}</b><span>/ ${goal}</span></div></div>
+        <div><div class="eyebrow">Weekly goal${thisWeek.length >= goal ? ' reached' : ''}</div><b>${thisWeek.length >= goal ? `${plural(thisWeek.length, 'task', 'tasks')} graded` : `${thisWeek.length} of ${goal} tasks graded`}</b>${thisWeek.length >= 2 * goal ? `<a class="lnk small goal-up" href="#settings">Goal is ${goal}: raise it</a>` : ''}<div class="week" role="img" aria-label="Days of this week with a grading">${days}</div></div></div></div>
+    <div class="stats3"><div><b>${thisWeek.length}</b><span>graded this week</span></div><div><b class="${pctClass(wkPct)}">${pctText(wkPct)}</b><span>of points</span></div><a href="#review"${due.length ? ' class="due"' : ''}><b>${due.length}</b><span>to review</span></a></div>
+    <div class="plan" aria-label="Today's plan">${plan.join('')}</div>
+    ${mapRows ? `<div class="sech" style="margin-top: 24px"><h2>Your map</h2><span class="grow"></span><a class="lnk small" href="#lobbies">All lobbies →</a></div>
+      <div class="card map-card">${yourMapHtml(topicKeys.map((k) => k.l.id))}<div class="ym-rows" style="--lvn: ${mapLevels.length}"><div class="trow h"><span>Topic</span>${[['m', 'M', 'Drills'], ['m2', 'M2', 'Hard drills'], ['1', 'I', 'Book'], ['2', 'II', 'Matric B'], ['pink', 'III', 'Beyond']].filter(([lv]) => mapLevels.includes(lv)).map(([lv, a, b]) => `<span class="lvh lvh-${lv}"><span class="lvcap s lv-${lv}" aria-hidden="true">${a}</span><span class="lv-long">${b}</span></span>`).join('')}</div>${mapRows}</div></div>` : ''}
+    <div class="meover" id="me-sheet" role="dialog" aria-modal="true" aria-labelledby="me-title" hidden>
+      <div class="mepanel">
+        <div class="mehead"><div><p class="eyebrow">Your notebook</p><h2 id="me-title">${name ? `${esc(name)} · ` : ''}${SPACE_NAME[space]}</h2></div><span class="grow"></span><button type="button" class="ibtn" data-me="close" aria-label="Close">${ic('close')}</button></div>
+        <div class="megrid">
+          <section><div class="sech"><h2>Milestones</h2><span class="muted small">a finished level, a mastered skill, or full points on a first try</span></div>${medals ? `<div class="medals">${medals}</div>` : '<p class="note">None yet. Finish every task of a level set, master a skill, or get full points on a first try without help.</p>'}</section>
+          <section><div class="sech"><h2>Activity</h2><span class="muted small">here, in Drive and through the import</span></div>${actHtml ? `<ul class="list">${actHtml}</ul>` : '<p class="note">Nothing yet. Grade an answer and it shows here.</p>'}</section>
+          <section><div class="sech"><h2>This week</h2></div>
+            <ul class="list wk"><li class="li"><span class="x"><b>${thisWeek.length} of ${goal}</b><span>tasks graded</span></span><span class="week" aria-hidden="true">${days}</span></li><li class="li"><span class="x"><b class="${pctClass(wkPct)}">${pctText(wkPct)}</b><span>of points</span></span></li><li class="li"><span class="x"><b>${due.length}</b><span>to review</span></span>${due.length ? '<a class="lnk small" href="#review">Review →</a>' : ''}</li></ul>
+            <a class="btn wide" href="#progress" style="margin-top: 12px">Open progress</a></section>
+        </div>
+      </div>
+    </div>`, { keep: true, first: () => paintMapShapes(host) })
+  toggleMe(false)
+  Today.paintPictures(host)
+  Today.bindLight(host)
+}
+// Your map's cells each wear one drawing (mapcells.js), never two the same in a level; the choice is kept between visits.
+// Returns what fits the drawings to their cells' width, to be run once the page is laid out: it reads every cell first
+// and writes after, so the browser lays the page out once and not once per cell.
+const mapFit = { ro: null }
+function paintMapShapes(host) {
+  const card = host.querySelector('.map-card')
+  if (!card) return null
+  const cells = [...card.querySelectorAll('.cell[data-k]')].map((el) => ({ el, key: el.dataset.k, level: el.dataset.k.split('/').pop() })).filter((c) => MapCells.DRAWINGS[c.level])
+  let kept = {}
+  try {
+    kept = JSON.parse(localStorage.getItem('desq-map-cells') || '{}') || {}
+  } catch {}
+  const next = MapCells.assign(cells, kept)
+  const drawn = Boolean(card.querySelector('.cell[data-mc]')) // the same page again: only the cells that trade theirs
+  if (!drawn) card.insertAdjacentHTML('beforeend', MapCells.defsHtml())
+  const parts = []
+  for (const c of cells) {
+    const share = parseFloat(c.el.style.getPropertyValue('--p')) / 100 || 0
+    if (!share) continue
+    if (c.el.dataset.mc !== String(next[c.key])) {
+      for (const old of c.el.querySelectorAll(':scope > .mc-soft, :scope > .mc')) old.remove()
+      c.el.insertAdjacentHTML('beforeend', MapCells.cellHtml(c.level, next[c.key], share < 1))
+      c.el.dataset.mc = next[c.key]
+    }
+    if (share < 1) parts.push({ el: c.el, level: c.level, i: next[c.key], share })
+  }
+  const fit = () => {
+    const wide = parts.map((x) => MapCells.wideOf(x.el))
+    parts.forEach((x, k) => MapCells.fitCut(x.el, x.level, x.i, x.share, wide[k]))
+  }
+  mapFit.ro?.disconnect()
+  if (parts.length && typeof ResizeObserver === 'function') (mapFit.ro = new ResizeObserver(fit)).observe(card)
+  try {
+    localStorage.setItem('desq-map-cells', JSON.stringify(next))
+    localStorage.removeItem('desq-map-shapes')
+  } catch {}
+  return fit
+}
+// ---- the space menu: the logo is the space selector (brandmenu.css). A click on the logo goes home. Pointing at it
+// (a mouse), the chevron beside it (keyboard, touch), ↓ on the logo, or Ctrl/⌘ + . opens Mathematics, Physics and
+// Assembly below each other; 1, 2, 3 or the arrows and Enter pick one; Escape, a click elsewhere or leaving it closes.
+// It opens on the pointer's arrival (a short pause, so passing over it on the way to the page does nothing) and stays
+// a moment after the pointer leaves, so a slightly curved path to a row does not close it.
+const spaceMenu = { open: false, tIn: 0, tOut: 0, byKey: false }
+function setSpaceMenu(open, { focus = false } = {}) {
+  clearTimeout(spaceMenu.tIn)
+  clearTimeout(spaceMenu.tOut)
+  const box = $('#brandbox')
+  const menu = $('#space-menu')
+  if (!box || spaceMenu.open === open) {
+    if (open && focus) menu?.querySelector('button[aria-pressed="true"]')?.focus()
+    return
+  }
+  spaceMenu.open = open
+  if (!open) spaceMenu.hoverAt = 0
+  // closing plays the way out before the menu is taken away (not in calm motion, where nothing moves)
+  clearTimeout(spaceMenu.tHide)
+  const still = document.documentElement.classList.contains('dq-still') || matchMedia('(prefers-reduced-motion: reduce)').matches
+  box.classList.toggle('closing', !open && !still)
+  if (open || still) menu.hidden = !open
+  else spaceMenu.tHide = setTimeout(() => {
+    box.classList.remove('closing')
+    if (!spaceMenu.open) menu.hidden = true
+  }, 240)
+  box.classList.toggle('open', open)
+  $('#space-menu-btn').setAttribute('aria-expanded', String(open))
+  if (open) {
+    const side = menu.querySelector('.sm-side')
+    if (side) side.textContent = document.body.classList.contains('sidebar-collapsed') ? 'Show sidebar' : 'Hide sidebar'
+    if (focus) menu.querySelector('button[aria-pressed="true"]')?.focus()
+  } else if (menu.contains(document.activeElement)) $('#space-menu-btn').focus({ preventScroll: true })
+}
+function setupSpaceMenu() {
+  const box = $('#brandbox')
+  const menu = $('#space-menu')
+  if (!box || !menu) return
+  const mouse = (e) => e.pointerType === 'mouse'
+  box.addEventListener('pointerenter', (e) => {
+    if (!mouse(e)) return
+    clearTimeout(spaceMenu.tOut)
+    if (!spaceMenu.open) spaceMenu.tIn = setTimeout(() => {
+      setSpaceMenu(true)
+      spaceMenu.hoverAt = Date.now()
+    }, 40)
+  })
+  box.addEventListener('pointerleave', (e) => {
+    if (!mouse(e)) return
+    clearTimeout(spaceMenu.tIn)
+    // the rows take their whole place at once (only their look moves in), so the pointer can go straight to one;
+    // a short grace covers a path that cuts the corner
+    if (spaceMenu.open && !menu.contains(document.activeElement)) spaceMenu.tOut = setTimeout(() => setSpaceMenu(false), 280)
+  })
+  // a mouse that opened the menu by pointing and then clicks the chevron means "open", not "close again"
+  $('#space-menu-btn').addEventListener('click', (e) => {
+    if (e.detail && spaceMenu.open && Date.now() - (spaceMenu.hoverAt || 0) < 900) return
+    setSpaceMenu(!spaceMenu.open, { focus: e.detail === 0 })
+  })
+  box.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && spaceMenu.open) {
+      e.preventDefault()
+      e.stopPropagation()
+      setSpaceMenu(false)
+      $('#space-menu-btn').focus({ preventScroll: true })
+    }
+  })
+  $('#home-link').addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      setSpaceMenu(true, { focus: true })
+    }
+  })
+  // picking a space (the .spaces click handler switches) or a row closes the menu
+  menu.addEventListener('click', (e) => {
+    const row = e.target.closest('[data-sm]')
+    // the space you are in sits where the logo was: pressing it does what the logo does, it goes home
+    if (e.target.closest('button[data-space][aria-pressed="true"]')) goHome()
+    if (row?.dataset.sm === 'sidebar') setSidebar(document.body.classList.contains('sidebar-collapsed'))
+    if (row || e.target.closest('button[data-space]')) setSpaceMenu(false)
+  })
+  menu.addEventListener('keydown', (e) => {
+    const items = [...menu.querySelectorAll('button, a')].filter((x) => x.offsetParent)
+    const i = items.indexOf(document.activeElement)
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus()
+    } else if (e.key === 'Home' || e.key === 'End') {
+      e.preventDefault()
+      items[e.key === 'Home' ? 0 : items.length - 1]?.focus()
+    } else if (/^[123]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault()
+      menu.querySelectorAll('button[data-space]')[Number(e.key) - 1]?.click()
+    } else if (e.key === 'Tab' && ((e.shiftKey && i === 0) || (!e.shiftKey && i === items.length - 1))) setSpaceMenu(false)
+  })
+  document.addEventListener('pointerdown', (e) => {
+    if (spaceMenu.open && !box.contains(e.target)) setSpaceMenu(false)
+  }, true)
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === '.') {
+      e.preventDefault()
+      setSpaceMenu(!spaceMenu.open, { focus: true })
+    }
+  })
+}
+
+// the greeting's sheet: opens over the page with a blur, closes with its button, Escape or a click beside it
+function toggleMe(on) {
+  const sheet = $('#me-sheet')
+  if (!sheet || sheet.hidden === !on) return
+  sheet.hidden = !on
+  if (on) sheet.querySelector('[data-me="close"]')?.focus()
+  else $('#home-body .mebtn')?.focus()
+}
+
+// the page that is open stays alive while a lobby is on its way (it is a file of its own, fetched once): the move starts
+// when the lobby is here, or after a moment without it
+async function openLobby(id, topic = null) {
+  if (!lobbyHere.has(id)) {
+    const turn = ++goingTo
+    await Promise.race([loadLobby(id).catch(() => {}), new Promise((r) => setTimeout(r, 600))])
+    if (turn !== goingTo) return
+  }
+  return Morph.morph(() => openLobby0(id, topic), { view: 'lobby', lobby: id, topic: topic || null })
+}
+async function openLobby0(id, topic = null) {
+  const still = depart()
+  saveScroll()
+  state.current = null
+  state.dirty = false
+  renderConflict()
+  showView('lobby')
+  state.lobbyView = id
+  state.lobbyTopic = topic || null // a topic is its own small lobby: its page, not a row to scroll to
+  setRoute('lobby=' + id + (topic ? '/' + topic : ''))
+  renderList()
+  if (isPhone()) setSidebar(false)
+  await renderLobbyView()
+  if (still()) restoreScroll('lobby:' + id + (topic ? '/' + topic : ''))
+}
+
+let katexP = null
+// KaTeX (the lobby introductions) comes from a CDN: the browser runs it only if it is exactly the published file
+const KATEX = 'https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/'
+const KATEX_SRI = {
+  'katex.min.css': 'sha512-fHwaWebuwA7NSF5Qg/af4UeDx9XqUpYpOGgubo3yWu+b2IQR4UeQwbb42Ti7gVAjNtVoI/I9TEoYeu9omwcC6g==',
+  'katex.min.js': 'sha512-LQNxIMR5rXv7o+b1l8+N1EZMfhG7iFZ9HhnbJkTp4zjNr5Wvst75AqUeFDxeRUa7l5vEDyUiAip//r+EFLLCyA==',
+  'contrib/auto-render.min.js': 'sha512-iWiuBS5nt6r60fCz26Nd0Zqe0nbk1ZTIQbl3Kv7kYsX+yKMUFHzjaH2+AnM6vp2Xs+gNmaBAVWJjSmuPw76Efg==',
+}
+function loadKatex() {
+  if (window.katex) return Promise.resolve()
+  return (katexP = katexP || new Promise((resolve, reject) => {
+    const add = (tag, file, onload) => {
+      const el = document.createElement(tag)
+      el.integrity = KATEX_SRI[file]
+      el.crossOrigin = 'anonymous'
+      if (tag === 'link') {
+        el.rel = 'stylesheet'
+        el.href = KATEX + file
+      } else {
+        el.src = KATEX + file
+        el.onload = onload
+        el.onerror = () => {
+          katexP = null
+          reject(new Error('KaTeX'))
+        }
+      }
+      document.head.appendChild(el)
+    }
+    add('link', 'katex.min.css')
+    add('script', 'katex.min.js', () => add('script', 'contrib/auto-render.min.js', resolve))
+  }))
+}
+function typeset(el) {
+  if (!/\$/.test(el.textContent)) return
+  loadKatex().then(() => window.renderMathInElement?.(el, { delimiters: [{ left: '$$', right: '$$', display: true }, { left: '$', right: '$', display: false }], throwOnError: false })).catch(() => {})
+}
+
+async function renderLobbyView() {
+  const id = state.lobbyView
+  const body = $('#lobby-body')
+  if (!id) return
+  let lobby
+  if (!lobbyHere.has(id)) body.innerHTML = '<nav class="lobby-crumbs"><a href="#lobbies" data-home>Lobbies</a></nav><p class="muted" role="status">Loading…</p>' // never the lobby before this one
+  try {
+    lobby = await loadLobby(id)
+  } catch (e) {
+    if (state.lobbyView !== id) return
+    body.innerHTML = `<nav class="lobby-crumbs"><a href="#lobbies" data-home>Lobbies</a></nav><p class="muted">This lobby could not be loaded (${esc(e.message)}).</p>`
+    return
+  }
+  if (state.lobbyView !== id) return
+  const isPlan = isPlanned(id)
+  const ltone = Lit.toneOf(lobby.id, { space: state.space, uni: lobby.kind === 'purple' })
+  lobby = withOwnSets(lobby)
+  const refs = haveRefs()
+  const plan = Lobbies.addPlan(lobby, state.sets, state.tasks)
+  for (const p of plan) if (p.ps.own) p.missing = []
+  const missing = plan.reduce((a, p) => a + p.missing.length, 0)
+  const inNb = plan.some((p) => p.set)
+  const lp = Lobbies.lobbyProgress(lobby, state.sets, tasksOf, refs)
+  const total = plan.reduce((a, p) => a + p.ps.tasks.length, 0)
+  const meta = [...lobby.courses, plural(lobby.topics.length, 'topic', 'topics'), plural(total, 'task', 'tasks')]
+  const packTasks = plan.reduce((a, p) => a + (p.ps.own ? 0 : p.ps.tasks.length), 0)
+  const action = !packTasks ? '' : !inNb
+    ? `<button type="button" class="btn primary" data-ladd="">Add whole lobby</button>`
+    : missing
+      ? `<button type="button" class="btn" data-ladd="" title="Adds the tasks you do not have yet; your answers and gradings stay">Update: ${plural(missing, 'new task', 'new tasks')}</button>`
+      : ''
+  // the next set: the first one in the notebook that is not finished yet
+  const nextPlan = state.member ? plan.find((x) => x.set && ((pr) => pr.total && pr.done < pr.total)(Lobbies.packSetProgress(x.ps, x.set, tasksOf, refs))) : null
+  // a rung of the ladder: the level's cap, the set's tasks as pips (or a tick once all are done), done of all
+  const pipsOf = (n, d, level, edge = false) => (n > 12 ? '' : `<span class="pips" aria-hidden="true">${Array.from({ length: n }, (_, i) => `<i class="${i < d ? 'd' : ''}${edge && i === n - 1 ? ' e' : ''}"></i>`).join('')}</span>`)
+  const cell = (tp, ps) => {
+    const p = plan.find((x) => x.topic.id === tp.id && x.ps === ps)
+    const pr = Lobbies.packSetProgress(ps, p.set, tasksOf, refs)
+    const cap = `${lvCap(ps.level)}${ps.setNo > 1 ? `<span class="sno">set ${ps.setNo}</span>` : ''}`
+    const label = `${cap}<span class="sr-only">${esc(Lobbies.levelName(ps.level))}${ps.setNo > 1 ? `, set ${ps.setNo}` : ''}</span>`
+    const mode = Lobbies.levelMode(lobby.kind, ps.level)
+    const tip = `${ps.name} · ${plural(ps.tasks.length, 'task', 'tasks')} · ${mode === 'scored' ? 'scored: the first grading counts' : 'drill'}`
+    const edge = ps.level === 'pink'
+    if (!p.set) return `<button type="button" class="lcell add lv-${esc(ps.level)}" data-ladd-topic="${esc(tp.id)}" data-ladd-level="${esc(ps.level)}" data-ladd-setno="${ps.setNo || 1}" title="${esc(tip)}. Add it to your notebook">${label}${pipsOf(ps.tasks.length, 0, ps.level, edge)}<span class="ln num">${ps.tasks.length}</span><span class="la" aria-hidden="true">+</span><span class="sr-only">Add</span></button>`
+    const sc = scoreOf(pr, ps.level, lobby.kind)
+    const full = pr.total && pr.done === pr.total
+    const fill = p === nextPlan ? ' next' : full ? ' full' : pr.done ? ' part' : ''
+    const tick = full ? `<svg class="ic tick" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5"/></svg>` : pipsOf(pr.total, pr.done, ps.level, edge)
+    return `<button type="button" class="lcell lv-${esc(ps.level)}${fill}${fill.includes('full') ? ` pv${cellShape(p.set.id)}` : ''}" style="--p:${pr.total ? Math.round((100 * pr.done) / pr.total) : 0}%" data-lopen="${esc(p.set.id)}" title="${esc(tip)} · ${pr.done} of ${pr.total} done${sc != null ? ` · ${sc}% on average` : ''}${p === nextPlan ? ' · the next set' : ''}">${label}${tick}<span class="sr-only">, ${pr.done} of ${pr.total} done</span><span class="ln num">${pr.done}/${pr.total}</span>${pr.missing ? `<span class="la">+${pr.missing}</span>` : ''}</button>`
+  }
+  const rows = lobby.topics.map((tp, i) => {
+    const tplan = plan.filter((p) => p.topic.id === tp.id)
+    const tMissing = tplan.reduce((a, p) => a + p.missing.length, 0)
+    const tIn = tplan.some((p) => p.set)
+    // the mechanical tiers M, M2 come first, in their own lighter column; then the ladder I, II, III
+    const levels = ['1', '2', 'pink'].map((lv) => {
+      const sets = tp.sets.filter((ps) => ps.level === lv)
+      return `<span class="lslot">${sets.map((ps) => cell(tp, ps)).join('')}</span>`
+    }).join('')
+    const mechSets = tp.sets.filter((ps) => Lobbies.isMechLevel(ps.level))
+    const mech = mechSets.map((ps) => cell(tp, ps)).join('')
+    // a topic with no tasks yet (often, in a planned lobby): where one's own come in
+    if (!tp.sets.length) return `<li class="ltopic notasks" id="lt-${esc(tp.id)}"><div class="lt-text"><span class="ix num">${String(i + 1).padStart(2, '0')}</span><span class="lt-tt"><a class="lt-title" href="#lobby=${esc(lobby.id)}/${esc(tp.id)}">${esc(tp.title)}</a><span class="lt-blurb">${esc(tp.blurb || '')}</span></span></div><div class="lt-none muted" title="${esc(inboxHint(lobby.id, tp.id).replace(/<[^>]+>/g, ''))}">No tasks yet</div><div class="lt-act"><a class="ibtn lt-go" href="#lobby=${esc(lobby.id)}/${esc(tp.id)}" aria-label="Open ${esc(tp.title)}"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg></a></div></li>`
+    const btn = !tp.sets.some((ps) => !ps.own) ? `<a class="ibtn lt-go" href="#lobby=${esc(lobby.id)}/${esc(tp.id)}" aria-label="Open ${esc(tp.title)}"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg></a>` : !tIn ? `<button type="button" class="btn small" data-ladd-topic="${esc(tp.id)}" title="Adds every level set of this topic">Add topic</button>` : tMissing ? `<button type="button" class="btn small" data-ladd-topic="${esc(tp.id)}" title="Adds the tasks you do not have yet; your answers and gradings stay">Update topic</button>` : `<a class="ibtn lt-go" href="#lobby=${esc(lobby.id)}/${esc(tp.id)}" aria-label="Open ${esc(tp.title)}"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg></a>`
+    return `<li class="ltopic" id="lt-${esc(tp.id)}"><div class="lt-text"><span class="ix num">${String(i + 1).padStart(2, '0')}</span><span class="lt-tt"><a class="lt-title" href="#lobby=${esc(lobby.id)}/${esc(tp.id)}">${esc(tp.title)}</a><span class="lt-blurb">${esc(tp.blurb || '')}</span></span></div><div class="lt-mech${mechSets.length > 1 ? ' two' : ''}">${mech}</div><div class="lt-levels">${levels}</div><div class="lt-act">${btn}</div></li>`
+  }).join('')
+  // a topic's own page: the band, a card per level with its sets, and the lobby's other topics beside it
+  const topic = state.lobbyTopic ? lobby.topics.find((t) => t.id === state.lobbyTopic) : null
+  if (topic) {
+    const tplan = plan.filter((p) => p.topic.id === topic.id)
+    const prOf = (p) => Lobbies.packSetProgress(p.ps, p.set, tasksOf, refs)
+    const done = tplan.reduce((a, p) => a + (p.set ? prOf(p).done : 0), 0)
+    const all = tplan.reduce((a, p) => a + p.ps.tasks.length, 0)
+    const tMissing = tplan.reduce((a, p) => a + p.missing.length, 0)
+    const tIn = tplan.some((p) => p.set)
+    const setRow = (ps) => {
+      const p = tplan.find((x) => x.ps === ps)
+      const pr = prOf(p)
+      const n = ps.tasks.length
+      const d = p.set ? pr.done : 0
+      const sc = p.set ? scoreOf(pr, ps.level, lobby.kind) : null
+      const isNext = p === nextPlan
+      // the next task, and whether it is the edge task (the last of a level III set)
+      const rows = p.set ? tasksOf(p.set) : []
+      const ni = rows.findIndex((t) => !Learning.isDone(t))
+      const nextT = ni >= 0 ? rows[ni] : null
+      const edgeNext = ps.level === 'pink' && nextT && ni === rows.length - 1
+      const btn = !p.set
+        ? `<button type="button" class="btn small" data-ladd-topic="${esc(topic.id)}" data-ladd-level="${esc(ps.level)}" data-ladd-setno="${ps.setNo || 1}">Add</button>`
+        : `<button type="button" class="btn small${isNext ? ' primary' : ''}" data-lopen="${esc(p.set.id)}">${pr.total && d === pr.total ? 'Open' : startWord(rows.some(workedOn))}</button>`
+      const what = nextT && d ? `<span class="ss">Next: ${esc(nextT.title || 'Untitled task')}</span>${edgeNext ? '<span class="edge-chip">Edge task</span>' : ''}` : sc != null ? `<span class="ss">First try ${sc}% on average</span>` : `<span class="ss">${esc(Lobbies.levelMode(lobby.kind, ps.level) === 'scored' ? 'Scored' : 'Drill')}</span>`
+      return `<div class="lvset"><b class="sn">Set ${ps.setNo || 1} · ${plural(n, 'task', 'tasks')}</b>${pipsOf(n, d, ps.level, ps.level === 'pink')}<span class="sr-only">${d} of ${n} done</span>${what}<span class="num sd">${d}/${n}</span>${btn}</div>`
+    }
+    const LV_ABOUT = { 1: 'The method, understood on book tasks', 2: 'B-level tasks, marked like the exam', pink: 'Deep intuition for the topic, one idea further', m: 'Many short drills of the technique, graded for precision', m2: 'Much harder drills: long, exact work, graded for precision' }
+    const cards = ['1', '2', 'pink'].filter((lv) => topic.sets.some((ps) => ps.level === lv)).map((lv) => {
+      const sets = topic.sets.filter((ps) => ps.level === lv)
+      const lp = sets.map((ps) => tplan.find((x) => x.ps === ps)).reduce((a, p) => ({ d: a.d + (p.set ? prOf(p).done : 0), n: a.n + p.ps.tasks.length }), { d: 0, n: 0 })
+      return `<section class="lvcard lband lv-${lv}"><div class="lh">${lvCap(lv, 'lg')}<div><b>${esc(Lobbies.levelName(lv))}</b><span>${esc(LV_ABOUT[lv])}</span></div><span class="st">${lp.n && lp.d === lp.n ? 'Done · ' : ''}${lp.d} of ${lp.n}</span></div>${sets.map(setRow).join('')}</section>`
+    }).join('')
+    // the mechanical tiers come before the ladder: M (and M2 where the topic has it), each a lighter band
+    const mechRow = Lobbies.MECH_LEVELS.filter((lv) => topic.sets.some((ps) => ps.level === lv)).map((lv) => {
+      const sets = topic.sets.filter((ps) => ps.level === lv)
+      return `<section class="lvcard mband lv-${lv}"><div class="lh"><span class="lvchip lv-${lv}">${lvCap(lv)}<span>${esc(Lobbies.levelName(lv))}</span></span><span class="md">${esc(LV_ABOUT[lv])}</span></div><div class="msets">${sets.map(setRow).join('')}</div></section>`
+    }).join('')
+    // tasks from books, past YO exams and the web (public/origins.js): the topic's own Book / YO / Web sets, beside
+    // Desq's level sets. They come in through the Inbox or /api/import (origin:, source:, lobby:, topic:).
+    const srcSets = Origins.ORIGINS.map((o) => state.sets.find((x) => Origins.originSetKey(x) === `${lobby.id}/${topic.id}/${o}`)).filter(Boolean)
+    const srcCards = srcSets.map((x) => {
+      const ts = tasksOf(x)
+      const d = ts.filter(Learning.isDone).length
+      const max = ts.reduce((a, t) => a + (Number(t.maxPoints) || 12), 0)
+      const exam = x.mode === 'exam'
+      const btn = `<button type="button" class="btn small" data-lopen="${esc(x.id)}">${exam ? 'Open the exam' : ts.length && d === ts.length ? 'Done' : startWord(ts.some(workedOn))}</button>` +
+        (x.origin === 'yo' && !exam && ts.length ? `<button type="button" class="btn small ghost" data-yo-exam="${esc(x.id)}" title="Run these tasks as a timed exam: their official points, graded when you submit">Take as exam</button>` : '')
+      return `<section class="lvcard src"><div class="lh"><span class="lvb l-src" aria-hidden="true">${esc(Origins.ORIGIN_LABEL[x.origin])}</span><div><b>${esc(Origins.ORIGIN_LABEL[x.origin])}</b><span>${esc(Origins.ORIGIN_ABOUT[x.origin].split('.')[0])}</span></div></div>
+        <div class="lvset"><span class="x"><b>${plural(ts.length, 'task', 'tasks')} · ${max} p</b><span class="src-n">${d} done${exam ? ' · exam' : ''}</span></span>${btn}</div></section>`
+    }).join('')
+    const idx = lobby.topics.indexOf(topic)
+    const others = lobby.topics.map((tp) => {
+      const ps = plan.filter((p) => p.topic.id === tp.id)
+      const dn = ps.reduce((a, p) => a + (p.set ? prOf(p).done : 0), 0)
+      const tt = ps.reduce((a, p) => a + p.ps.tasks.length, 0)
+      // a tick per rung: done (solid), under way (soft), not started
+      const ticks = Lobbies.LEVEL_ORDER.map((lv) => {
+        const xs = ps.filter((p) => p.ps.level === lv)
+        if (!xs.length) return ''
+        const d = xs.reduce((a, p) => a + (p.set ? prOf(p).done : 0), 0)
+        const n = xs.reduce((a, p) => a + p.ps.tasks.length, 0)
+        return `<i class="lv-${lv}${n && d === n ? ' d' : d ? ' u' : ''}"></i>`
+      }).join('')
+      return `<li><a class="trowl${tp === topic ? ' on' : ''}" href="#lobby=${esc(lobby.id)}/${esc(tp.id)}"${tp === topic ? ' aria-current="page"' : ''}><span>${esc(tp.title)}</span><span class="tk" aria-hidden="true">${ticks}</span><span class="m">${dn}/${tt}</span></a></li>`
+    }).join('')
+    const tbtn = !tIn ? `<button type="button" class="btn primary" data-ladd-topic="${esc(topic.id)}" title="Adds every level set of this topic">Add this topic</button>` : tMissing ? `<button type="button" class="btn" data-ladd-topic="${esc(topic.id)}" title="Adds the tasks you do not have yet; your answers and gradings stay">Update: ${plural(tMissing, 'new task', 'new tasks')}</button>` : ''
+    body.innerHTML = `
+      <a class="btn small ghost back-link" href="#lobby=${esc(lobby.id)}">${ic('back')}${esc(lobby.title)}</a>
+      <div class="aband tband ${Lit.litCls(ltone)} ${areaCls(lobby)}" style="${Lit.styleOf(ltone)}">${Lit.artHtml(ltone)}<span class="dots" aria-hidden="true"></span><span class="awm" aria-hidden="true">${areaGlyphHtml(areaOf(lobby.id))}</span>${bandTile(lobby)}<div class="ab-main"><p class="eyebrow">${esc(lobby.title)} · topic ${idx + 1} of ${lobby.topics.length}${isPlan ? ' ' + PLAN_TAG : ''}</p><h1>${esc(topic.title)}</h1><p class="bs">${esc(topic.blurb || '')}</p></div>
+        <div class="card you"><div class="eyebrow">This topic</div><b class="big">${done} of ${all} done</b><div class="bar area"><i style="width: ${all ? Math.round((100 * done) / all) : 0}%"></i></div></div></div>
+      <div class="tcols"><div class="lvgrid">${mechRow}${cards}${srcCards}${cards || mechRow || srcCards ? '' : `<section class="lvcard none"><div class="lh"><div><b>No tasks yet</b><span>${inboxHint(lobby.id, topic.id)}</span></div></div></section>`}</div>
+        <aside class="tside">${tbtn ? `<div class="tact">${tbtn}</div>` : ''}${topic.why ? `<section class="card twhy"><p class="eyebrow">Why it matters</p><p>${esc(topic.why)}</p></section>` : ''}<nav class="card tnav ${areaCls(lobby)}" aria-label="Topics of ${esc(lobby.title)}"><p class="eyebrow">In ${esc(lobby.title)}</p><ul>${others}</ul></nav></aside></div>`
+    body.className = areaCls(lobby)
+    renderCrumb()
+    return
+  }
+  const covers = (lobby.covers || []).map((c) => `<li><span>${esc(c.item)}</span><span class="to">${c.topics.map((t) => `<a href="#lobby=${esc(lobby.id)}/${esc(t)}">${esc(lobby.topics.find((x) => x.id === t)?.title || t)}</a>`).join(', ')}</span></li>`).join('')
+  // the area: which lobby of it this is
+  const area = areaList.find((a) => a.lobbies.includes(lobby.id))
+  const nth = area ? area.lobbies.indexOf(lobby.id) + 1 : 0
+  // per level: done of all, for the bars on the progress card
+  const perLv = {}
+  for (const p of plan) {
+    const pr = Lobbies.packSetProgress(p.ps, p.set, tasksOf, refs)
+    const x = (perLv[p.ps.level] ||= { done: 0, total: 0 })
+    x.done += pr.done
+    x.total += pr.total
+  }
+  const lbars = Lobbies.LEVEL_ORDER.filter((k) => perLv[k]?.total).map((k) => `<div class="lv-${k}"><div class="bar"><i style="width:${Math.round((100 * perLv[k].done) / perLv[k].total)}%"></i></div><span>${esc(Lobbies.levelShort(k))}<b>${perLv[k].done}/${perLv[k].total}</b></span></div>`).join('')
+  const cont = nextPlan ? `<button type="button" class="btn area-btn" data-lopen="${esc(nextPlan.set.id)}">${startWord(begunLobbies().has(lobby.id))}: ${esc(nextPlan.topic.title)} · ${esc(Lobbies.levelShort(nextPlan.ps.level))}</button>` : ''
+  body.innerHTML = `
+    <a class="btn small ghost back-link" href="#lobbies" data-home>${ic('back')}Lobbies</a>
+    <header class="lobby-head lobby-hall aband ${Lit.litCls(ltone)} ${areaCls(lobby)}" style="${Lit.styleOf(ltone)}">${Lit.artHtml(ltone)}<span class="dots" aria-hidden="true"></span><span class="awm" aria-hidden="true">${areaGlyphHtml(areaOf(lobby.id))}</span>
+      <div class="lh-main">${bandTile(lobby)}<div>
+        <p class="eyebrow">${lobby.kind === 'purple' ? '<span class="unitag">University<span class="ldot purple" aria-hidden="true"></span></span> ' : ''}${area ? `<span class="lh-at">${esc(area.title)} · lobby ${nth} of ${area.lobbies.length}</span>` : ''}${isPlan ? ' ' + PLAN_TAG : ''}</p>
+        <h2>${esc(lobby.title)}</h2>
+        <p class="bs">${meta.map(esc).join(' · ')}${lobby.kind === 'purple' ? '<span class="lh-at"> · beyond high school, always drill</span>' : ''}</p>
+        <div class="lobby-actions">${cont}${action}${lensLobbyBtn(lobby.id)}${LIntro.has(lobby.id) ? '<button type="button" class="btn white" data-lintro>About this lobby</button>' : introParas(lobby.intro).length > 1 ? '<button type="button" class="btn white" data-intro-more aria-expanded="false" aria-controls="lobby-intro">About this lobby</button>' : ''}${isPlan ? '' : `<a class="btn ghost" href="lobby/${esc(lobby.id)}" target="_blank" rel="noopener">Public page</a>`}</div>
+      </div></div>
+      <div class="card you${lp.total ? '' : ' none'}"><div class="eyebrow">Your progress</div><b class="big">${lp.done} of ${lp.total} done</b><div class="bar area"><i style="width:${lp.total ? Math.round((100 * lp.done) / lp.total) : 0}%"></i></div><div class="lbars">${lbars}</div>${inNb ? `<p class="lobby-prog sr-only">${esc(Lobbies.progressText(lp, { first: true }))}</p>` : ''}</div>
+      <section class="ltable lit-table" aria-label="Topics, in order"><div class="lt-legend" aria-hidden="true"><span class="eyebrow">Topics, in order</span><span class="lt-mech">${['m', 'm2'].map((lv) => `<span class="lvchip lv-${lv}">${lvCap(lv)}<span>${lv === 'm' ? 'Drills' : 'Hard drills'}</span></span>`).join('')}</span><span class="lt-levels">${['1', '2', 'pink'].map((lv) => `<span class="lslot">${lvChip(lv)}</span>`).join('')}</span><span></span></div>
+      <ul class="ltopics">${rows}</ul></section>
+    </header>
+    ${LIntro.has(lobby.id) ? LIntro.sectionHtml(lobby.id, esc) : lobby.intro ? `<section class="lobby-why" aria-label="Why this lobby"><p class="eyebrow">Why this lobby</p>${introHtml(lobby, (ps) => ps[0])}</section>${introParas(lobby.intro).length > 1 ? `<div class="lobby-intro" id="lobby-intro">${introHtml(lobby, (ps) => ps.slice(1).join('\n\n'))}</div>` : ''}` : lobby.blurb ? `<p class="lobby-blurb">${esc(lobby.blurb)}${isPlan ? ' This lobby is in the making: it is not public yet, and its topics fill with your own tasks as they come in.' : ''}</p>` : ''}
+    ${!covers ? '' : isPhone() ? `<details class="lobby-covers"><summary>What this lobby covers</summary><ul>${covers}</ul></details>` : `<section class="lobby-covers"><h3>What this lobby covers</h3><ul>${covers}</ul></section>`}`
+  body.className = areaCls(lobby)
+  LIntro.markVisited(lobby.id)
+  typeset(body)
+  renderCrumb()
+  // first visit: the three steps, once the page has settled
+  if (LIntro.has(lobby.id) && !LIntro.seen(lobby.id)) setTimeout(() => state.lobbyView === lobby.id && !state.lobbyTopic && lobbyIntro(lobby, ltone), 450)
+}
+function lobbyIntro(lobby, tone) {
+  LIntro.open(lobby.id, { title: lobby.title, esc, look: { cls: Lit.litCls(tone) + ' ' + areaCls(lobby), style: Lit.styleOf(tone), art: Lit.artHtml(tone) } })
+}
+
+let lobbyAdding = false
+async function addFromLobby(id, opts = {}, { ask = true } = {}) {
+  if (lobbyAdding) return
+  let lobby
+  try {
+    lobby = await loadLobby(id)
+  } catch (e) {
+    return toast(`That lobby could not be loaded (${e.message}).`)
+  }
+  await flushSave()
+  await loadTasks()
+  const plan = Lobbies.addPlan(lobby, state.sets, state.tasks, opts)
+  const tp = opts.topic ? lobby.topics.find((t) => t.id === opts.topic) : null
+  if (opts.topic && !tp) return toast(`${lobby.title} has no topic “${opts.topic}”.`)
+  const what = tp ? (opts.level ? plan[0]?.ps.name || tp.title : `${lobby.title} › ${tp.title}`) : lobby.title
+  const todo = plan.filter((p) => p.missing.length)
+  if (!todo.length) {
+    toast(plan.length ? `${what} is already in your notebook.` : `${what} has no tasks yet.`)
+    if (plan[0]?.set && opts.topic) openSetView(plan[0].set.id)
+    return
+  }
+  const n = todo.reduce((a, p) => a + p.missing.length, 0)
+  const fresh = todo.filter((p) => !p.set).length
+  const update = todo.length - fresh
+  const where = store === browserStore ? ' They stay in this browser; sign in with Google to keep them in your account.' : ''
+  const msg = fresh && !update
+    ? `Add ${what} to your notebook: ${plural(fresh, 'set', 'sets')} with ${plural(n, 'task', 'tasks')}?${where}`
+    : `Add ${plural(n, 'task', 'tasks')} of ${what} that your notebook does not have yet${fresh ? ` (${plural(fresh, 'new set', 'new sets')})` : ''}? Your answers and gradings stay as they are.${where}`
+  if (ask && !confirm(msg)) return
+  lobbyAdding = true
+  let made = 0
+  let firstSet = null
+  const touched = []
+  try {
+    for (const p of todo) {
+      const set = p.set || (await store.createSet(p.create))
+      firstSet = firstSet || set
+      if (p.set) touched.push(p)
+      for (const t of p.missing) {
+        await store.create(Lobbies.taskBody(lobby, p.ps, t, set.id))
+        made++
+      }
+    }
+    // an updated set: the new tasks go to their place in the pack's order; tasks of the user's own stay where they are
+    if (touched.length) {
+      await loadTasks()
+      for (const p of touched) {
+        const set = state.sets.find((s) => s.id === p.set.id)
+        if (!set) continue
+        const order = Lobbies.mergedOrder(set.taskIds || [], (tid) => rowOf(tid)?.packRef, p.ps.tasks.map((t) => t.packRef))
+        if (JSON.stringify(order) !== JSON.stringify(set.taskIds)) await store.setTasks(set.id, { order })
+      }
+    }
+  } catch (e) {
+    toast(`Stopped after ${plural(made, 'task', 'tasks')}: ${e.message}`)
+  } finally {
+    lobbyAdding = false
+  }
+  await loadTasks()
+  driveChanged()
+  if (made === n) toast(`Added ${plural(n, 'task', 'tasks')} of ${what}.`)
+  if (state.lobbyView === id) renderLobbyView()
+  else if (opts.topic && firstSet) openSetView(firstSet.id)
+  else openLobby(id, opts.topic || null)
+}
+
+// ---------------------------------------------------------------- garbled drills in the notebook
+// Copies of the 25 drills whose statements were garbled (public/drillrepair.js) are repaired quietly when the
+// notebook opens. A copy already looked at is remembered in this browser with its time, and looked at again only
+// once it has changed (a restored old version, another tab that still had the old text).
+const DRILLS_SEEN = 'desq-drills-repaired'
+async function repairDrills() {
+  let seen
+  try {
+    seen = JSON.parse(localStorage.getItem(DRILLS_SEEN) || '{}') || {}
+  } catch {
+    seen = {}
+  }
+  const rows = state.tasks.filter((t) => DrillRepair.mayBeGarbled(t) && seen[t.id] !== t.updatedAt)
+  if (!rows.length) return
+  const { mdToHtml } = await loadMd()
+  let repaired = 0
+  const one = async ({ id }) => {
+    const task = await store.get(id)
+    const edit = DrillRepair.repairEdit(task, mdToHtml)
+    if (!edit) return void (seen[id] = task.updatedAt)
+    if (unsavedTask(id)) return // being typed in: the next visit repairs it
+    seen[id] = (await store.repair(id, edit)).updatedAt
+    repaired++
+    const open = state.current
+    if (open?.id !== id || unsavedTask(id)) return
+    const fresh = await store.get(id)
+    if (state.current !== open || unsavedTask(id)) return
+    applyToEditor({ parts: fresh.parts })
+    open.updatedAt = fresh.updatedAt
+  }
+  for (let i = 0; i < rows.length; i += 5) await Promise.all(rows.slice(i, i + 5).map((row) => one(row).catch((e) => console.error('drill repair', row.id, e))))
+  try {
+    localStorage.setItem(DRILLS_SEEN, JSON.stringify(seen))
+  } catch {}
+  if (!repaired) return
+  await loadTasks()
+  driveChanged()
+}
+
+// ---------------------------------------------------------------- the owner's notebook holds every lobby
+// The owner (signed in to the cloud notebook as its owner) gets every lobby task, live and planned, without
+// opening each lobby: on sign-in, the pack tasks the notebook lacks are added quietly, set by set, in pack order,
+// and Drive picks them up as usual. A task added once is remembered in this browser (PRELOADED), so one the owner
+// deletes does not come back here; a new lobby task (a deploy with more tasks) is added on the next visit.
+const PRELOADED = 'desq-preloaded'
+async function ownerPreload() {
+  // a real Google sign-in only (not ALLOW_PUBLIC's shared 'public' notebook that test and local setups use)
+  if (!isCloud() || !state.signedIn || state.config?.isOwner !== true || !['google', 'session'].includes(state.config.signedInWith) || lobbyAdding) return
+  let seen
+  try {
+    seen = new Set(JSON.parse(localStorage.getItem(PRELOADED) || '[]'))
+  } catch {
+    seen = new Set()
+  }
+  const ids = [...(catalog || []), ...planned].map((l) => l.id)
+  const lobbies = (await Promise.all(ids.map((id) => loadLobby(id).catch(() => null)))).filter(Boolean)
+  await flushSave()
+  await loadTasks()
+  const work = []
+  for (const lobby of lobbies) {
+    for (const p of Lobbies.addPlan(lobby, state.sets, state.tasks)) {
+      const missing = p.missing.filter((t) => !seen.has(t.packRef))
+      if (missing.length) work.push({ lobby, p, missing })
+    }
+  }
+  const remember = () => {
+    try {
+      localStorage.setItem(PRELOADED, JSON.stringify([...seen]))
+    } catch {}
+  }
+  // what the notebook has already counts as added, so a later delete of it is respected too
+  for (const t of state.tasks) if (t.packRef) seen.add(t.packRef)
+  const n = work.reduce((a, w) => a + w.missing.length, 0)
+  if (!n) return remember()
+  lobbyAdding = true
+  toast(`Adding ${plural(n, 'lobby task', 'lobby tasks')} to your notebook…`)
+  let made = 0
+  try {
+    for (const { lobby, p, missing } of work) {
+      const set = p.set || (await store.createSet(p.create))
+      for (const t of missing) {
+        await store.create(Lobbies.taskBody(lobby, p.ps, t, set.id))
+        seen.add(t.packRef)
+        made++
+      }
+      remember()
+      if (p.set) {
+        await loadTasks()
+        const now = state.sets.find((s) => s.id === p.set.id)
+        const order = now && Lobbies.mergedOrder(now.taskIds || [], (tid) => rowOf(tid)?.packRef, p.ps.tasks.map((t) => t.packRef))
+        if (order && JSON.stringify(order) !== JSON.stringify(now.taskIds)) await store.setTasks(now.id, { order })
+      }
+    }
+    toast(`Added ${plural(made, 'lobby task', 'lobby tasks')} to your notebook.`)
+  } catch (e) {
+    toast(`Stopped after ${plural(made, 'lobby task', 'lobby tasks')}: ${e.message}`)
+  } finally {
+    lobbyAdding = false
+    remember()
+  }
+  await loadTasks()
+  driveChanged()
+  if (state.lobbyView) renderLobbyView()
+}
+
+// ---------------------------------------------------------------- sort my tasks into lobbies
+// Tasks made before the lobbies (or by hand) whose English statement matches a pack task get that task's packRef
+// and move into its level set; answers, gradings and official scores stay with the task. A preview comes first,
+// and Undo puts every task back in its old set and moves the sets made for it to the Trash.
+const sortUi = { plan: null }
+async function openSort() {
+  const dlg = $('#sort-dialog')
+  const body = $('#sort-body')
+  const go = $('#sort-go')
+  go.disabled = true
+  go.textContent = 'Move'
+  go.classList.remove('hidden')
+  $('#sort-cancel').textContent = 'Cancel'
+  // nothing to move (or the comparison failed): one Close button instead of Cancel and an idle Move
+  const nothing = () => {
+    go.classList.add('hidden')
+    $('#sort-cancel').textContent = 'Close'
+    $('#sort-cancel').focus()
+  }
+  body.innerHTML = '<p class="muted">Comparing your tasks with every lobby…</p>'
+  dlg.classList.remove('hidden')
+  let plan
+  try {
+    await flushSave()
+    const list = await loadCatalog()
+    const lobbies = await Promise.all(list.map((l) => loadLobby(l.id)))
+    const ids = state.tasks.filter((t) => !t.packRef).map((t) => t.id)
+    const full = []
+    for (let i = 0; i < ids.length; i += 8) full.push(...(await Promise.all(ids.slice(i, i + 8).map((id) => store.get(id)))).filter(Boolean))
+    plan = Lobbies.sortPlan(full, lobbies, state.sets)
+  } catch (e) {
+    body.innerHTML = `<div class="error-box">Could not compare: ${esc(e.message)}</div>`
+    return nothing()
+  }
+  sortUi.plan = plan
+  if (!plan.moves.length) {
+    body.innerHTML = `<p>None of your tasks matches a lobby task, so nothing moves.</p><p class="muted">A task matches when its English statement is the same as a lobby task's (layout and spacing aside).</p>`
+    return nothing()
+  }
+  const groups = new Map()
+  for (const mv of plan.moves) {
+    if (!groups.has(mv.key)) groups.set(mv.key, [])
+    groups.get(mv.key).push(mv)
+  }
+  const rows = [...groups.values()]
+    .map((g) => {
+      const { lobby, topic, ps, set } = g[0]
+      return `<li><div class="sort-to">${ldot(ps.level)}${esc(lobby.title)} › ${esc(topic.title)} › ${esc(Lobbies.levelShort(ps.level))}${set ? '' : ' <span class="muted small">(new set)</span>'}</div>
+        <ul>${g.map((mv) => `<li>${esc(mv.task.title || 'Untitled task')}${mv.task.setId && setOf(mv.task) ? ` <span class="muted small">from “${esc(setOf(mv.task).title || 'Untitled set')}”</span>` : ''}</li>`).join('')}</ul></li>`
+    })
+    .join('')
+  body.innerHTML = `<p>${plural(plan.moves.length, 'task matches a lobby task', 'tasks match lobby tasks')} and will move into ${plural(groups.size, 'level set', 'level sets')}. Answers, gradings and official scores stay with each task.</p>
+    <ul class="sort-list">${rows}</ul>
+    <p class="muted small">${plan.unmatched.length ? `${plural(plan.unmatched.length, 'task matches', 'tasks match')} nothing and ${plan.unmatched.length === 1 ? 'stays' : 'stay'} where ${plan.unmatched.length === 1 ? 'it is' : 'they are'}, under Other sets. ` : ''}You can undo the move right after.</p>`
+  go.textContent = `Move ${plural(plan.moves.length, 'task', 'tasks')}`
+  go.disabled = false
+  go.focus()
+}
+const closeSort = () => {
+  $('#sort-dialog').classList.add('hidden')
+  sortUi.plan = null
+}
+async function runSort() {
+  const plan = sortUi.plan
+  if (!plan?.moves.length) return
+  $('#sort-go').disabled = true
+  $('#sort-go').textContent = 'Moving…'
+  const snap = membershipSnapshot()
+  const made = []
+  const linked = []
+  let moved = 0
+  try {
+    const groups = new Map()
+    for (const mv of plan.moves) {
+      if (!groups.has(mv.key)) groups.set(mv.key, [])
+      groups.get(mv.key).push(mv)
+    }
+    for (const g of groups.values()) {
+      const { lobby, topic, ps } = g[0]
+      let set = Lobbies.findNotebookSet(state.sets, g[0].key)
+      if (!set) {
+        set = await store.createSet(Lobbies.setFields(lobby, topic, ps))
+        made.push(set.id)
+      }
+      for (const mv of g) {
+        await store.update(mv.task.id, { packRef: mv.packRef })
+        linked.push(mv.task.id)
+      }
+      await store.setTasks(set.id, { add: g.map((mv) => mv.task.id) })
+      moved += g.length
+      await loadTasks()
+      const fresh = state.sets.find((s) => s.id === set.id)
+      if (fresh) {
+        const order = Lobbies.mergedOrder(fresh.taskIds || [], (tid) => rowOf(tid)?.packRef, ps.tasks.map((t) => t.packRef))
+        if (JSON.stringify(order) !== JSON.stringify(fresh.taskIds)) await store.setTasks(set.id, { order })
+      }
+    }
+  } catch (e) {
+    toast(`Stopped after ${plural(moved, 'task', 'tasks')}: ${e.message}`)
+  }
+  closeSort()
+  await loadTasks()
+  driveChanged()
+  const undo = async () => {
+    await restoreMembership(snap)
+    for (const id of linked) await store.update(id, { packRef: null })
+    for (const id of made) await store.removeSet(id) // to the Trash; their tasks are back in their old sets
+    await loadTasks()
+    driveChanged()
+  }
+  toast(`Moved ${plural(moved, 'task', 'tasks')} into lobby sets.`, undo)
+}
+// on the start screen: how many tasks are outside the lobbies (only when some are)
+function renderSortOffer() {
+  const n = state.tasks.filter((t) => !t.packRef && spaceOf(t.subject) === 'math').length
+  $('#sort-offer').classList.toggle('hidden', !n)
+  if (n) $('#sort-offer-text').textContent = `${plural(n, 'of your tasks is', 'of your tasks are')} outside the lobbies. Some may match a lobby task.`
+}
+
+// desqlab.com/?lobby=<id>[&topic=<id>] (the public pages' buttons) offers to add it once the notebook has loaded;
+// the old ?pack=algebra-1 is the lobby algebra-1
+async function lobbyFromUrl() {
+  const u = new URL(location.href)
+  const id = u.searchParams.get('lobby') || u.searchParams.get('pack')
+  if (!id) return
+  const topic = u.searchParams.get('topic')
+  for (const k of ['lobby', 'pack', 'topic']) u.searchParams.delete(k)
+  history.replaceState(null, '', u.pathname + u.search + u.hash)
+  if (!/^[a-z0-9-]+$/.test(id) || (topic && !/^[a-z0-9-]+$/.test(topic))) return
+  await openLobby(id, topic)
+  await addFromLobby(id, topic ? { topic } : {})
+}
+
+async function newSet() {
+  await flushSave()
+  const subject = SPACES[state.space].defaultSubject
+  const set = await store.createSet({ title: 'Untitled set', subject, course: state.course || '' })
+  await loadTasks()
+  driveChanged()
+  await openSetView(set.id, { focusTitle: true })
+}
+
+// the lobby tree in the sidebar: a lobby, topic or lobby set is open when the user opened it, or when it holds what is
+// open now and the user has not folded it
+const treeOpen = (key, current) => state.collapsed.has('open:' + key) || (current && !state.collapsed.has('shut:' + key))
+function toggleTree(key, open) {
+  state.collapsed.delete(open ? 'open:' + key : 'shut:' + key)
+  state.collapsed.add(open ? 'shut:' + key : 'open:' + key)
+  try {
+    localStorage.setItem('desq-collapsed', JSON.stringify([...state.collapsed]))
+  } catch {}
+  glideRows(renderList)
+}
+// a section opens and closes in one move: the rows below glide to their new place, the new ones fade in
+function glideRows(change) {
+  const list = $('#task-list')
+  const still = document.documentElement.classList.contains('dq-still') || matchMedia('(prefers-reduced-motion: reduce)').matches
+  const rows = () => new Map([...list.children].map((li) => [rowKey(li), li]))
+  const was = still ? null : new Map([...rows()].map(([k, li]) => [k, [li.getBoundingClientRect().top, li.querySelector('.caret')?.getAttribute('aria-expanded')]]))
+  change()
+  if (still) return
+  const moves = [...rows()].map(([k, li]) => [li, was.get(k), li.getBoundingClientRect().top])
+  const ease = { duration: 260, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' }
+  for (const [li, old, top] of moves) {
+    if (Math.min(top, old ? old[0] : top) > innerHeight || Math.max(top, old ? old[0] : top) < -60) continue
+    if (!old) li.animate([{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }], ease)
+    else if (Math.abs(old[0] - top) > 1) li.animate([{ transform: `translateY(${old[0] - top}px)` }, { transform: 'none' }], ease)
+    const caret = li.querySelector('.caret')
+    if (old && caret && caret.getAttribute('aria-expanded') !== old[1]) caret.animate([{ transform: old[1] === 'true' ? 'rotate(90deg)' : 'none' }, { transform: old[1] === 'true' ? 'none' : 'rotate(90deg)' }], ease)
+  }
+}
+function toggleCollapse(id) {
+  if (state.collapsed.has(id)) state.collapsed.delete(id)
+  else state.collapsed.add(id)
+  try {
+    localStorage.setItem('desq-collapsed', JSON.stringify([...state.collapsed]))
+  } catch {}
+  renderList()
+}
+
+// Alt+↑/↓: a task one place up or down in its set. Presses close together are undone as one.
+let moveUndo = null
+async function moveInSet(id, delta) {
+  const set = setOf(rowOf(id))
+  if (!set) return
+  const order = [...set.taskIds]
+  const i = order.indexOf(id)
+  const j = i + delta
+  if (i < 0 || j < 0 || j >= order.length) return
+  const now = Date.now()
+  const chained = moveUndo && moveUndo.setId === set.id && now - moveUndo.at < 3000 && toastUndo === moveUndo.undo
+  const before = chained ? moveUndo.order : [...order]
+  order.splice(i, 1)
+  order.splice(j, 0, id)
+  Object.assign(set, { taskIds: order }) // at once, so repeated presses add up
+  renderList()
+  if (state.setView) renderSetView()
+  renderSetNav()
+  const undo = async () => {
+    moveUndo = null
+    const cur = state.sets.find((s) => s.id === set.id)?.taskIds || []
+    const back = [...before.filter((x) => cur.includes(x)), ...cur.filter((x) => !before.includes(x))]
+    await store.setTasks(set.id, { order: back })
+    await loadTasks()
+    driveChanged()
+  }
+  moveUndo = { setId: set.id, order: before, at: now, undo }
+  const moved = JSON.stringify(order) !== JSON.stringify(before)
+  if (moved) toast(`Moved “${rowOf(id)?.title || 'Untitled task'}” ${delta < 0 ? 'up' : 'down'}.`, undo)
+  else toast('Back in the original order.')
+  try {
+    Object.assign(set, await store.setTasks(set.id, { order }))
+    driveChanged()
+  } catch (e) {
+    moveUndo = null
+    toast('Could not move the task: ' + e.message)
+    await loadTasks()
+  }
+}
+
+// ---- drag and drop in the sidebar: onto a set (adds it), between a set's tasks (reorders), onto "Not in a set"
+let dragIds = null
+function dropTarget(e) {
+  const li = e.target.closest('#task-list li')
+  if (!li) return null
+  if (li.classList.contains('set-head')) return { kind: 'into', setId: li.dataset.set, li }
+  if (li.classList.contains('set-empty')) return { kind: 'into', setId: li.dataset.inSet, li }
+  if (li.dataset.inSet && li.dataset.id) {
+    const r = li.getBoundingClientRect()
+    return { kind: 'at', setId: li.dataset.inSet, id: li.dataset.id, after: e.clientY > r.top + r.height / 2, li }
+  }
+  if (li.dataset.loose) return { kind: 'out', li }
+  return null
+}
+function clearDropMarks() {
+  $('#task-list').querySelectorAll('.drop-before, .drop-after, .drop-into').forEach((el) => el.classList.remove('drop-before', 'drop-after', 'drop-into'))
+}
+async function dropTasks(target, ids) {
+  ids = movable(ids)
+  if (!ids.length) return
+  if (target.kind !== 'out' && readyMade(state.sets.find((s) => s.id === target.setId))) return toast(READY_STAYS)
+  if (target.kind === 'out') {
+    const inSets = ids.filter((id) => rowOf(id)?.setId)
+    if (inSets.length) await changeMembership(`Took ${plural(inSets.length, 'task', 'tasks')} out of the set.`, () => ungroup(inSets))
+    return
+  }
+  const set = state.sets.find((s) => s.id === target.setId)
+  if (!set) return
+  const newcomers = ids.filter((id) => !set.taskIds.includes(id))
+  if (target.kind === 'into') {
+    if (newcomers.length) await changeMembership(`Added ${plural(newcomers.length, 'task', 'tasks')} to “${set.title}”.`, () => store.setTasks(set.id, { add: newcomers }))
+    return
+  }
+  const order = set.taskIds.filter((id) => !ids.includes(id))
+  let at = order.indexOf(target.id)
+  if (at < 0) at = order.length
+  else if (target.after) at++
+  order.splice(at, 0, ...ids)
+  const msg = newcomers.length ? `Added ${plural(newcomers.length, 'task', 'tasks')} to “${set.title}”.` : ''
+  await changeMembership(msg, () => store.setTasks(set.id, { add: newcomers, order }))
+}
+function bindDrag() {
+  const list = $('#task-list')
+  list.addEventListener('dragstart', (e) => {
+    const li = e.target.closest('li[data-id]')
+    if (!li) return
+    dragIds = state.selected.has(li.dataset.id) ? orderedSelection() : [li.dataset.id]
+    e.dataTransfer.effectAllowed = 'move'
+    e.dataTransfer.setData('text/plain', dragIds.join(','))
+    li.classList.add('dragging')
+  })
+  list.addEventListener('dragend', () => {
+    dragIds = null
+    clearDropMarks()
+    list.querySelectorAll('.dragging').forEach((el) => el.classList.remove('dragging'))
+  })
+  list.addEventListener('dragover', (e) => {
+    if (!dragIds) return
+    const t = dropTarget(e)
+    clearDropMarks()
+    if (!t) return
+    e.preventDefault()
+    t.li.classList.add(t.kind === 'at' ? (t.after ? 'drop-after' : 'drop-before') : 'drop-into')
+  })
+  list.addEventListener('dragleave', (e) => {
+    if (!list.contains(e.relatedTarget)) clearDropMarks()
+  })
+  list.addEventListener('drop', async (e) => {
+    if (!dragIds) return
+    e.preventDefault()
+    const t = dropTarget(e)
+    const ids = dragIds
+    dragIds = null
+    clearDropMarks()
+    if (t) await dropTasks(t, ids)
+  })
+}
+
+// ---- the set view
+const VIEWS = { empty: '#empty', task: '#editor-view', set: '#set-view', trash: '#trash-view', search: '#search-view', review: '#review-view', progress: '#progress-view', lobby: '#lobby-view', lobbies: '#lobbies-view', exams: '#exams-view', connect: '#connect-view', settings: '#settings-view', about: '#about-view', viz: '#viz-view' }
+function showView(name) {
+  // leaving a set with an edit not handed over yet (its fields are about to show another set or go away)
+  if (setSaveTimer && state.setView) saveSet()
+  for (const [v, sel] of Object.entries(VIEWS)) $(sel).classList.toggle('hidden', v !== name)
+  $('#results').classList.toggle('hidden', name !== 'task')
+  if (name !== 'set') state.setView = null
+  if (name !== 'lobby') state.lobbyView = state.lobbyTopic = null
+  state.view = name
+  // a document (Assembly) shows its paper, outline and parts instead of a task's statement and grading
+  const doc = docOpen()
+  document.body.classList.toggle('doc-open', doc)
+  if (!doc) AssemblyUi.closeDoc()
+  state.progressView = name === 'progress'
+  state.trashView = name === 'trash'
+  state.searchView = name === 'search'
+  state.reviewView = name === 'review'
+  if (name !== 'task') document.body.classList.remove('review-blind')
+  state.lobbiesView = name === 'lobbies'
+  state.examsView = name === 'exams'
+  if (name === 'task') setPhoneTab('answer')
+  else delete document.body.dataset.ptab
+  const home = name === 'empty' ? renderHome() : null
+  if (name !== 'viz') visualizers?.hide()
+  if (name !== 'task') {
+    clearHighlights()
+    clearStepBadges()
+  }
+  renderNav()
+  renderCrumb()
+  return home
+}
+// a simple page (lobbies, exams, connections, settings, about): leaves the open task or set first. Whoever opens it
+// draws it and then calls restoreScroll: that lays the page out, and before the drawing it would lay out what the
+// page held the last time, only for it to be thrown away.
+async function openPage(name, hash) {
+  depart()
+  saveScroll()
+  state.current = null
+  state.dirty = false
+  renderConflict()
+  showView(name)
+  setRoute(hash)
+  renderList()
+  if (isPhone()) setSidebar(false)
+}
+const openLobbies = () => Morph.morph(openLobbies0, { view: 'lobbies' })
+const openLobbies0 = async () => {
+  await openPage('lobbies', 'lobbies')
+  if (!catalog) restoreScroll(viewKey())
+  await renderLobbies()
+  restoreScroll(viewKey())
+}
+const openExams = () => Morph.morph(openExams0, { view: 'exams' })
+const openExams0 = async () => {
+  await openPage('exams', 'exams')
+  renderExams()
+  restoreScroll(viewKey())
+}
+const openConnections = () => Morph.morph(openConnections0, { view: 'connect' })
+const openConnections0 = async () => {
+  await openPage('connect', 'connections')
+  renderConnections()
+  restoreScroll(viewKey())
+}
+const openSettings = () => Morph.morph(openSettings0, { view: 'settings' })
+const openSettings0 = async () => {
+  await openPage('settings', 'settings')
+  renderSettings()
+  restoreScroll(viewKey())
+}
+const openAbout = () => Morph.morph(openAbout0, { view: 'about' })
+const openAbout0 = async () => {
+  await openPage('about', 'about')
+  renderAbout()
+  restoreScroll(viewKey())
+}
+function setLookLock(on) {
+  lockLook(on)
+  toast(on ? `The visualizers stay on ${getLook() === 'night' ? 'Night' : 'Paper'}.` : 'The visualizers follow light and dark again.')
+}
+// the visualizers (public/vizui.js): made the first time the page is opened. tab: 'planes' | 'iter' | 'seq' | 'series' | 'phase' | null (the last used)
+let visualizers = null
+const vizHash = (tab) => `visualizers=${tab}`
+const openVisualizers = async (tab = null, src = null) => {
+  visualizers ||= createVisualizers({
+    host: $('#viz-view'),
+    formulaSrc: (tex) => `${BASE}/math.svg?latex=${encodeURIComponent(tex)}`,
+    toast: (text) => toast(text),
+    onTab: (name) => {
+      if (state.view === 'viz') setRoute(vizHash(name), { replace: true })
+    },
+  })
+  if (src && tab) visualizers.setFormula(tab, src)
+  await openPage('viz', vizHash(tab || visualizers.tab()))
+  restoreScroll(viewKey())
+  visualizers.show(tab)
+}
+// Lens (public/lens.js): the small visualizer floating over a task or a lobby, made the first time it is opened
+let lens = null
+const lensNow = () =>
+  (lens ||= createLens({
+    formulaSrc: (tex) => `${BASE}/math.svg?latex=${encodeURIComponent(tex)}`,
+    toast: (text) => toast(text),
+    openFull: (tab, src) => openVisualizers(tab, src),
+  }))
+// on the page of a lobby Lens fits: a button to open it there
+const lensLobbyBtn = (id) => {
+  const mode = lensFor({ lobby: id })
+  return mode ? `<button type="button" class="btn white lens-open" data-lens-open="${mode}" title="Lens: a small visualizer that floats over the page">${LENS_MARK}Lens</button>` : ''
+}
+// the Lens button in a task's ribbon: for tasks of a lobby it fits, or that speak of complex numbers or iterations
+function showLensButton(t) {
+  const b = $('#lens-btn')
+  if (!b) return
+  let text = ''
+  try {
+    text = JSON.stringify([t?.title, t?.statement, t?.parts, t?.question, t?.text]).slice(0, 40000)
+  } catch {}
+  const mode = t ? lensFor({ lobby: setOf(rowOf(t.id) || t)?.lobby || null, text }) : null
+  b.classList.toggle('hidden', !mode)
+  b.dataset.lens = mode || ''
+}
+// the sidebar's nav and the phone tab bar mark where you are
+function renderNav() {
+  const v = state.view
+  const here = { empty: 'home', set: 'tasks', lobbies: 'lobbies', lobby: 'lobbies', review: 'review', progress: 'progress', exams: 'exams', connect: 'connections', settings: 'settings', about: 'about', viz: 'visualizers' }[v] || ''
+  // the Navigation and Connected panels can sit in either dock (Arrange)
+  document.querySelectorAll('#side-nav [data-nav], .sidebar-foot [data-nav]').forEach((a) => {
+    const on = a.dataset.nav === here
+    a.classList.toggle('on', on)
+    if (a.tagName === 'A') on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')
+  })
+  document.querySelectorAll('#tabbar [data-tb]').forEach((a) => a.classList.toggle('on', a.dataset.tb === here))
+  TouchNav.pageOpened()
+  renderTopBack()
+  tintScreen()
+  Arrange.refresh()
+}
+// on a phone, inside a lobby or a set, the logo's place at the top belongs to the way back (phone.css)
+function renderTopBack() {
+  const a = $('#top-back')
+  const set = state.view === 'set' && state.sets.find((s) => s.id === state.setView)
+  let to = null
+  if (state.view === 'lobby') to = state.lobbyTopic ? [`#lobby=${state.lobbyView}`, lobbyTitle(state.lobbyView)] : ['#lobbies', 'Lobbies']
+  else if (set) to = set.lobby ? [`#lobby=${set.lobby}`, lobbyTitle(set.lobby)] : ['./', 'Today']
+  a.hidden = !to
+  document.body.classList.toggle('has-back', Boolean(to))
+  if (!to) return
+  a.setAttribute('href', to[0])
+  a.toggleAttribute('data-crumb-home', to[0] === './')
+  a.querySelector('span').textContent = to[1]
+}
+// on a phone a lit panel runs to the top of the screen, and the root under it wears the panel's colour: that is what
+// the browser paints beside the camera and under a page pulled down (phone.css, html.at-top)
+function tintScreen() {
+  const root = document.documentElement
+  const lit = isPhone() && document.querySelector('.main > .view:not(.hidden) :is(.hello.lit, .hero, .lobby-hall, .tband, .pg-band, .asm-band)')
+  const c = lit && getComputedStyle(lit).getPropertyValue('--lit-b').trim()
+  c ? root.style.setProperty('--screen-top', c) : root.style.removeProperty('--screen-top')
+}
+// the header's breadcrumb: where the open view sits
+function renderCrumb() {
+  const el = $('#crumb')
+  const link = (href, text, attrs = '') => `<a href="${esc(href)}"${attrs}>${esc(text)}</a>`
+  const sep = '<span class="sep" aria-hidden="true">›</span>'
+  const v = state.view
+  let parts = []
+  if (v === 'empty') parts = [`<span>${inAssembly() ? 'Assembly' : showToday() ? 'Today' : 'Start'}</span>`]
+  else if (v === 'task' && docOpen()) parts = [link('./', 'Assembly', ' data-crumb-home="1"'), `<span>${esc($('#title').value.trim() || state.current.title || 'Untitled document')}</span>`]
+  else if (v === 'lobbies') parts = ['<span>Lobbies</span>']
+  else if (v === 'lobby') parts = state.lobbyTopic ? [link('#lobbies', 'Lobbies'), link(`#lobby=${state.lobbyView}`, lobbyTitle(state.lobbyView)), `<span>${esc(topicTitle(state.lobbyView, state.lobbyTopic))}</span>`] : [link('#lobbies', 'Lobbies'), `<span>${esc(lobbyTitle(state.lobbyView))}</span>`]
+  else if (v === 'set') {
+    const set = state.sets.find((s) => s.id === state.setView)
+    parts = set?.lobby ? [link('#lobbies', 'Lobbies'), link(`#lobby=${set.lobby}`, lobbyTitle(set.lobby)), `<span>${esc(set.title || 'Untitled set')}</span>`] : [`<span>${esc(set?.title || 'Set')}</span>`]
+  } else if (v === 'task' && reviewBlind(state.current)) {
+    parts = [link('#review', 'Review'), `<span>Task ${state.review.queue.indexOf(state.current.id) + 1 || 1} of ${state.review.queue.length || 1}</span>`]
+  } else if (v === 'task') {
+    const t = state.current
+    const set = t ? setOf(rowOf(t.id) || t) : null
+    if (set?.lobby) parts = [link(`#lobby=${set.lobby}`, lobbyTitle(set.lobby)), link(`#lobby=${set.lobby}/${set.topic}`, topicTitle(set.lobby, set.topic)), `<span>${esc(Lobbies.levelShort(set.level) + (set.setNo > 1 ? ` · set ${set.setNo}` : ''))}</span>`]
+    else if (set) parts = [link(`#set=${set.id}`, set.title || 'Untitled set'), `<span>${esc(t.title || 'Untitled task')}</span>`]
+    else parts = [`<span>${state.member ? 'My notebook' : 'This browser'}</span>`, `<span>${esc(t?.title || 'Untitled task')}</span>`]
+  } else {
+    const names = { review: 'Review', progress: 'Progress', search: 'Search', trash: 'Trash', exams: 'Exams', connect: 'Connections', settings: 'Settings', about: 'How it works', viz: 'Visualizers' }
+    parts = [`<span>${names[v] || ''}</span>`]
+  }
+  el.innerHTML = parts.join(sep)
+  renderTopBack()
+  tintScreen()
+  Arrange.rescope()
+}
+
+function openSetView(id, opts) {
+  return Morph.morph(() => openSetView0(id, opts), { view: 'set', set: id })
+}
+async function openSetView0(id, { focusTitle = false } = {}) {
+  depart()
+  const set = state.sets.find((s) => s.id === id)
+  if (!set) return
+  // a set opens in its own space, however it was reached (a link in Exams, Progress or Assembly, the address)
+  if (spaceOf(set.subject) !== state.space) {
+    setSpace(spaceOf(set.subject))
+    renderList()
+  }
+  saveScroll()
+  state.current = null
+  state.dirty = false
+  renderConflict()
+  showView('set')
+  state.setView = id
+  $('#set-title').value = set.title || ''
+  $('#set-course').value = set.course || ''
+  $('#set-subject').value = set.subject || 'Mathematics (long)'
+  $('#set-mode').value = set.mode || 'practice'
+  $('#set-time').value = set.timeLimitMin ?? ''
+  $('#set-purple').checked = set.tier === 'purple'
+  $('#set-description').value = set.description || ''
+  $('#set-save-state').textContent = ''
+  renderSetView()
+  setRoute('set=' + id)
+  renderList()
+  renderCrumb()
+  if (isPhone()) setSidebar(false)
+  restoreScroll('set:' + id)
+  if (focusTitle) $('#set-title').select()
+}
+
+function renderSetView() {
+  const set = state.sets.find((s) => s.id === state.setView)
+  if (!set) return closeTask()
+  const crumbs = $('#set-crumbs')
+  crumbs.classList.toggle('hidden', !Lobbies.setKey(set))
+  if (Lobbies.setKey(set)) crumbs.innerHTML = lobbyCrumbs(set, { home: true }) + `<span aria-current="page">${lvChip(set.level, set.setNo > 1 ? ` · set ${set.setNo}` : '')}</span>`
+  const purple = set.tier === 'purple'
+  $('#set-view').classList.toggle('purple', purple)
+  // the set's area: its glyph tile and the strip over its head (a set outside the lobbies has none)
+  const area = areaOf(set.lobby) + (purple ? ' uni' : '')
+  $('#set-view .set-head-box').className = `task-head set-head-box a-${area}${Lobbies.setKey(set) ? ` lvhead lv-${set.level}` : ''}`
+  $('#set-tile').innerHTML = set.lobby ? glyphHtml(set.lobby) : AREA_GLYPH.none
+  $('#set-tile').className = `tile l a-${area}`
+  $('#set-mode').querySelector('option[value="exam"]').disabled = purple
+  $('#set-mode').title = purple ? 'University-level sets are always practice' : ''
+  $('#set-time-wrap').classList.toggle('hidden', set.mode !== 'exam')
+  const st = setStats(set)
+  const hide = hideScores(set)
+  $('#set-rows').innerHTML =
+    st.tasks
+      .map((t, i) => {
+        const [cls, label] = statusOf(t, set)
+        const show = !hide && t.lastScore != null
+        const pct = show ? Math.round((100 * t.lastScore) / (t.maxPoints || 12)) : 0
+        return `<tr data-id="${t.id}" tabindex="0">
+          <td class="num">${i + 1}</td>
+          <td>${Sets.effectiveMode(t, set) === 'scored' ? LOCK : ''}${esc(t.title)}${t.partCount ? `<span class="parts-badge">${t.partCount} parts</span>` : ''}${Lobbies.setKey(set) && set.level === 'pink' && i === st.tasks.length - 1 && i > 0 ? ' <span class="edge-chip" title="The last and hardest task of the level III set">Edge task</span>' : ''}${t.originKind ? `<span class="row-src">${esc(Origins.originLine(t))}</span>` : ''}</td>
+          <td class="num">${t.maxPoints ?? ''}</td>
+          <td class="num">${show ? t.lastScore : '–'}</td>
+          <td><span class="status ${cls}">${label}</span></td>
+          <td class="bar-col"><div class="mini-bar"><div style="width:${pct}%"></div></div></td>
+        </tr>`
+      })
+      .join('') ||
+    '<tr><td colspan="6" class="muted">No tasks in this set yet. “Add task to set” makes one here; tasks can also be dragged onto the set in the sidebar.</td></tr>'
+  const pct = st.max ? Math.round((100 * st.points) / st.max) : 0
+  $('#set-total').innerHTML = st.tasks.length
+    ? `<tr><td></td><td>Total</td><td class="num">${st.max}</td><td class="num">${hide ? '–' : st.points}</td>
+        <td>${hide ? 'Hidden until the exam is submitted' : `${pct}%<span class="tot-more"> of all points</span> · ${st.graded.length}/${st.tasks.length} graded${st.avg != null ? `<span class="tot-more">, avg ${st.avg}%</span>` : ''}`}</td>
+        <td class="bar-col"><div class="mini-bar"><div style="width:${hide ? 0 : pct}%"></div></div></td></tr>`
+    : ''
+  renderExamPanel(set)
+  $('#grade-set').classList.toggle('hidden', set.mode === 'exam')
+  // the way forward: a slim lit strip in the lobby's colours naming the next task that is not done, with one button.
+  // An exam set has its own panel, and a finished or empty set needs no strip.
+  const nextIdx = set.mode === 'exam' ? -1 : st.tasks.findIndex((t) => !Learning.isDone(t))
+  const nextEl = $('#set-next')
+  nextEl.classList.toggle('hidden', nextIdx < 0)
+  if (nextIdx >= 0) {
+    const nt = st.tasks[nextIdx]
+    const doneN = st.tasks.filter(Learning.isDone).length
+    const begun = st.tasks.some(workedOn)
+    const tone = Lit.toneOf(set.lobby, { space: state.space, uni: purple })
+    nextEl.className = `set-next ${Lit.litCls(tone)}`
+    nextEl.style.cssText = Lit.styleOf(tone)
+    nextEl.innerHTML = `${Lit.artHtml(tone)}<div class="sn-text"><p class="sn-eye">${begun ? 'Next' : 'Start here'} · task ${nextIdx + 1} of ${st.tasks.length}</p><b>${esc(nt.title || 'Untitled task')}</b></div><span class="sn-done">${doneN} of ${st.tasks.length} done</span><button type="button" class="lit-pill" data-set-next="${esc(nt.id)}">${startWord(begun)}${Lit.CHEV}</button>`
+    nextEl.onclick = (e) => {
+      const b = e.target.closest('[data-set-next]')
+      if (b) openTask(b.dataset.setNext)
+    }
+  }
+  renderSetGrading()
+  // a ready-made set reads as text: only the university level switch is its own to change. Its copy button takes
+  // the place of "Add task to set".
+  const ready = readyMade(set)
+  $('#set-view').classList.toggle('ready', ready)
+  for (const id of ['#set-title', '#set-course', '#set-description']) $(id).readOnly = ready
+  showTitles()
+  $('#set-subject').disabled = ready
+  if (ready) $('#set-mode').disabled = $('#set-time').disabled = true
+  $('#set-description').classList.toggle('hidden', ready && !(set.description || '').trim())
+  $('#delete-set').classList.toggle('hidden', ready)
+  $('#delete-set').title = set.copyOf ? 'Move this personal copy and its tasks to the trash' : 'Move the set to the trash folder; its tasks stay'
+  $('#set-add-task').classList.toggle('hidden', ready)
+  $('#set-copy').classList.toggle('hidden', !ready)
+  $('#set-actions-hint').textContent = ready
+    ? 'A ready-made set stays as it is. A copy under My own is yours to change.'
+    : 'Drag tasks from the sidebar onto the set to add them; drag within it to reorder (or Alt+↑/↓).'
+}
+
+// ---- a question that is answered No or Yes: the same card as the one before edit mode (blue No, red Yes)
+let confirmDone = null
+function askConfirm({ title, text, no = 'No', yes = 'Yes' }) {
+  $('#confirm-title').textContent = title
+  $('#confirm-text').textContent = text
+  $('#confirm-no').textContent = no
+  $('#confirm-yes').textContent = yes
+  const back = document.activeElement
+  $('#confirm-dialog').classList.remove('hidden')
+  $('#confirm-no').focus()
+  return new Promise((resolve) => {
+    confirmDone = (answer) => {
+      confirmDone = null
+      $('#confirm-dialog').classList.add('hidden')
+      back?.focus?.()
+      resolve(answer)
+    }
+  })
+}
+
+// ---- a personal copy of a ready-made set: a set of one's own under My own, with copies of the tasks (statements,
+// parts, points and marking guidelines; no answers, no gradings). The ready-made set and its tasks are not touched.
+function copyName(title) {
+  const base = `${title || 'Set'} · personal copy`
+  const taken = new Set(state.sets.map((s) => s.title))
+  if (!taken.has(base)) return base
+  let n = 2
+  while (taken.has(`${base} ${n}`)) n++
+  return `${base} ${n}`
+}
+let copying = false
+async function copySet() {
+  const set = state.sets.find((s) => s.id === state.setView)
+  if (!set || !readyMade(set) || copying) return
+  const n = tasksOf(set).length
+  const yes = await askConfirm({
+    title: 'Copy this set?',
+    text: `This makes “${copyName(set.title)}” under My own, with ${plural(n, 'task', 'tasks')} and empty answers. The copy is yours: its tasks can be edited, added, removed and reordered, and it can be deleted. The ready-made set stays as it is, and your answers and scores stay with it. Most people never need a copy.`,
+    no: 'No, keep it as it is',
+    yes: 'Yes, copy',
+  })
+  if (!yes) return
+  copying = true
+  $('#set-copy').disabled = true
+  let copy = null
+  try {
+    const tasks = (await Promise.all(set.taskIds.map((id) => store.get(id).catch(() => null)))).filter(Boolean)
+    copy = await store.createSet({ title: copyName(set.title), subject: set.subject, course: set.course, description: set.description || '', copyOf: Lobbies.setKey(set), ...(set.tier ? { tier: set.tier } : {}) })
+    for (const t of tasks) {
+      await store.create({
+        title: t.title, subject: t.subject, source: t.source, maxPoints: t.maxPoints,
+        promptHtml: t.promptHtml || '', promptHtmlFi: t.promptHtmlFi || '', guidelines: t.guidelines || '',
+        parts: t.parts?.length ? t.parts.map((p) => ({ label: p.label, maxPoints: p.maxPoints, promptHtml: p.promptHtml || '', promptHtmlFi: p.promptHtmlFi || '', answerHtml: '', answerText: '' })) : undefined,
+        ...(t.gradingMode === 'scored' ? { gradingMode: 'scored' } : {}),
+        setId: copy.id,
+      })
+    }
+    await loadTasks()
+    driveChanged()
+    await openSetView(copy.id)
+    toast(`Copied to My own as “${copy.title}”.`)
+  } catch (e) {
+    await loadTasks()
+    toast('Could not finish the copy: ' + e.message + (copy ? ' What was copied so far is under My own.' : ''))
+  } finally {
+    copying = false
+    $('#set-copy').disabled = false
+  }
+}
+// ---------------------------------------------------------------- exam mode
+// A set with mode "exam": "Start exam" starts a timer (the set's time limit, default 360 min) in the top bar. Step
+// checks are off unless allowed at the start, and nothing is graded until "Submit exam" (or the time is up). Then
+// every task is graded in one go, and the first grading of each is its official score. The result page shows the
+// total and the strongest and weakest tasks in the graders' own words; the table below it has the points per task.
+const exam = { timer: null, submitting: false, retryAt: 0, warned: null, grading: null, resultKey: null, result: null }
+
+const fmtMinutes = (min) => {
+  const h = Math.floor(min / 60)
+  const m = min % 60
+  return h ? `${h} h${m ? ` ${m} min` : ''}` : `${m} min`
+}
+const fmtClock = (d) => new Date(d).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+const fmtLeft = (ms) => {
+  const s = Math.max(0, Math.ceil(ms / 1000))
+  return `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
+}
+const examOn = (set) => ['running', 'timeup'].includes(Sets.examPhase(set))
+const runningExam = () => state.sets.find(examOn)
+function replaceSet(next) {
+  const i = state.sets.findIndex((s) => s.id === next.id)
+  if (i >= 0) state.sets[i] = next
+  else state.sets.push(next)
+}
+
+function renderExamPanel(set) {
+  const host = $('#set-exam')
+  const phase = Sets.examPhase(set)
+  const on = examOn(set)
+  for (const id of ['#set-mode', '#set-time', '#set-purple']) $(id).disabled = on
+  if (phase === 'none') {
+    host.innerHTML = ''
+    return
+  }
+  const n = (set.taskIds || []).length
+  if (phase === 'ready') {
+    const max = tasksOf(set).reduce((a, t) => a + (Number(t.maxPoints) || 0), 0)
+    host.innerHTML = `<div class="exam-box">
+      <p><strong>Exam mode.</strong> ${n} ${n === 1 ? 'task' : 'tasks'}, ${max} points, ${fmtMinutes(Sets.examMinutes(set))}. The results stay hidden until you submit the exam; then every task is graded, and those gradings are the official scores.</p>
+      <div class="exam-actions">
+        <button class="btn primary" id="exam-start"${n ? '' : ' disabled'}>Start exam</button>
+        <label class="hint"><input type="checkbox" id="exam-allow-checks" /> Allow step checks during the exam (the real exam has none)</label>
+      </div>
+    </div>`
+    return
+  }
+  if (on) {
+    host.innerHTML = `<div class="exam-box running">
+      <p><strong>Exam in progress.</strong> Started ${fmtClock(set.exam.startedAt)}, ends ${fmtClock(Sets.examEndsAt(set))}. Step checks are ${set.exam.allowChecks ? 'on' : 'off'}.</p>
+      <div class="exam-actions">
+        <span class="exam-left" data-exam-left></span>
+        <button class="btn primary" id="exam-submit">Submit exam</button>
+        <button class="btn ghost" id="exam-cancel">Cancel exam</button>
+      </div>
+    </div>`
+    tickExam()
+    return
+  }
+  if (exam.grading?.setId === set.id) return renderExamProgress()
+  renderExamResult(set)
+}
+
+function renderExamProgress() {
+  const g = exam.grading
+  if (!g) return
+  const pct = g.total ? Math.round((100 * g.done) / g.total) : 0
+  const text = g.done < g.total ? `Graded ${g.done} of ${g.total}, ${GRADE_PARALLEL} at a time…` : 'Finishing…'
+  if (state.setView === g.setId) {
+    $('#set-exam').innerHTML = `<div class="exam-box"><p><strong>Grading the exam.</strong> ${text}</p><div class="exam-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${g.total}" aria-valuenow="${g.done}"><div style="--p:${pct / 100}"></div></div></div>`
+  }
+  tickExam()
+}
+
+async function renderExamResult(set) {
+  const host = $('#set-exam')
+  const key = set.id + ':' + set.taskIds.map((id) => rowOf(id)?.updatedAt || '').join(',')
+  if (exam.resultKey !== key) {
+    exam.resultKey = key
+    exam.result = null
+    host.innerHTML = '<div class="exam-box"><p class="muted">Loading the result…</p></div>'
+    const tasks = (await Promise.all(set.taskIds.map((id) => store.get(id).catch(() => null)))).filter(Boolean)
+    if (exam.resultKey !== key) return
+    exam.result = Sets.examResult(tasks)
+  }
+  if (state.setView !== set.id || !exam.result) return
+  const r = exam.result
+  const took = Math.round((Date.parse(set.exam.submittedAt) - Date.parse(set.exam.startedAt)) / 60000)
+  const item = (x, note) => `<li><a href="#${x.id}" data-open="${x.id}">${x.n}. ${esc(x.title)}</a> <span class="pts">${x.points}/${x.max}</span>${note ? `<div class="note">${richText(note)}</div>` : ''}</li>`
+  host.innerHTML = `<div class="exam-result">
+    <h2>Exam result</h2>
+    <div class="exam-total"><span class="num">${r.points}</span><span class="den">/ ${r.max}</span><span class="pct">${r.pct}%</span></div>
+    <p class="muted">Submitted ${fmtDate(set.exam.submittedAt)}${took > 0 ? ` after ${fmtMinutes(took)}` : ''} · ${r.graded} of ${r.total} ${r.total === 1 ? 'task' : 'tasks'} graded</p>
+    ${r.graded < r.total ? `<div class="exam-missing">${r.total - r.graded} ${r.total - r.graded === 1 ? 'task is' : 'tasks are'} not graded yet. <button class="btn" id="exam-grade-rest">Grade ${r.total - r.graded === 1 ? 'it' : 'them'} now</button></div>` : ''}
+    ${r.strongest.length || r.weakest.length ? `<div class="exam-cols">
+      <div><h3>Strongest</h3><ul class="plain">${r.strongest.map((x) => item(x, x.note)).join('') || '<li class="muted">None</li>'}</ul></div>
+      <div><h3>Weakest</h3><ul class="plain">${r.weakest.map((x) => item(x, x.note)).join('') || '<li class="muted">None: every task has full points.</li>'}</ul></div>
+    </div>` : ''}
+    ${r.issues.length ? `<h3>Where points went</h3><p class="exam-issues">${r.issues.map((i) => `${esc(i.label)} ${i.major + i.minor}${i.major ? ` <span class="muted">(${i.major} major)</span>` : ''}`).join(' · ')}</p>` : ''}
+    <p class="muted small">Points per task are in the table below. Open a task to read its official grading.</p>
+  </div>`
+}
+
+// the top bar: the running exam's timer, or the progress of its grading
+function tickExam() {
+  const bar = $('#topbar')
+  const g = exam.grading
+  if (g) {
+    bar.dataset.mode = 'grading'
+    bar.innerHTML = `<span class="timer">${ic('grade')}Grading<span class="tl"> the exam</span>: ${Math.min(g.done + 1, g.total)} of ${g.total}</span>`
+    return
+  }
+  const set = runningExam()
+  if (!set) {
+    if (bar.dataset.mode) {
+      bar.innerHTML = ''
+      delete bar.dataset.mode
+    }
+    clearInterval(exam.timer)
+    exam.timer = null
+    return
+  }
+  if (!exam.timer) exam.timer = setInterval(tickExam, 1000)
+  const left = Sets.examEndsAt(set) - Date.now()
+  if (left <= 0) {
+    bar.dataset.mode = 'timeup'
+    bar.innerHTML = '<span class="timer low">Time is up<span class="tl">: submitting the exam…</span></span>'
+    if (!exam.submitting && Date.now() >= exam.retryAt) submitExam(set.id, { auto: true })
+    return
+  }
+  if (bar.dataset.mode !== 'running:' + set.id) {
+    bar.dataset.mode = 'running:' + set.id
+    bar.innerHTML = `<span class="timer" role="timer">${ic('timer')}<span class="tt"></span><span class="tl"> left</span></span><a href="#set=${set.id}" class="exam-name" data-open-set="${set.id}">${esc(set.title)}</a><button type="button" class="btn" data-submit-exam="${set.id}">Submit<span class="tl">&nbsp;exam</span></button>`
+  }
+  const txt = fmtLeft(left) + ' left'
+  const tm = bar.querySelector('.timer')
+  tm.querySelector('.tt').textContent = fmtLeft(left)
+  tm.classList.toggle('low', left < 10 * 60000)
+  document.querySelectorAll('[data-exam-left]').forEach((el) => (el.textContent = txt))
+  if (left < 10 * 60000 && exam.warned !== set.id) {
+    exam.warned = set.id
+    toast('10 minutes left in the exam.')
+  }
+}
+
+async function startExam() {
+  const set = state.sets.find((s) => s.id === state.setView)
+  if (!set || !set.taskIds.length) return
+  if (setSaveTimer) await saveSet()
+  const s = state.sets.find((x) => x.id === set.id)
+  const allowChecks = $('#exam-allow-checks')?.checked === true
+  if (!confirm(`Start the exam? The timer runs for ${fmtMinutes(Sets.examMinutes(s))}.`)) return
+  try {
+    const next = await store.updateSet(s.id, { exam: { startedAt: new Date().toISOString(), minutes: Sets.examMinutes(s), allowChecks } })
+    replaceSet(next)
+    exam.warned = null
+    renderList()
+    tickExam()
+    driveChanged()
+    await openTask(next.taskIds[0])
+  } catch (e) {
+    toast('Could not start the exam: ' + e.message)
+  }
+}
+
+async function cancelExam() {
+  const set = state.sets.find((s) => s.id === state.setView)
+  if (!set || !confirm('Cancel the exam? Nothing is graded and the timer stops. Your answers stay.')) return
+  try {
+    replaceSet(await store.updateSet(set.id, { exam: null }))
+    renderSetView()
+    renderList()
+    tickExam()
+    driveChanged()
+  } catch (e) {
+    toast('Could not cancel the exam: ' + e.message)
+  }
+}
+
+async function submitExam(setId, { auto = false } = {}) {
+  const set = state.sets.find((s) => s.id === setId)
+  if (exam.submitting || !set || !examOn(set)) return
+  if (!auto && !confirm('Submit the exam? Every task is graded now, and these gradings are the official scores.')) return
+  exam.submitting = true
+  try {
+    await flushSave()
+    const next = await store.updateSet(set.id, { exam: { ...set.exam, submittedAt: new Date().toISOString() } })
+    replaceSet(next)
+    if (auto) toast('Time is up: the exam was submitted.')
+    await gradeExam(next)
+  } catch (e) {
+    exam.retryAt = Date.now() + 30000
+    toast('Could not submit the exam: ' + e.message)
+  } finally {
+    exam.submitting = false
+  }
+}
+
+// grades every task of a submitted exam that has no official grading yet (all of them, or the rest after an
+// interruption); each grading is the task's official score
+async function gradeExam(set) {
+  const ids = [...set.taskIds]
+  exam.grading = { setId: set.id, done: 0, total: ids.length, title: '', failed: [] }
+  await openSetView(set.id)
+  renderList()
+  await pool(ids, GRADE_PARALLEL, async (id) => {
+    try {
+      const t = await store.get(id)
+      exam.grading.title = t.title
+      renderExamProgress()
+      if (!t.officialGrade) await gradeStored(t, set)
+    } catch (e) {
+      exam.grading.failed.push({ id, error: e.message })
+    }
+    exam.grading.done++
+    renderExamProgress()
+  })
+  const { failed } = exam.grading
+  exam.grading = null
+  exam.resultKey = null
+  await loadTasks()
+  tickExam()
+  driveChanged()
+  if (failed.length) toast(`${failed.length} ${failed.length === 1 ? 'task' : 'tasks'} could not be graded: ${failed[0].error}`)
+}
+
+// the grade request for a task as stored (the exam) or as in the editor (state)
+function gradeRequest(src) {
+  const parts = src.parts?.length ? src.parts : null
+  const extra = { lang: state.lang === 'fi' ? 'fi' : 'en' }
+  if (parts) extra.parts = parts.map((p) => ({ id: p.id, items: extractItems(p.answerHtml), promptItems: extractItems(p.promptHtml || p.promptHtmlFi) }))
+  return { items: parts ? [] : extractItems(src.answerHtml), promptItems: extractItems(src.promptHtml || src.promptHtmlFi), extra }
+}
+// Grades the saved answer: the server (or this browser's notebook) refuses items that are not the stored answer's,
+// so a save still on its way is waited for and the grading asked once more.
+async function gradeSaved(id, req) {
+  await withFigurePictures(req)
+  try {
+    return await store.grade(id, req.items, req.promptItems, req.extra)
+  } catch (e) {
+    if (e.code !== 'answer-not-saved') throw e
+    await flushSave()
+    return store.grade(id, req.items, req.promptItems, req.extra)
+  }
+}
+async function gradeStored(t, set) {
+  // the grader gets a step check: while checks are held the cloud and the browser notebook make it themselves
+  if (!(Sets.checksLocked(t, set) && (isCloud() || store === browserStore))) {
+    const lists = t.parts?.length ? t.parts.map((p) => [extractItems(p.answerHtml), p.id]) : [[extractItems(t.answerHtml)]]
+    for (const [items, partId] of lists) if (items.some((i) => i.kind === 'math')) await store.check(t.id, items, partId)
+  }
+  const { items, promptItems, extra } = await withFigurePictures(gradeRequest(t))
+  return store.grade(t.id, items, promptItems, extra)
+}
+
+// runs fn over items with at most n at a time (gradings run in parallel; each one is a normal single-task grading)
+async function pool(items, n, fn) {
+  const queue = [...items]
+  const worker = async () => {
+    while (queue.length) await fn(queue.shift())
+  }
+  await Promise.all(Array.from({ length: Math.min(n, queue.length) }, worker))
+}
+const GRADE_PARALLEL = 3
+
+// ---------------------------------------------------------------- grading a whole set
+// "Grade answered" in a practice set: every task with an answer that is new or changed since its last grading is
+// graded, three at a time. Each grading is exactly what the Grade button does for one task (same grader, same
+// marking guidelines, same step check first), so grading a set is only faster, never coarser.
+const setGrading = { run: null }
+const answerIn = (html) => Boolean(String(html || '').replace(/<[^>]*>/g, '').trim()) || /<img/i.test(String(html || ''))
+function answeredTask(t) {
+  return t.parts?.length ? t.parts.some((p) => answerIn(p.answerHtml)) : answerIn(t.answerHtml)
+}
+function changedSinceGrading(t) {
+  const last = (t.gradings || []).at(-1)
+  if (!last) return true
+  if (t.parts?.length) {
+    const snaps = new Map((last.partSnapshots || []).map((x) => [x.id, x.answerHtml || '']))
+    return t.parts.some((p) => (p.answerHtml || '') !== (snaps.get(p.id) ?? ''))
+  }
+  return (t.answerHtml || '') !== (last.answerSnapshot || '')
+}
+function renderSetGrading() {
+  const r = setGrading.run
+  const btn = $('#grade-set')
+  if (!btn) return
+  btn.disabled = Boolean(r)
+  btn.textContent = r ? `Grading ${r.done}/${r.total}…` : 'Grade answered'
+}
+// a task row after a grading: the latest score, the first try (kept from the first grading), the official score (exams)
+function gradedRow(row, entry, after) {
+  row.lastScore = entry.result.points
+  row.lastMajor = Learning.majorsOf(entry.result) || undefined
+  row.gradedAt = entry.at
+  row.gradings = (row.gradings || 0) + 1
+  row.officialPoints = after?.officialGrade?.points
+  const ft = after?.firstTry
+  if (ft && !row.first) row.first = { points: Number(ft.points), max: Number(ft.max) || Number(row.maxPoints) || 12, at: ft.at, ...(ft.withHelp ? { help: true } : {}), ...(Number(ft.major) > 0 ? { major: Number(ft.major) } : {}) }
+}
+async function gradeSet(setId) {
+  const set = state.sets.find((s) => s.id === setId)
+  if (!set || setGrading.run) return
+  if (!state.config?.hasApiKey) return toast('Grading needs the Claude API key on the server.')
+  if (set.mode === 'exam' || Sets.gradingWaits(set)) return toast('An exam set is graded when the exam is submitted.')
+  await flushSave()
+  const tasks = (await Promise.all((set.taskIds || []).map((id) => store.get(id).catch(() => null)))).filter(Boolean)
+  const todo = tasks.filter((t) => answeredTask(t) && changedSinceGrading(t) && !gradingNow.has(t.id))
+  if (!todo.length) return toast('Nothing new to grade: every answered task in this set is graded for its current answer.')
+  const official = todo.filter((t) => Sets.effectiveMode(t, set) === 'scored' && !t.officialGrade)
+  const msg =
+    `Grade ${plural(todo.length, 'task', 'tasks')} with a new or changed answer, ${GRADE_PARALLEL} at a time?` +
+    (official.length ? `\n\n${plural(official.length, 'exam task', 'exam tasks')}: this grading is the official score and can't be redone.` : '')
+  if (!confirm(msg)) return
+  const run = (setGrading.run = { setId, done: 0, total: todo.length, points: 0, max: 0, failed: [] })
+  for (const t of todo) gradingNow.set(t.id, { title: t.title || 'Untitled task' })
+  renderSetGrading()
+  renderList()
+  if (openCopy(state.current?.id) && gradingNow.has(state.current.id)) updateCheckButtons()
+  await pool(todo, GRADE_PARALLEL, async (t) => {
+    try {
+      const { after, ...entry } = await gradeStored(t, set)
+      run.points += Number(after?.officialGrade?.points ?? entry.result.points) || 0
+      run.max += Number(entry.result.max_points) || 0
+      const row = rowOf(t.id)
+      if (row) gradedRow(row, entry, after)
+      const open = openCopy(t.id)
+      if (open) {
+        if (!(open.gradings || []).some((g) => (entry.id && g.id === entry.id) || g.at === entry.at)) open.gradings = [...(open.gradings || []), entry]
+        renderGuidelinesLock(open, { keep: true })
+        if (after) {
+          open.officialGrade = after.officialGrade || undefined
+          if (after.firstTry) open.firstTry = after.firstTry
+          if (after.lastCheck) open.lastCheck = after.lastCheck
+          renderSteps(open.lastCheck)
+          renderScoreLine()
+        }
+        renderGrade(entry)
+        renderHistory()
+      }
+    } catch (e) {
+      run.failed.push({ id: t.id, title: t.title, error: e.message })
+    } finally {
+      gradingNow.delete(t.id)
+      run.done++
+      renderSetGrading()
+      renderList()
+      if (state.setView === setId) renderSetView()
+    }
+  })
+  setGrading.run = null
+  renderSetGrading()
+  updateCheckButtons()
+  await loadTasks()
+  if (state.setView === setId) renderSetView()
+  driveChanged()
+  const graded = run.total - run.failed.length
+  toast(
+    `Graded ${plural(graded, 'task', 'tasks')}: ${run.points}/${run.max}` +
+      (run.failed.length ? ` · ${run.failed.length} failed (${run.failed[0].title}: ${run.failed[0].error})` : ''),
+  )
+}
+
+function bindExam() {
+  $('#set-exam').addEventListener('click', (e) => {
+    const b = e.target.closest('button, a[data-open]')
+    if (!b) return
+    if (b.dataset.open) {
+      e.preventDefault()
+      return openTask(b.dataset.open)
+    }
+    const set = state.sets.find((s) => s.id === state.setView)
+    if (b.id === 'exam-start') startExam()
+    else if (b.id === 'exam-submit' && set) submitExam(set.id)
+    else if (b.id === 'exam-cancel') cancelExam()
+    else if (b.id === 'exam-grade-rest' && set && !exam.grading) gradeExam(set)
+  })
+  $('#topbar').addEventListener('click', (e) => {
+    const sub = e.target.closest('[data-submit-exam]')
+    if (sub) return submitExam(sub.dataset.submitExam)
+    const open = e.target.closest('[data-open-set]')
+    if (open) {
+      e.preventDefault()
+      openSetView(open.dataset.openSet)
+    }
+  })
+}
+
+let setSaveTimer = null
+function scheduleSetSave() {
+  $('#set-save-state').textContent = 'Editing…'
+  clearTimeout(setSaveTimer)
+  setSaveTimer = setTimeout(saveSet, 600)
+}
+async function saveSet() {
+  clearTimeout(setSaveTimer)
+  setSaveTimer = null
+  const id = state.setView
+  if (!id) return
+  const purple = $('#set-purple').checked
+  if (purple) $('#set-mode').value = 'practice'
+  const cur = state.sets.find((s) => s.id === id)
+  // a ready-made set: the university level switch is all there is to save
+  const body = readyMade(cur) ? { tier: purple ? 'purple' : '' } : {
+    title: $('#set-title').value.trim() || 'Untitled set',
+    course: $('#set-course').value.trim(),
+    subject: $('#set-subject').value,
+    mode: $('#set-mode').value,
+    timeLimitMin: $('#set-time').value,
+    tier: purple ? 'purple' : '',
+    description: $('#set-description').value,
+  }
+  const set = cur
+  if (set) Object.assign(set, body, { timeLimitMin: Number(body.timeLimitMin) || set.timeLimitMin })
+  renderList()
+  await queueSave('set', id, body, { base: set?.updatedAt, title: body.title || set?.title })
+  const mine = saves.pending.get(`set:${id}`)
+  if (mine && state.setView === id) $('#set-save-state').textContent = saves.offline ? 'Offline: changes kept' : mine.gone ? 'Deleted elsewhere' : 'Not saved yet'
+}
+
+async function deleteSet() {
+  const set = state.sets.find((s) => s.id === state.setView)
+  if (!set || readyMade(set)) return
+  // a personal copy goes with its tasks (they were made for it); any other set leaves its tasks behind
+  if (set.copyOf) {
+    const ids = tasksOf(set).map((t) => t.id)
+    const yes = await askConfirm({
+      title: 'Delete this personal copy?',
+      text: `“${set.title || 'Untitled set'}” and its ${plural(ids.length, 'task', 'tasks')} move to the trash, with any answers written in them. The ready-made set it was copied from is not touched.`,
+      no: 'No, keep it',
+      yes: 'Yes, delete',
+    })
+    if (!yes) return
+    try {
+      for (const id of ids) await store.remove(id)
+      await store.removeSet(set.id)
+    } catch (e) {
+      toast('Could not delete the copy: ' + e.message)
+    }
+    closeTask()
+    await loadTasks()
+    driveChanged()
+    return toast(`Moved “${set.title || 'Untitled set'}” and its ${plural(ids.length, 'task', 'tasks')} to the trash.`)
+  }
+  await store.removeSet(set.id)
+  closeTask()
+  await loadTasks()
+  driveChanged()
+  toast(`Moved the set “${set.title || 'Untitled set'}” to the trash. Its tasks stay, outside any set.`, async () => {
+    if (await restoreFromTrash('set', set.id, { quiet: true })) openSetView(set.id)
+  })
+}
+
+// ---- a task inside a set: "Set · task 3 of 12", previous and next
+// "Lobbies › Algebra I › Quadratic equations ›" for a set in a lobby
+function lobbyCrumbs(set, { home = false } = {}) {
+  const sep = '<span class="sep" aria-hidden="true">›</span>'
+  return (home ? `<a href="#lobbies" data-lobby-link="">Lobbies</a>${sep}` : '') +
+    `<a href="#lobby=${esc(set.lobby)}" data-lobby-link="${esc(set.lobby)}">${esc(lobbyTitle(set.lobby))}</a>${sep}` +
+    `<a href="#lobby=${esc(set.lobby)}/${esc(set.topic)}" data-lobby-link="${esc(set.lobby)}/${esc(set.topic)}">${esc(topicTitle(set.lobby, set.topic))}</a>${sep}`
+}
+function renderSetNav() {
+  const t = state.current
+  const set = t ? setOf(rowOf(t.id) || t) : null
+  const nav = $('#set-nav')
+  nav.classList.toggle('hidden', !set)
+  if (!set) return
+  const ids = tasksOf(set).map((x) => x.id)
+  const i = ids.indexOf(t.id)
+  nav.classList.toggle('purple', set.tier === 'purple')
+  // a lobby set: the nav is the level's band (grey, green, pink; mechanical white), with the set's tasks as pips
+  nav.className = `set-nav${set.tier === 'purple' ? ' purple' : ''}${Lobbies.setKey(set) ? ` lvband lv-${set.level}` : ''}`
+  // a lobby set: Algebra I › Quadratic equations › II · task 3 of 6, each part a link
+  const lob = Lobbies.setKey(set)
+  $('#set-nav-crumbs').innerHTML = lob ? lobbyCrumbs(set) : ''
+  $('#set-nav-title').innerHTML = lob ? `${lvCap(set.level)}<span class="lvn-name">${esc(Lobbies.levelName(set.level))}</span>${set.setNo > 1 ? ` · set ${set.setNo}` : ''}` : esc(set.title)
+  $('#set-nav-title').title = lob ? set.title : ''
+  const rowsN = tasksOf(set)
+  const pips = lob && rowsN.length <= 16 ? `<span class="pips" aria-hidden="true">${rowsN.map((x, k) => `<i class="${Learning.isDone(x) ? 'd' : ''}${k === i ? ' c' : ''}${set.level === 'pink' && k === rowsN.length - 1 ? ' e' : ''}"></i>`).join('')}</span>` : ''
+  $('#set-nav-pos').innerHTML = `${pips}<span>${lob ? '' : '· '}task ${i + 1} of ${ids.length}</span>`
+  // in a lobby Previous / Next go on into the neighbouring set; the button says which one
+  for (const [sel, delta, name, keys] of [['#prev-task', -1, 'Previous', 'K or Ctrl+←'], ['#next-task', 1, 'Next', 'J or Ctrl+→']]) {
+    const to = stepTarget(t, delta)
+    $(sel).disabled = !to
+    $(sel).title = to && to.set.id !== set.id ? `${name} set: ${Lobbies.setName(topicTitle(to.set.lobby, to.set.topic), to.set.level, to.set.setNo)} (${keys})` : `${name} task (${keys})`
+  }
+}
+// One step from a task: the neighbour in its set. At the end of a lobby set the step goes on to the next set of the
+// lobby that has tasks, in the lobby's own order (topic by topic; M, M2, I, II, III), and backwards to the last
+// task of the set before. It never leaves the lobby, and never enters or leaves an exam.
+function stepTarget(t, delta) {
+  const set = t ? setOf(rowOf(t.id) || t) : null
+  if (!set) return null
+  const ids = tasksOf(set).map((x) => x.id)
+  const i = ids.indexOf(t.id)
+  if (i < 0) return null
+  if (ids[i + delta]) return { id: ids[i + delta], set }
+  if (!Lobbies.setKey(set) || set.mode === 'exam') return null
+  const topics = (knownLobbies().find((l) => l.id === set.lobby)?.topics || []).map((tp) => tp.id)
+  const order = Lobbies.lobbySetOrder(state.sets, set.lobby, topics).filter((s) => s.id === set.id || (s.mode !== 'exam' && tasksOf(s).length))
+  const at = order.findIndex((s) => s.id === set.id)
+  const other = at < 0 ? null : order[at + delta]
+  if (!other) return null
+  const ts = tasksOf(other)
+  return { id: ts[delta > 0 ? 0 : ts.length - 1].id, set: other }
+}
+// The marking guidelines usually show the answer, so they stay locked until the task's first grading (its first
+// submission); after that they open by a click on their line under the task, and never on their own. A task
+// without guidelines is not locked: whoever writes the task adds them there, and they lock the next time it opens.
+const guidelinesLocked = (t) => !state.edit && Boolean((t?.guidelines || '').trim()) && !(t.gradings || []).length && !t.officialGrade
+// guidelines with text, read before the first try (in edit mode): that first try is "with help" (public/learning.js)
+function markGuidelinesSeen() {
+  const t = state.current
+  if (!t || !($('#guidelines').value || '').trim() || Learning.firstTryOf(t) || t.help?.guidelines) return
+  t.help = { ...(t.help || {}), guidelines: new Date().toISOString() }
+  // through the save queue, so the saves that follow see the new version
+  state.helpNext = t.id
+  scheduleSave()
+}
+function renderGuidelinesLock(t, { keep } = {}) {
+  const box = $('#guidelines-block')
+  // keep: a grading came in while the task is open; it can unlock the line, and leaves an open one open
+  const locked = keep ? box.classList.contains('locked') && guidelinesLocked(t) : guidelinesLocked(t)
+  box.classList.toggle('locked', locked)
+  if (locked || !keep) box.open = false
+  const empty = !$('#guidelines').value.trim()
+  // nothing to show and nothing to write: the line is for edit mode only
+  box.classList.toggle('hidden', empty && !state.edit)
+  const sum = box.querySelector('summary')
+  sum.setAttribute('aria-disabled', String(locked))
+  sum.title = locked ? 'Locked until your first submission: they usually show the answer' : ''
+  Arrange.refresh()
+  $('#guidelines-hint').textContent = locked ? 'Unlocks after your first submission' : state.edit ? 'Hidden until you open it (it usually shows the answer). Optional: the grading follows them' : ''
+  $('#guidelines-view').textContent = $('#guidelines').value.trim()
+}
+
+// ---------------------------------------------------------------- solving and edit mode
+// A task opens for solving: only the answers can be written. The task itself (title, statement, parts, points,
+// details, marking guidelines) changes in edit mode, which is asked for with the pencil and confirmed first, as it
+// also shows the marking guidelines. A task that was just made opens in edit mode; so does an empty one.
+const EDIT_FIELDS = ['#subject', '#source', '#task-set', '#skills']
+// for those who use Desq as an editor more than as a task library: every task opens in edit mode (no switch for
+// it in the settings yet; the browser tests of the editing features set it)
+const alwaysEdit = () => {
+  try {
+    return localStorage.getItem('desq-edit') === '1'
+  } catch {
+    return false
+  }
+}
+// The title of a task or a set is a field, and a field's text is what is saved, so it always holds the title as
+// written. While the field is read-only, a title that has a Finnish form (the ready-made ones) shows in it instead.
+function showTitles() {
+  for (const sel of ['#title', '#set-title']) {
+    const field = $(sel)
+    let shown = field.nextElementSibling
+    if (!shown?.classList.contains('title-shown')) {
+      shown = document.createElement('span')
+      shown.className = 'title-input title-shown hidden'
+      shown.setAttribute('translate', 'no')
+      field.after(shown)
+    }
+    const text = field.readOnly ? I18n.t(field.value) : field.value
+    shown.textContent = text
+    shown.classList.toggle('hidden', text === field.value)
+    field.classList.toggle('hidden', text !== field.value)
+  }
+}
+function setEditMode(on) {
+  state.edit = Boolean(on)
+  $('#editor-view').classList.toggle('editing', state.edit)
+  $('#title').readOnly = !state.edit
+  showTitles()
+  for (const sel of EDIT_FIELDS) $(sel).disabled = !state.edit
+  $('#edit-task').hidden = state.edit
+  if (!state.current) return
+  renderGuidelinesLock(state.current)
+  renderParts()
+  renderStatementViews()
+  renderTaskHead()
+}
+// nothing to spoil in a task without a statement, parts or guidelines
+const nothingToSpoil = (t) => !Search.htmlText(state.promptHtml || state.promptHtmlFi || '').trim() && !state.parts?.length && !(t.guidelines || '').trim()
+function askEditMode() {
+  if (!state.current || state.edit) return
+  if (reviewBlind(state.current)) return toast('Grade this Review task first: then it shows what it is, and edit mode opens.')
+  if (nothingToSpoil(state.current)) return setEditMode(true)
+  $('#edit-dialog').classList.remove('hidden')
+  $('#edit-no').focus()
+}
+function closeEditDialog(yes) {
+  $('#edit-dialog').classList.add('hidden')
+  if (yes) setEditMode(true)
+  else $('#edit-task').focus()
+}
+// the statement as it reads while solving: the open language, or the other one when that is all there is
+const statementHtml = (en, fi) => (state.lang === 'fi' ? fi || en : en || fi) || ''
+function renderStatementViews() {
+  const html = statementHtml(state.promptHtml, state.promptHtmlFi)
+  const has = Boolean(Search.htmlText(html).trim()) || /<img/i.test(html)
+  $('#prompt-view').innerHTML = has ? safeHtml(html) : ''
+  // an introduction with nothing in it takes no room while solving
+  $('#prompt-block').classList.toggle('hidden', !has && !state.edit && Boolean(state.parts?.length))
+  $('#prompt-copy').hidden = !has
+  for (const p of state.parts || []) {
+    const view = document.getElementById(`part-${p.id}-view`)
+    if (view) view.innerHTML = safeHtml(statementHtml(p.promptHtml, p.promptHtmlFi))
+  }
+}
+async function copyStatement() {
+  const html = statementHtml(state.promptHtml, state.promptHtmlFi)
+  const text = Search.htmlText(html).trim().replace(/\$ ([.,;:!?)])/g, '$$$1')
+  try {
+    if (window.ClipboardItem && navigator.clipboard?.write) await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([text], { type: 'text/plain' }), 'text/html': new Blob([safeHtml(html)], { type: 'text/html' }) })])
+    else await navigator.clipboard.writeText(text)
+    toast('Statement copied')
+  } catch {
+    toast('Copying is not allowed here. Select the text and copy it.')
+  }
+}
+// the task's head: the area strip and glyph, the points, and chips for what the full fields (under Details) say
+function renderTaskHead() {
+  const t = state.current
+  if (!t) return
+  if (Assembly.isDoc(t)) {
+    $('#task-head').className = 'task-head a-none doc-head'
+    $('#task-tile').textContent = '¶'
+    $('#task-tile').className = 'tile l a-none'
+    $('#task-crumb').textContent = 'Document'
+    const st = Assembly.stats(state.answerHtml)
+    const chips = [`<span class="chip-s">${esc(Assembly.summaryLine(st))}</span>`]
+    if (st.parts) chips.push(`<span class="chip-s">${plural(st.parts, 'placed part', 'placed parts')}</span>`)
+    $('#task-chips').innerHTML = chips.join('')
+    return
+  }
+  const set = setOf(rowOf(t.id) || t)
+  const area = areaOf(set?.lobby) + (set?.tier === 'purple' ? ' uni' : '')
+  const head = $('#task-head')
+  head.className = `task-head a-${area}`
+  $('#task-tile').innerHTML = set?.lobby ? glyphHtml(set.lobby) : spaceOf($('#subject').value) === 'physics' ? 'ħ' : AREA_GLYPH.none
+  $('#task-tile').className = `tile l a-${area}`
+  const mode = Sets.effectiveMode(t, set)
+  const max = Number($('#max-points').value) || t.maxPoints || 12
+  $('#task-points').textContent = mode === 'scored' ? `Exam · ${max} p` : `${max} p`
+  $('#task-crumb').innerHTML = set ? '' : esc(state.member ? 'My notebook · not in a set' : 'In this browser')
+  const chips = []
+  const subject = $('#subject').value
+  if (subject && subject !== SPACES[state.space].defaultSubject) chips.push(`<span class="chip-s">${esc(subject)}</span>`)
+  if (set && !set.lobby) chips.push(`<a class="chip-s" href="#set=${esc(set.id)}">${ic('list')}${esc(set.title || 'Untitled set')}</a>`)
+  // the edge task: the last task of a level III set, the edge of the topic
+  if (Lobbies.setKey(set) && set.level === 'pink') {
+    const ids = set.taskIds || []
+    if (ids.length > 1 && ids[ids.length - 1] === t.id) chips.push('<span class="chip-s edge-chip" title="The last and hardest task of the level III set: past it, you have reached the edge of this topic">Edge task</span>')
+  }
+  if (set?.mode === 'exam') chips.push(`<span class="chip-s">${ic('timer')}Exam</span>`)
+  const src = $('#source').value.trim()
+  // a task from a book, a YO exam or the web always shows where it is from (public/origins.js)
+  if (t.originKind) chips.push(`<span class="chip-s chip-origin" title="${esc(Origins.ORIGIN_ABOUT[t.originKind] || 'Source')}">${esc(Origins.originLine({ originKind: t.originKind, source: src || t.source }))}</span>`)
+  else if (src && !(set?.lobby && src.startsWith(lobbyTitle(set.lobby)))) chips.push(`<span class="chip-s" title="Source">${esc(src)}</span>`)
+  if (Learning.isMechanical(t, set)) chips.push('<span class="chip-s" title="Mechanical drill: graded on the result and no wrong step; kept out of first-try averages, skills and Review">Mechanical drill</span>')
+  if (t.officialGrade && set?.mode === 'exam') chips.push(`<span class="chip-s">${ic('lock')}Official ${t.officialGrade.points}/${t.officialGrade.max_points}</span>`)
+  else if (Learning.firstTryOf(t) && !hideScores(set)) {
+    const row = rowOf(t.id)
+    if (row) chips.push(`<span class="chip-s${Learning.isDone(row) ? ' chip-done-task' : ''}" title="Your first grading stays as it was. Done: no major issue and at least ${Learning.barPoints(row.maxPoints)}/${row.maxPoints || 12}, or moved on">${esc(Learning.tryText(row))}</span>`)
+  }
+  if (t.copyOf) chips.push(`<a class="chip-s" href="#${esc(t.copyOf)}">${ic('copy')}A practice copy</a>`)
+  if (state.parts?.length) chips.push(`<span class="chip-s">${plural(state.parts.length, 'part', 'parts')}</span>`)
+  if (state.edit) chips.unshift('<span class="chip-s chip-edit">Editing</span><button type="button" class="chip-s chip-done" id="edit-done" title="Leave edit mode">Done</button>')
+  const link = $('#origin-link')
+  if (!link.classList.contains('hidden')) chips.push(`<a class="chip-s" href="${esc(link.href)}" target="_blank" rel="noopener"><img class="gdrive-logo" src="google-drive-logo.png" alt="" width="12" height="12" />In Drive</a>`)
+  $('#task-chips').innerHTML = chips.join('')
+}
+
+// ---------------------------------------------------------------- inline step badges
+// After a step check, each checked formula in the answer gets its badge (an icon and a word) at the right edge of the
+// answer card, level with the formula. They are drawn over the editor, never into it, and go once the answer changes.
+const badgeUi = { check: null, frame: 0 }
+const BADGE = { ok: ['ok', 'ok', 'OK'], warn: ['warn', 'warn', 'Check'], error: ['error', 'warn', 'Error'], unknown: ['unknown', 'info', 'Unverified'] }
+const normLatex = (s) => String(s || '').replace(/\s+/g, '')
+function renderStepBadges(check) {
+  badgeUi.check = check?.results?.length && !state.parts?.length ? check : null
+  placeStepBadges()
+  // the editor and its formula images settle a moment after the task opens
+  for (const ms of [120, 600]) setTimeout(placeStepBadges, ms)
+}
+function clearStepBadges() {
+  badgeUi.check = null
+  const host = $('#step-badges')
+  if (host) host.innerHTML = ''
+}
+function placeStepBadges() {
+  const host = $('#step-badges')
+  if (!badgeUi.check || !state.current) return void (host.innerHTML = '')
+  const box = $('#answer-block').getBoundingClientRect()
+  const imgs = [...$('#answer-host').querySelectorAll('img')].filter((img) => /math\.svg\?latex=/.test(img.getAttribute('src') || ''))
+  let k = 0
+  const out = []
+  for (const r of badgeUi.check.results) {
+    const b = BADGE[r.status]
+    let j = k
+    while (j < imgs.length && normLatex(imgs[j].getAttribute('alt')) !== normLatex(r.latex)) j++
+    if (j >= imgs.length) continue
+    k = j + 1
+    const rect = imgs[j].getBoundingClientRect()
+    if (!b || !rect.height) continue
+    out.push(`<span class="pill step-badge ${b[0]}" style="top:${Math.round(rect.top - box.top + rect.height / 2)}px" title="${esc(String(r.message || '').replace(/\$/g, ''))}">${ic(b[1])}${b[2]}</span>`)
+  }
+  host.innerHTML = out.join('')
+}
+const badgeSize = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+  cancelAnimationFrame(badgeUi.frame)
+  badgeUi.frame = requestAnimationFrame(placeStepBadges)
+}) : null
+
+// ---------------------------------------------------------------- the ribbon: Formula, Text, ⇒, ⇔ in the real editor
+// The buttons act on the editor that had the focus last (the answer by default); they keep the caret where it was.
+let lastEditorHost = null
+document.addEventListener('focusin', (e) => {
+  const h = e.target.closest?.('.editor-host')
+  if (h) lastEditorHost = h
+})
+function ribbonEditor() {
+  const host = lastEditorHost && document.body.contains(lastEditorHost) && !lastEditorHost.classList.contains('hidden') ? lastEditorHost : $('#answer-host')
+  return host.querySelector('.rich-text-editor[contenteditable], .rich-text-editor [contenteditable], [contenteditable="true"]')
+}
+// the caret is in an editor (or a formula in it) now
+const caretInEditor = () => Boolean(document.activeElement?.closest?.('.editor-host'))
+function focusEditorEnd(el) {
+  el.focus()
+  const sel = getSelection()
+  const range = document.createRange()
+  range.selectNodeContents(el)
+  range.collapse(false)
+  sel.removeAllRanges()
+  sel.addRange(range)
+}
+function ribbonAction(what) {
+  if (!state.current) return
+  if (tabsLayout()) setPhoneTab('answer')
+  const el = ribbonEditor()
+  if (!el) return
+  const inFormula = Boolean(document.activeElement?.closest?.('.math-editor, .math-editor-equation-field'))
+  if (!caretInEditor()) focusEditorEnd(el)
+  const key = (k, opts = {}) => (document.activeElement || el).dispatchEvent(new KeyboardEvent('keydown', { key: k, code: k.length === 1 ? 'Key' + k.toUpperCase() : k, bubbles: true, cancelable: true, ...opts }))
+  if (what === 'formula') {
+    if (!inFormula) key('e', { ctrlKey: true, keyCode: 69, which: 69 })
+  } else if (what === 'text') {
+    if (inFormula) key('Escape', { keyCode: 27, which: 27 })
+  } else if (what === 'heading') {
+    // a heading of an Assembly document (display.js toggleKind): a formula is closed first
+    if (inFormula) key('Escape', { keyCode: 27, which: 27 })
+    setTimeout(() => AssemblyUi.toggleHeading(el), inFormula ? 30 : 0)
+  } else if (what === 'table') {
+    insertTable('empty')
+  } else if (what === 'figure') {
+    insertFigure()
+  } else if (what === 'center') {
+    // the editor's own Tab (display.js); a formula is closed first, the line it is on is the one centered
+    if (inFormula) key('Escape', { keyCode: 27, which: 27 })
+    setTimeout(() => (document.activeElement || el).dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', keyCode: 9, which: 9, bubbles: true, cancelable: true })), inFormula ? 30 : 0)
+  } else {
+    const sym = what === 'implies' ? ' ⇒ ' : ' ⇔ '
+    if (inFormula) key('Escape', { keyCode: 27, which: 27 })
+    setTimeout(() => document.execCommand('insertText', false, sym), inFormula ? 30 : 0)
+  }
+}
+
+// ---------------------------------------------------------------- Copy link and Save as image
+async function copyTaskLink() {
+  const t = state.current
+  if (!t) return
+  let url = location.href
+  let note = state.member ? 'Link copied: it opens this task in your notebook.' : 'Link copied: it opens this page in this browser only.'
+  // a lobby task: the public lobby page has it for anyone
+  if (!state.member && t.packRef) {
+    url = new URL(`lobby/${t.packRef.split('/')[0]}#${t.packRef.replace(/\//g, '--')}`, new URL('.', location.href)).href
+    note = 'Link copied: the public lobby page with this task, for anyone.'
+  }
+  try {
+    await navigator.clipboard.writeText(url)
+    toast(note)
+  } catch {
+    toast('Could not copy the link: ' + url)
+  }
+}
+const asDataUrl = (blob) => new Promise((resolve, reject) => {
+  const r = new FileReader()
+  r.onload = () => resolve(r.result)
+  r.onerror = () => reject(r.error)
+  r.readAsDataURL(blob)
+})
+// the statement and the answer as a PNG (light, on white): the page is drawn as SVG on a canvas, with its formulas
+// and pictures inlined so the canvas can be saved
+async function saveAsImage() {
+  const t = state.current
+  if (!t) return
+  const btn = $('#save-image')
+  btn.disabled = true
+  try {
+    await flushSave()
+    const title = $('#title').value.trim() || 'Untitled task'
+    const stmt = (state.lang === 'fi' ? state.promptHtmlFi || state.promptHtml : state.promptHtml || state.promptHtmlFi) || ''
+    const parts = state.parts?.length
+      ? state.parts.map((p) => `<h3>${esc(p.label)})</h3><div>${safeHtml(state.lang === 'fi' ? p.promptHtmlFi || p.promptHtml : p.promptHtml)}</div><div class="ans">${safeHtml(p.answerHtml || '')}</div>`).join('')
+      : ''
+    const W = 820
+    const doc = document.createElement('div')
+    doc.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml')
+    doc.innerHTML = `<style>
+      .d{box-sizing:border-box;width:${W}px;padding:32px 36px 28px;background:#fff;color:#1d2126;font:16px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif}
+      .d h1{font-size:22px;line-height:1.25;margin:0 0 16px;font-weight:650}.d h3{font-size:14px;margin:16px 0 4px}
+      .d .l{font-size:11.5px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:#5f656c;margin:18px 0 6px}
+      .d .ans{border-left:3px solid #0b5f9e;padding:2px 0 2px 14px}.d .dq-display{text-align:center;margin:14px 0}.d img{vertical-align:middle;max-width:100%}
+      .d .f{margin-top:22px;padding-top:10px;border-top:1px solid #e3e3de;font-size:12px;color:#5f656c}
+    </style><div class="d"><h1>${esc(title)}</h1><div class="l">Task</div><div>${safeHtml(stmt)}</div>${parts || `<div class="l">Answer</div><div class="ans">${safeHtml(state.answerHtml || '') || '<span style="color:#5f656c">No answer yet.</span>'}</div>`}<div class="f">Written in Desq · desqlab.com</div></div>`
+    for (const img of doc.querySelectorAll('img')) {
+      try {
+        img.setAttribute('src', await asDataUrl(await (await fetch(img.src)).blob()))
+      } catch {
+        img.remove()
+      }
+    }
+    // measure it on the page, off screen
+    const probe = doc.cloneNode(true)
+    Object.assign(probe.style, { position: 'fixed', left: '-10000px', top: '0' })
+    document.body.appendChild(probe)
+    await Promise.all([...probe.querySelectorAll('img')].map((i) => i.complete ? null : new Promise((r) => { i.onload = i.onerror = r })))
+    const H = Math.ceil(probe.querySelector('.d').getBoundingClientRect().height)
+    probe.remove()
+    const xml = new XMLSerializer().serializeToString(doc)
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><foreignObject width="100%" height="100%">${xml}</foreignObject></svg>`
+    const img = new Image()
+    await new Promise((resolve, reject) => {
+      img.onload = resolve
+      img.onerror = () => reject(new Error('the page could not be drawn'))
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
+    })
+    const scale = 2
+    const canvas = document.createElement('canvas')
+    canvas.width = W * scale
+    canvas.height = H * scale
+    const ctx = canvas.getContext('2d')
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.scale(scale, scale)
+    ctx.drawImage(img, 0, 0)
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
+    if (!blob) throw new Error('the browser did not make the image')
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = `${title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'desq-task'}.png`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000)
+    toast('Saved as an image.')
+  } catch (e) {
+    toast('Could not save the image: ' + e.message)
+  } finally {
+    btn.disabled = false
+  }
+}
+async function stepTask(delta) {
+  const t = state.current
+  const next = stepTarget(t, delta)?.id
+  if (!next) return
+  const btn = document.activeElement
+  await openTask(next)
+  // at the end of the set (in a lobby: of the lobby) the pressed button turns off: the focus moves to the other one, not to the page
+  if (btn?.disabled && (btn.id === 'next-task' || btn.id === 'prev-task')) $(btn.id === 'next-task' ? '#prev-task' : '#next-task').focus()
+}
+function renderTaskSetSelect() {
+  const sel = $('#task-set')
+  const row = state.current ? rowOf(state.current.id) || state.current : null
+  sel.innerHTML =
+    '<option value="">None</option>' +
+    state.sets.map((s) => `<option value="${s.id}">${esc(s.title)}${s.course ? ` (${esc(s.course)})` : ''}</option>`).join('')
+  sel.value = row?.setId && state.sets.some((s) => s.id === row.setId) ? row.setId : ''
+}
+async function moveCurrentToSet(setId) {
+  const t = state.current
+  if (!t) return
+  const row = rowOf(t.id) || t
+  const target = state.sets.find((s) => s.id === setId)
+  if (target) await changeMembership(`Moved to “${target.title}”.`, () => store.setTasks(setId, { add: [t.id] }))
+  else if (row.setId) await changeMembership('Took the task out of its set.', () => ungroup([t.id]))
+  const fresh = rowOf(t.id)
+  if (state.current?.id === t.id) state.current.setId = fresh?.setId
+  renderSetNav()
+}
+
+// ---- theme (B9): light (the default), dark or the system's; the inline script in index.html sets it before the first paint
+const THEME_NAME = { system: 'system', light: 'light', dark: 'dark' }
+const darkQuery = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null
+function themeChoice() {
+  try {
+    const t = localStorage.getItem('desq-theme')
+    return t === 'dark' || t === 'system' ? t : 'light'
+  } catch {
+    return 'light'
+  }
+}
+function applyTheme() {
+  const c = themeChoice()
+  const dark = c === 'dark' || (c === 'system' && Boolean(darkQuery?.matches))
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+  tintBrowserBar()
+  const b = $('#theme-btn')
+  if (b) {
+    const next = dark ? 'light' : 'dark'
+    b.setAttribute('aria-label', `Switch to the ${next} theme (now ${THEME_NAME[c]}${c === 'system' ? `, ${dark ? 'dark' : 'light'}` : ''})`)
+    b.title = `Switch to the ${next} theme`
+  }
+  document.querySelectorAll('#theme-seg [data-theme-choice]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.themeChoice === c)))
+}
+// the browser's own bar: the frame's colour (as the header below it)
+function tintBrowserBar() {
+  const m = document.querySelector('meta[name="theme-color"]')
+  // on a phone the page has no frame: the bar is the page's own colour
+  if (m) m.content = getComputedStyle(document.body).getPropertyValue(isPhone() ? '--bg' : '--frame').trim() || '#e9eff6'
+}
+function setTheme(c) {
+  try {
+    localStorage.setItem('desq-theme', c)
+  } catch {}
+  applyTheme()
+}
+function bindTheme() {
+  // the header button flips between light and dark; Settings also offers "follow the system"
+  $('#theme-btn').onclick = () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark')
+  if ($('#theme-seg')) $('#theme-seg').onclick = (e) => {
+    const b = e.target.closest('[data-theme-choice]')
+    if (b) setTheme(b.dataset.themeChoice)
+  }
+  darkQuery?.addEventListener?.('change', applyTheme)
+  window.addEventListener('storage', (e) => {
+    if (e.key === 'desq-theme') applyTheme()
+  })
+  applyTheme()
+}
+
+// ---- two spaces open and close a formula (public/doublespace.js). On unless turned off under Settings, More settings.
+const DOUBLE_SPACE_KEY = 'desq-double-space'
+function doubleSpaceOn() {
+  try {
+    return localStorage.getItem(DOUBLE_SPACE_KEY) !== '0'
+  } catch {
+    return true
+  }
+}
+function showDoubleSpace() {
+  const on = doubleSpaceOn()
+  document.querySelectorAll('#double-space-seg [data-double-space]').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.doubleSpace === 'on') === on)))
+  $('#answer-hint').innerHTML = answerKeys()
+  $('#answer-hint').title = answerHint()
+  if (!state.current) $('#prompt-hint').textContent = `Paste or write the task statement. ${formulaKeyHint()}`
+  Arrange.refresh()
+}
+// ---- free scrolling: the end of a task can be scrolled up to the top of the window (polish.css). Off unless
+// turned on under Settings, More settings, or with ⌘K.
+const FREE_SCROLL_KEY = 'desq-free-scroll'
+function freeScrollOn() {
+  try {
+    return localStorage.getItem(FREE_SCROLL_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+function showFreeScroll() {
+  const on = freeScrollOn()
+  document.documentElement.classList.toggle('dq-free-scroll', on)
+  document.querySelectorAll('#free-scroll-seg [data-free-scroll]').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.freeScroll === 'on') === on)))
+}
+function setFreeScroll(on) {
+  try {
+    localStorage.setItem(FREE_SCROLL_KEY, on ? '1' : '0')
+  } catch {}
+  showFreeScroll()
+}
+function bindFreeScroll() {
+  showFreeScroll()
+  if ($('#free-scroll-seg')) $('#free-scroll-seg').onclick = (e) => {
+    const b = e.target.closest('[data-free-scroll]')
+    if (b) setFreeScroll(b.dataset.freeScroll === 'on')
+  }
+  window.addEventListener('storage', (e) => {
+    if (e.key === FREE_SCROLL_KEY) showFreeScroll()
+  })
+}
+function bindDoubleSpace() {
+  DoubleSpace.attach(document, { enabled: doubleSpaceOn })
+  if ($('#double-space-seg')) $('#double-space-seg').onclick = (e) => {
+    const b = e.target.closest('[data-double-space]')
+    if (!b) return
+    try {
+      localStorage.setItem(DOUBLE_SPACE_KEY, b.dataset.doubleSpace === 'on' ? '1' : '0')
+    } catch {}
+    showDoubleSpace()
+  }
+  window.addEventListener('storage', (e) => {
+    if (e.key === DOUBLE_SPACE_KEY) showDoubleSpace()
+    if (e.key === MATH_BAR_KEY || e.key === LATEX_SOURCE_KEY || e.key === SOURCE_SIDE_KEY) showFormulaParts()
+  })
+  showDoubleSpace()
+  // undo, redo, select-all and copy in the editors (public/edithistory.js)
+  EditHistory.install(document)
+  // formulas sit on the text's baseline, everywhere on the page (public/writing.js)
+  Writing.watch(document)
+  watchCodeFormulas()
+  document.querySelectorAll('.source-toggle').forEach((b) => (b.onclick = () => setSourceSide(!sourceSideOn())))
+  showFormulaParts()
+}
+
+// ---- two parts of the formula editor that ⌘K switches: the row of templates under the symbols (roots, fractions,
+// integrals, matrices, cases …), shown unless hidden, and the LaTeX source beside the formula, hidden unless asked for.
+// (The key is new on purpose: 'desq-math-bar' is from the days the templates were hidden by default.)
+const MATH_BAR_KEY = 'desq-templates'
+const LATEX_SOURCE_KEY = 'desq-latex-source'
+const pref = (key) => {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+const mathBarOn = () => pref(MATH_BAR_KEY) !== '0'
+const latexSourceOn = () => pref(LATEX_SOURCE_KEY) === '1'
+// A formula the box cannot show: an array with its lines (\begin{array} … \cline, \multicolumn). The editor
+// package then shows an empty box and a red error. Such a formula is edited as LaTeX code instead, with its picture
+// beside the code (style.css .dq-code); the caret goes to the code when the formula opens.
+function markCodeFormulas() {
+  for (const box of document.querySelectorAll('.editor-host .math-editor:not(.dq-code)')) {
+    const code = box.querySelector('.math-editor-latex-field')
+    if (!code) continue
+    // the LaTeX the formula was opened with: the formula box rewrites an array it can read (and loses columns)
+    const opened = box.closest('[data-latex]')?.getAttribute('data-latex') || ''
+    const tex = TableGrid.parseArray(opened) ? opened : code.value
+    const table = Boolean(TableGrid.parseArray(tex))
+    if (!table && (!box.querySelector('.render-error') || !/\\begin\s*\{array\}/.test(code.value))) continue
+    box.classList.add('dq-code')
+    if (table && code.value !== tex) {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(code, tex)
+      code.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    // a table the grid can show whole is edited in the grid (public/tablegrid.js); anything else as code
+    const grid = table ? TableGrid.mount(box, code) : null
+    if (!box.contains(document.activeElement)) continue
+    if (grid) grid.focus()
+    else if (document.activeElement !== code) {
+      code.focus()
+      code.setSelectionRange(code.value.length, code.value.length)
+    }
+  }
+}
+// LaTeX of an array on the clipboard (from the YTL instructions, a book, a chat): pasted into an answer it becomes a
+// formula at once, in the text or in an empty formula box. Its lines of code are joined into one.
+const ARRAY_TEX = /\\begin\s*\{array\}[\s\S]*\\end\s*\{array\}/
+function pasteArray(e) {
+  if (e.dqArray) return
+  const text = e.clipboardData?.getData('text/plain') || ''
+  if (!ARRAY_TEX.test(text) || !e.target?.closest?.('.editor-host .rich-text-editor')) return
+  const tex = text.trim().replace(/^\$+|\$+$/g, '').replace(/\s*\n\s*/g, '')
+  const box = e.target.closest('.math-editor')
+  if (box) {
+    const code = box.querySelector('.math-editor-latex-field')
+    if (!code || e.target === code || code.value.trim()) return
+    e.preventDefault()
+    e.stopPropagation()
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(code, tex)
+    code.dispatchEvent(new Event('input', { bubbles: true }))
+    return
+  }
+  if (insertArrayFormula(e.target, tex)) {
+    e.preventDefault()
+    e.stopPropagation()
+  }
+}
+// puts an array into an answer as a formula, where the caret is (the editor's own paste does the work); with open,
+// the new formula is opened at once
+function insertArrayFormula(target, tex, { open = false } = {}) {
+  let again = null
+  try {
+    const data = new DataTransfer()
+    data.setData('text/html', mathImg(tex))
+    again = new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })
+  } catch {
+    return false
+  }
+  if (!again.clipboardData) return false
+  again.dqArray = true
+  const editor = target.closest('.rich-text-editor')
+  const alts = () => [...editor.querySelectorAll('img')].map((img) => img.getAttribute('alt'))
+  const before = alts()
+  target.dispatchEvent(again)
+  // the caret goes after the new formula (the editor leaves it in front)
+  setTimeout(() => {
+    const now = alts()
+    if (now.length !== before.length + 1) return
+    let i = 0
+    while (i < before.length && before[i] === now[i]) i++
+    const img = editor.querySelectorAll('img')[i]
+    if (!img) return
+    if (open) return img.click()
+    if (!editor.contains(document.activeElement) && document.activeElement !== editor) return
+    const range = document.createRange()
+    range.setStartAfter(img)
+    range.collapse(true)
+    const sel = getSelection()
+    sel.removeAllRanges()
+    sel.addRange(range)
+  }, 40)
+  return true
+}
+// a new table where the caret is, from a ready shape (the ribbon's Table button and ⌘K)
+function insertTable(shapeId = 'empty') {
+  if (!state.current) return
+  if (tabsLayout()) setPhoneTab('answer')
+  const el = ribbonEditor()
+  if (!el) return
+  const shape = TableGrid.SHAPES.find((x) => x.id === shapeId) || TableGrid.SHAPES[TableGrid.SHAPES.length - 1]
+  const inFormula = Boolean(document.activeElement?.closest?.('.math-editor, .math-editor-equation-field'))
+  if (inFormula) document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true }))
+  setTimeout(() => {
+    if (!caretInEditor()) focusEditorEnd(el)
+    insertArrayFormula(document.activeElement?.closest?.('.rich-text-editor') ? document.activeElement : el, shape.tex, { open: true })
+  }, inFormula ? 40 : 0)
+}
+// ---- figures (public/figure.js, figureui.js): a drawing with meaning, in the editor as one <img> like a formula
+// a new figure where the caret is (the ribbon's Figure button, Ctrl+G, ⌘K)
+async function insertFigure(starter = null) {
+  if (!state.current || FigureUi.isOpen()) return
+  if (tabsLayout()) setPhoneTab('answer')
+  const el = ribbonEditor()
+  if (!el) return
+  const inFormula = Boolean(document.activeElement?.closest?.('.math-editor, .math-editor-equation-field'))
+  if (inFormula) document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true }))
+  await new Promise((r) => setTimeout(r, inFormula ? 40 : 0))
+  if (!caretInEditor()) focusEditorEnd(el)
+  const target = document.activeElement?.closest?.('.rich-text-editor') ? document.activeElement : el
+  // where the caret was, to come back to after the editor closes
+  const sel = getSelection()
+  const range = sel.rangeCount && el.contains(sel.getRangeAt(0).startContainer) ? sel.getRangeAt(0).cloneRange() : null
+  const fig = await FigureUi.edit(starter)
+  target.focus()
+  if (range) {
+    sel.removeAllRanges()
+    sel.addRange(range)
+  }
+  if (!fig) return
+  // the editor takes it like pasted HTML: a figure is one picture on its own line
+  try {
+    const data = new DataTransfer()
+    data.setData('text/html', `${Figure.figureImgHtml(fig, BASE)}`)
+    data.setData('text/plain', Figure.summary(fig))
+    target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  } catch {
+    document.execCommand('insertHTML', false, Figure.figureImgHtml(fig, BASE))
+  }
+}
+// a click on a figure in an editor opens it; Update puts the new picture in its place
+async function editFigure(img) {
+  const fig = Figure.figureOfSrc(img.getAttribute('src'))
+  if (!fig || FigureUi.isOpen()) return
+  const editor = img.closest('.rich-text-editor')
+  const next = await FigureUi.edit(fig)
+  if (!next || !document.body.contains(img)) return
+  img.setAttribute('src', Figure.figureSrc(next, BASE))
+  img.setAttribute('alt', Figure.summary(next))
+  editor?.dispatchEvent(new InputEvent('input', { bubbles: true }))
+}
+// the figures of a grading request go with their picture (the grader reads it as PNG; the list stays exact)
+async function withFigurePictures(req) {
+  const lists = [req.items, req.promptItems, ...(req.extra?.parts || []).flatMap((p) => [p.items, p.promptItems])]
+  for (const list of lists) {
+    for (const it of list || []) if (it.kind === 'figure' && !it.png) it.png = await FigureUi.toPng(it.value, 1.5).catch(() => null) || undefined
+  }
+  return req
+}
+document.addEventListener('click', (e) => {
+  const img = e.target.closest?.('.editor-host img[src*="/figure.svg?f="]')
+  if (!img || img.closest('.math-editor-wrapper')) return
+  e.preventDefault()
+  editFigure(img)
+}, true)
+document.addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'g' || !e.target.closest?.('.editor-host')) return
+  e.preventDefault()
+  insertFigure()
+}, true)
+function watchCodeFormulas() {
+  const soon = (e) => {
+    if (!e.target?.closest?.('.editor-host .math-editor')) return
+    requestAnimationFrame(markCodeFormulas)
+    setTimeout(markCodeFormulas, 80)
+  }
+  document.addEventListener('focusin', soon)
+  document.addEventListener('input', soon)
+  document.addEventListener('paste', pasteArray, true)
+}
+// the LaTeX of the whole answer in a column beside the editor (public/writing.js)
+const SOURCE_SIDE_KEY = 'desq-source-side'
+const sourceSideOn = () => pref(SOURCE_SIDE_KEY) === '1'
+function showFormulaParts() {
+  document.documentElement.classList.toggle('dq-math-bar', mathBarOn())
+  document.documentElement.classList.toggle('dq-latex-source', latexSourceOn())
+  document.documentElement.classList.toggle('dq-source-side', sourceSideOn())
+  document.querySelectorAll('.source-toggle').forEach((b) => b.setAttribute('aria-pressed', String(sourceSideOn())))
+  document.dispatchEvent(new Event('dq-source-side'))
+  Arrange.refresh()
+}
+// Two columns need room. When the page's column is short of it, the sidebar is folded away while the LaTeX is
+// shown and comes back when it is hidden again (only if this folded it, and it was not opened in between).
+const SOURCE_ROOM = 1180
+const SOURCE_FOLDED_KEY = 'desq-source-folded'
+function setSourceSide(on) {
+  const folded = pref(SOURCE_FOLDED_KEY) === '1'
+  const closed = document.body.classList.contains('sidebar-collapsed')
+  let fold = folded
+  if (!isPhone()) {
+    if (on && !closed && $('#main').clientWidth < SOURCE_ROOM) {
+      setSidebar(false)
+      fold = true
+    } else if (!on && folded) {
+      if (closed) setSidebar(true)
+      fold = false
+    }
+  }
+  try {
+    localStorage.setItem(SOURCE_SIDE_KEY, on ? '1' : '0')
+    localStorage.setItem(SOURCE_FOLDED_KEY, fold ? '1' : '0')
+  } catch {}
+  showFormulaParts()
+}
+function setFormulaPart(key, on) {
+  try {
+    localStorage.setItem(key, on ? '1' : '0')
+  } catch {}
+  showFormulaParts()
+  const what = key === MATH_BAR_KEY ? 'Formula templates' : 'LaTeX source'
+  toast(`${what} ${on ? 'shown in formulas' : 'hidden'}. ${modKey()}+K switches it back.`)
+}
+
+// ---- undo toast
+let toastTimer = null
+let toastUndo = null
+// open: the whole toast is a button that runs it (a grading that finished on another task opens that task)
+function toast(message, undo, { open } = {}) {
+  const el = $('#toast')
+  endNewTaskOffer({ hide: false })
+  clearTimeout(toastTimer)
+  toastUndo = undo || null
+  el.innerHTML = open
+    ? `<button type="button" class="toast-open"><span>${esc(message)}</span><span class="toast-go">Open</span></button>`
+    : `<span>${esc(message)}</span>${undo ? '<button type="button" id="toast-undo">Undo</button>' : ''}`
+  el.classList.remove('hidden')
+  if (undo) $('#toast-undo').onclick = runToastUndo
+  if (open)
+    el.querySelector('.toast-open').onclick = () => {
+      clearTimeout(toastTimer)
+      el.classList.add('hidden')
+      open()
+    }
+  toastTimer = setTimeout(() => {
+    el.classList.add('hidden')
+    toastUndo = null
+  }, open ? 15000 : 9000)
+}
+async function runToastUndo() {
+  const undo = toastUndo
+  toastUndo = null
+  $('#toast').classList.add('hidden')
+  if (!undo) return
+  try {
+    await undo()
+  } catch (e) {
+    toast('Could not undo: ' + e.message)
+  }
+}
+// ---- a new task, taken back
+// Right after New task a small notification offers to undo it: the red arrow (or Ctrl+Z, also with the title focused)
+// goes back and moves the task to the trash. It is gone after a few seconds, with its X, on leaving the task, and with
+// the first thing written, so it never takes away anything a person wrote. Once it is gone, Ctrl+Z is the editors' own.
+const NEW_TASK_OFFER_MS = 6000
+let newTaskOffer = null // { id, clock }
+function offerNewTaskUndo(id) {
+  toast('')
+  clearTimeout(toastTimer)
+  const el = $('#toast')
+  el.classList.add('toast-new')
+  el.innerHTML = `<button type="button" class="tn-undo">${ic('revert')}<span>Undo new task</span><span class="tn-key" aria-hidden="true">${isMac() ? '⌘Z' : 'Ctrl+Z'}</span></button><button type="button" class="tn-x" aria-label="Dismiss">${ic('close')}</button><i class="tn-time" aria-hidden="true"></i>`
+  el.querySelector('.tn-undo').onclick = undoNewTask
+  el.querySelector('.tn-x').onclick = () => endNewTaskOffer()
+  // the thin line is the clock itself: what it shows and when the offer ends cannot drift apart. It waits under the pointer.
+  const clock = el.querySelector('.tn-time').animate([{ transform: 'scaleX(1)' }, { transform: 'scaleX(0)' }], { duration: NEW_TASK_OFFER_MS, fill: 'forwards' })
+  clock.onfinish = () => endNewTaskOffer()
+  el.onpointerenter = (e) => e.pointerType === 'mouse' && clock.pause()
+  el.onpointerleave = () => clock.playState === 'paused' && clock.play()
+  newTaskOffer = { id, clock }
+}
+function endNewTaskOffer({ hide = true } = {}) {
+  const el = $('#toast')
+  if (newTaskOffer) {
+    newTaskOffer.clock.onfinish = null
+    newTaskOffer.clock.pause()
+    newTaskOffer = null
+    el.onpointerenter = el.onpointerleave = null
+    if (hide) el.classList.add('hidden')
+  }
+  // while it fades out it keeps its look; the next toast starts clean
+  if (!hide) el.classList.remove('toast-new')
+}
+async function undoNewTask() {
+  const id = newTaskOffer?.id
+  if (!id) return
+  collectEditors() // something typed a moment ago ends the offer here
+  if (newTaskOffer?.id !== id || state.current?.id !== id || state.dirty) return
+  endNewTaskOffer()
+  // out of the lists at once, and back to where New task was pressed; the server hears of it behind the scenes
+  state.tasks = state.tasks.filter((t) => t.id !== id)
+  for (const s of state.sets) if (s.taskIds?.includes(id)) s.taskIds = s.taskIds.filter((x) => x !== id)
+  history.back()
+  try {
+    await store.remove(id)
+    driveChanged()
+  } catch (e) {
+    toast('Could not remove the new task: ' + e.message)
+  }
+  loadTasks().catch(() => {})
+}
+// before the editors and their own Ctrl+Z see the key
+window.addEventListener('keydown', (e) => {
+  if (!newTaskOffer || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'z') return
+  if (typing(e.target) && !e.target.closest('#editor-view')) return // the search field and the palette keep theirs
+  e.preventDefault()
+  e.stopImmediatePropagation()
+  undoNewTask()
+}, true)
+document.addEventListener('input', (e) => newTaskOffer && e.target.closest?.('#editor-view') && endNewTaskOffer(), true)
+
+const typing = (el) => Boolean(el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.closest?.('[contenteditable="true"]')))
+
+// ---------------------------------------------------------------- editors
+// what a screen reader calls each editor
+function editorLabel(hostId) {
+  if (hostId === 'prompt-host') return 'Task statement'
+  if (hostId === 'prompt-fi-host') return 'Task statement in Finnish'
+  if (hostId === 'answer-host') return 'Your answer'
+  const m = /^part-(.+)-(en|fi|answer)$/.exec(hostId)
+  const p = m && state.parts?.find((x) => x.id === m[1])
+  if (p) return `Part ${p.label}) ${m[2] === 'answer' ? 'answer' : m[2] === 'fi' ? 'statement in Finnish' : 'statement'}`
+  return 'Editor'
+}
+// the editor handed over fewer formulas than it shows, twice: that version is not taken, and the page says so
+let formulaWarnAt = 0
+function formulasNotSaved(name) {
+  $('#save-state').textContent = 'Formulas not saved: see the message'
+  if (Date.now() - formulaWarnAt < 15000) return
+  formulaWarnAt = Date.now()
+  toast(`${name}: the editor left out formulas that are on screen, so this change was not saved. Type a character at the start of the line with the formula, or reload the page; the last saved version is in Versions.`)
+}
+// The editor package hands its text over in a timer after each key. Leaving the task before that timer came would drop the
+// last word (on a busy page a click overtakes timers), so whoever takes the text first asks every editor that has seen a
+// key since its last handover for what it holds now: the same input event, with the package's timer run at once.
+const editors = new Set()
+function collectEditors() {
+  for (const ed of editors) {
+    if (!ed.container.isConnected) continue
+    if (!ed.pending) continue
+    ed.pending = false
+    const later = []
+    const real = window.setTimeout
+    window.setTimeout = (fn, ms, ...a) => (ms || typeof fn !== 'function' ? real(fn, ms, ...a) : (later.push(() => fn(...a)), 0))
+    try {
+      ed.again()
+    } finally {
+      window.setTimeout = real
+    }
+    for (const fn of later) fn()
+    ed.pending = false
+  }
+}
+// The editors that are no longer on the page are taken down (server/vendor-notice.js keeps their React root), or each task
+// opened would leave three behind, all of them listening to every key.
+let sweepT = 0
+function sweepEditors() {
+  clearTimeout(sweepT)
+  sweepT = setTimeout(() => {
+    for (const ed of editors) {
+      if (ed.container.isConnected) continue
+      editors.delete(ed)
+      try {
+        ed.container.dqRoot?.unmount()
+      } catch (e) {
+        console.error('editor', e)
+      }
+    }
+  }, 300)
+}
+function mountEditor(hostId, initialValue, onChange) {
+  const host = document.getElementById(hostId)
+  host.innerHTML = ''
+  sweepEditors()
+  const container = document.createElement('div')
+  host.appendChild(container)
+  const name = editorLabel(hostId)
+  const label = () => {
+    const el = container.querySelector('.rich-text-editor')
+    el?.setAttribute('aria-label', name)
+    return Boolean(el)
+  }
+  queueMicrotask(() => whenDrawn(container, label))
+  queueMicrotask(() => whenDrawn(container, () => watchToolbar(container)))
+  // No <span> stays in an editor, and nothing is taken from the editor that holds fewer formulas than it shows
+  // (public/answer.js has the reason: the editor package loses the formulas of a span when it hands the answer over).
+  const field = () => container.querySelector('.rich-text-editor')
+  let composing = false
+  let retried = false
+  const tidy = () => {
+    const el = field()
+    return el && !composing ? Answer.unwrapSpans(el, getSelection()) : 0
+  }
+  const again = () => field()?.dispatchEvent(new InputEvent('input', { bubbles: true }))
+  new MutationObserver(tidy).observe(container, { childList: true, subtree: true })
+  const mine = { container, again, pending: false }
+  editors.add(mine)
+  container.addEventListener('input', () => (mine.pending = true), true)
+  container.addEventListener('compositionstart', () => (composing = true))
+  container.addEventListener('compositionend', () => {
+    composing = false
+    if (tidy()) again()
+  })
+  const guarded = (a) => {
+    // a handover that comes after another task took this one's place must not land in that task
+    if (!container.isConnected) return
+    mine.pending = false
+    const el = field()
+    if (el && Answer.formulaCount(a.answerHtml) < Answer.editorFormulaCount(el)) {
+      if (composing) return // handed over again when the composition ends
+      if (!retried) {
+        retried = true
+        tidy()
+        return again()
+      }
+      return formulasNotSaved(name)
+    }
+    retried = false
+    onChange(a)
+  }
+  // Tab centers the line the caret is on (public/display.js)
+  Display.attach(container)
+  // the LaTeX of this editor in a column beside it, when that view is on (public/writing.js)
+  if (hostId === 'answer-host' || hostId.endsWith('-answer')) Writing.attachSource(container, host)
+  Writing.attachCaretLine(container, host)
+  // Desq's own undo/redo, select-all and copy (public/edithistory.js): the package's history is not used
+  let editor = null
+  EditHistory.attach(container, () => editor?.current, { onRestore: keepCaretInView })
+  return (editor = window.makeRichText({
+    container,
+    // the editor shows its initial value as HTML: only Desq's own tags and attributes go in (sanitize.js)
+    initialValue: Answer.flattenSpans(sanitizeHtml(initialValue || '')),
+    baseUrl: BASE,
+    language: 'FI',
+    allowedFileTypes: ['image/png', 'image/jpeg', 'image/gif'],
+    // keep formulas and our own pasted images, also under a path prefix such as /desq
+    invalidImageSelector: 'img:not(img[src^="data"], img[src*="/math.svg?latex="], img[src*="/images/"], img[src*="/figure.svg?f="])',
+    onValueChange: guarded,
+    getPasteSource: (file) => store.pasteImage(file),
+  }))
+}
+
+// The editor's symbol toolbar is pinned under the header while an editor has the focus (it comes and goes with
+// the focus). Its height is published as --rte-tb-h, so the page can keep the line being edited below it; its
+// formula button gets an English name (the editor package speaks only Finnish and Swedish).
+const touchOnly = () => matchMedia('(hover: none) and (pointer: coarse)').matches
+const formulaKeyHint = () => (touchOnly() ? 'Formulas: Σ Formula in the bar at the top.' : doubleSpaceOn() ? 'Formulas: two spaces, or Ctrl+E' : 'Formulas: Ctrl+E')
+const answerHint = () =>
+  touchOnly() ? 'To add a formula, tap Σ Formula in the bar that opens at the top. Write one step per formula so each step can be checked.'
+  : `${doubleSpaceOn() ? 'Two spaces open a formula and close it again (Ctrl+E works too).' : 'Ctrl+E opens a formula and closes it again.'} Tab centers a line. Write one step per formula so each step can be checked.`
+// the same as a quiet line of keys (the sentence stays as its tooltip and for screen readers)
+const answerKeys = () =>
+  touchOnly() ? esc(answerHint())
+  : `${doubleSpaceOn() ? '<kbd>Space</kbd><kbd>Space</kbd>' : '<kbd>Ctrl</kbd><kbd>E</kbd>'} formula<i></i><kbd>Tab</kbd> center<i></i><kbd>${esc(modKey())}</kbd><kbd>K</kbd> more`
+const toolbarEl = () => [...document.querySelectorAll('.rich-text-editor-toolbar-root [data-testid="toolbar"]')].find((el) => !el.closest('.dq-tb-hold') && el.getBoundingClientRect().height > 0)
+let toolbarH = 0
+// the bar's height the last time one was on screen (holdToolbar copies only a bar that was seen)
+let lastBarH = 0
+let barGoneTimer = 0
+function publishToolbar() {
+  const h = Math.round(toolbarEl()?.getBoundingClientRect().height || 0)
+  if (h) lastBarH = h
+  // the bar goes for a frame or two when the focus moves from the text into a formula and comes straight back:
+  // only a bar still gone a moment later gives its room back (else the page under it shifts back and forth). The
+  // moment counts from when it went, not from the last change in the bar's root (the copies that stand in for it)
+  if (!h && toolbarH) {
+    if (!barGoneTimer) barGoneTimer = setTimeout(publishGone, 140)
+    return
+  }
+  clearTimeout(barGoneTimer)
+  barGoneTimer = 0
+  if (h === toolbarH) return
+  showToolbarHeight(h)
+}
+function publishGone() {
+  barGoneTimer = 0
+  if (!Math.round(toolbarEl()?.getBoundingClientRect().height || 0)) showToolbarHeight(0)
+}
+function showToolbarHeight(h) {
+  toolbarH = h
+  document.documentElement.style.setProperty('--rte-tb-h', h + 'px')
+  makeToolbarRoom()
+  if (h) keepCaretInView()
+}
+// The bar is drawn over the page. So that it never hides something for good, the page under the ribbon gets as much
+// room as the bar takes (--rte-tb-room, style.css) and is scrolled by as much: nothing moves on screen when the bar
+// comes, and what it covers can be scrolled out from under it. When the bar goes, the room goes with the scroll
+// that can be taken back; what is left (the page was scrolled to its top) closes a moment later with a short
+// slide, never under a pointer that is held down: a click that takes the focus away must land where it was aimed.
+let toolbarRoom = 0
+let roomTimer = 0
+let pointerDown = false
+document.addEventListener('pointerdown', () => (pointerDown = true), true)
+for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, () => (pointerDown = false), true)
+function setToolbarRoom(px) {
+  toolbarRoom = px
+  document.documentElement.style.setProperty('--rte-tb-room', px + 'px')
+  // a page shorter than the window has nowhere to scroll to: with room, it is as tall as the window and the room
+  const box = scroller()
+  const cs = getComputedStyle($('#main'))
+  $('#editor-view').style.minHeight = px ? `${box.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) + px}px` : ''
+}
+function makeToolbarRoom() {
+  clearTimeout(roomTimer)
+  if ($('#editor-view').classList.contains('hidden')) return setToolbarRoom(0)
+  const box = scroller()
+  const more = toolbarH - toolbarRoom
+  if (more > 0) {
+    // set, not added: the browser's scroll anchoring may already have moved the page for the room above it
+    const top = box.scrollTop
+    setToolbarRoom(toolbarH)
+    box.scrollTop = top + more
+    return
+  }
+  const back = Math.min(box.scrollTop, -more)
+  if (back) {
+    const top = box.scrollTop
+    setToolbarRoom(toolbarRoom - back)
+    box.scrollTop = top - back
+  }
+  if (toolbarRoom > toolbarH) roomTimer = setTimeout(closeToolbarRoom, 260)
+}
+function closeToolbarRoom() {
+  if (pointerDown) return (roomTimer = setTimeout(closeToolbarRoom, 120))
+  const root = document.documentElement
+  root.classList.add('dq-room-closing')
+  setToolbarRoom(toolbarH)
+  roomTimer = setTimeout(() => root.classList.remove('dq-room-closing'), 240)
+}
+const toolbarSize = typeof ResizeObserver === 'function' ? new ResizeObserver(publishToolbar) : null
+// the bar's sides are the page column's (style.css --bar-l, --bar-r), measured, since the panels beside the
+// column can be any width (Arrange, Assembly's own rail)
+function placeBar() {
+  const m = document.getElementById('main')
+  const r = m?.getBoundingClientRect()
+  if (!r?.width) return
+  const css = document.documentElement.style
+  css.setProperty('--bar-l', Math.round(r.left + m.clientLeft) + 'px')
+  css.setProperty('--bar-r', Math.max(0, Math.round(document.documentElement.clientWidth - (r.left + m.clientLeft + m.clientWidth))) + 'px')
+}
+if (typeof ResizeObserver === 'function' && document.getElementById('main')) new ResizeObserver(placeBar).observe(document.getElementById('main'))
+addEventListener('resize', placeBar)
+// The editor package draws itself a moment after it is made, later on a slow or busy device. fn answers false until
+// what it needs is there, and is asked again at each change until then.
+function whenDrawn(container, fn) {
+  if (fn()) return
+  const mo = new MutationObserver(() => fn() && mo.disconnect())
+  mo.observe(container, { childList: true, subtree: true })
+}
+function watchToolbar(container) {
+  const root = container.querySelector('.rich-text-editor-toolbar-root')
+  if (!root) return false
+  const fix = () => {
+    for (const b of root.querySelectorAll('button')) {
+      for (const n of b.childNodes) if (n.nodeType === 3 && n.nodeValue.trim() === 'Lisää kaava') n.nodeValue = 'Formula'
+      if (/Formula$/.test(b.textContent) && !b.title) b.title = 'Add a formula (two spaces, or Ctrl+E)'
+    }
+    root.querySelectorAll('[data-testid="toolbar"]').forEach((tb) => {
+      toolbarSize?.observe(tb)
+      barMotion?.observe(tb)
+    })
+    // each symbol group's number of columns, for the layout that narrows the keys (style.css)
+    root.querySelectorAll('[data-testid="toolbar"] > div:nth-child(2) > [cols]').forEach((g) => g.style.setProperty('--n', g.getAttribute('cols')))
+    publishToolbar()
+  }
+  new MutationObserver((records) => {
+    holdToolbar(root, records)
+    fix()
+  }).observe(root, { childList: true, subtree: true })
+  // showing or hiding the three more rows of symbols: the rows that go fold away under the bar's edge
+  root.addEventListener('click', (e) => {
+    const toggle = e.target.closest?.('[data-testid="toggle-all-special-characters"]')
+    const bar = toggle?.closest('[data-testid="toolbar"]')
+    if (bar && !bar.closest('.dq-tb-hold')) foldBar(root, bar)
+  }, true)
+  fix()
+  return true
+}
+// When the focus moves from the text into a formula (or back), the editor package takes its bar away and puts a new
+// one in a few frames later. For those frames the page under it showed through: the bar seemed to jump. A still
+// copy of the bar that went stands in its place until the new one is there; if none comes (the focus really left),
+// the copy fades out.
+function holdToolbar(root, records) {
+  const came = records.some((r) => [...r.addedNodes].some((n) => n.nodeType === 1 && !n.classList.contains('dq-tb-hold') && (n.matches('[data-testid="toolbar"]') || n.querySelector('[data-testid="toolbar"]'))))
+  if (came) {
+    const holds = [...root.querySelectorAll('.dq-tb-hold')]
+    // no copy: the bar comes where there was none, and glides in as one piece
+    if (!holds.length) {
+      const bar = root.querySelector('[data-testid="toolbar"]')
+      if (bar && motionOk()) {
+        barH.set(bar, bar.getBoundingClientRect().height)
+        snap(bar)
+        born.set(bar, performance.now())
+        bar.animate([{ opacity: 0, transform: 'translateY(-8px)' }, { opacity: 1, transform: 'none' }], { duration: 240, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' })
+      }
+      return
+    }
+    // the new bar is drawn a frame after it comes: the copy stays over it until then. Then the height the two
+    // differ by (the row of templates of a formula) unfolds or folds away instead of jumping. Till then the new
+    // bar shows no more than the copy covers.
+    const fresh = root.querySelector('[data-testid="toolbar"]:not(.dq-tb-hold, .dq-tb-hold *)')
+    const holdH = barOf(holds[holds.length - 1])?.getBoundingClientRect().height
+    if (fresh && holdH && motionOk()) fresh.style.clipPath = `inset(0 0 calc(100% - ${Math.round(holdH)}px) 0)`
+    let frames = 0
+    const done = () => {
+      if (++frames < 4) return requestAnimationFrame(done)
+      const bar = toolbarEl()
+      const hold = barOf(holds.find((g) => g.isConnected))
+      const from = hold?.getBoundingClientRect().height || 0
+      const to = bar?.getBoundingClientRect().height || 0
+      if (bar) {
+        bar.style.removeProperty('clip-path')
+        barH.set(bar, to)
+        snap(bar)
+      }
+      if (bar && hold && motionOk() && from - to > 2) return retract(hold, from, to, () => holds.forEach((g) => g.remove()))
+      holds.forEach((g) => g.remove())
+      if (bar && motionOk() && to - from > 2 && from) unfold(bar, from, to)
+    }
+    return requestAnimationFrame(done)
+  }
+  for (const r of records)
+    for (const n of r.removedNodes) {
+      if (n.nodeType !== 1 || n.classList.contains('dq-tb-hold') || !r.target.isConnected) continue
+      const bar = n.matches('[data-testid="toolbar"]') ? n : n.querySelector('[data-testid="toolbar"]')
+      if (!bar || !lastBarH) continue
+      root.querySelectorAll('.dq-tb-hold').forEach((g) => g.remove())
+      const hold = n.cloneNode(true)
+      hold.classList.add('dq-tb-hold')
+      hold.setAttribute('aria-hidden', 'true')
+      hold.inert = true
+      r.target.appendChild(hold)
+      const fade = () => {
+        if (!hold.isConnected) return
+        if (!hold.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return hold.remove()
+        hold.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing: 'ease-out', fill: 'forwards' }).finished.then(() => hold.remove(), () => hold.remove())
+      }
+      setTimeout(fade, 160)
+    }
+}
+// The bar changing height in place (the formula row, more symbol rows): growing, its new part unfolds from under
+// the old edge; folding, a still copy of the taller bar draws its edge back up over the shorter one.
+const motionOk = () => !matchMedia('(prefers-reduced-motion: reduce)').matches && typeof Element.prototype.animate === 'function'
+const barH = new WeakMap()
+// a still copy of each bar as it last looked, ready to stand in for it when it gets shorter at once
+const snaps = new WeakMap()
+const born = new WeakMap()
+function snap(bar) {
+  const c = bar.cloneNode(true)
+  c.style.removeProperty('clip-path')
+  c.classList.add('dq-tb-hold')
+  c.setAttribute('aria-hidden', 'true')
+  c.inert = true
+  snaps.set(bar, c)
+}
+const barOf = (g) => (!g ? null : g.matches('[data-testid="toolbar"]') ? g : g.querySelector('[data-testid="toolbar"]'))
+const FOLD = { duration: 240, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' }
+const clipAt = (cut) => `inset(0 0 ${Math.max(0, Math.round(cut))}px 0 round 0 0 var(--r-card) var(--r-card))`
+function unfold(bar, from, to) {
+  bar.animate([{ clipPath: clipAt(to - from) }, { clipPath: clipAt(0) }], FOLD)
+}
+function retract(copy, from, to, then) {
+  const a = copy.animate([{ clipPath: clipAt(0) }, { clipPath: clipAt(from - to) }], { ...FOLD, fill: 'forwards' })
+  a.finished.then(then, then)
+}
+const barMotion = typeof ResizeObserver === 'function' ? new ResizeObserver((entries) => {
+  for (const { target: bar } of entries) {
+    if (bar.closest('.dq-tb-hold') || !bar.isConnected) continue
+    const to = bar.getBoundingClientRect().height
+    const from = barH.get(bar)
+    barH.set(bar, to)
+    const root = bar.closest('.rich-text-editor-toolbar-root')
+    const was = snaps.get(bar)
+    snap(bar)
+    // a bar under a copy is handled when the copy goes (holdToolbar, foldBar)
+    if (!from || !to || Math.abs(to - from) <= 2 || !root || root.querySelector('.dq-tb-hold') || !motionOk()) continue
+    // a bar that has just come is still settling its own layout: nothing to fold
+    if (performance.now() - (born.get(bar) || 0) < 400) continue
+    if (to > from) unfold(bar, from, to)
+    else if (was) {
+      // the rows are already gone (the formula closed): the copy taken before draws its edge back up
+      root.appendChild(was)
+      retract(was, from, to, () => was.remove())
+    }
+  }
+}) : null
+function foldBar(root, bar) {
+  if (!motionOk()) return
+  const from = bar.getBoundingClientRect().height
+  const holder = bar.parentElement === root ? bar : [...root.children].find((c) => c.contains(bar))
+  const hold = holder.cloneNode(true)
+  hold.classList.add('dq-tb-hold')
+  hold.setAttribute('aria-hidden', 'true')
+  hold.inert = true
+  root.appendChild(hold)
+  // rows that come must not show under the copy before they unfold
+  bar.style.clipPath = `inset(0 0 calc(100% - ${Math.round(from)}px) 0)`
+  // the editor redraws the bar on this click; one frame later its new height is known
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const to = bar.isConnected ? bar.getBoundingClientRect().height : 0
+    barH.set(bar, to)
+    bar.style.removeProperty('clip-path')
+    if (to && from - to > 2) return retract(barOf(hold), from, to, () => hold.remove())
+    hold.remove()
+    if (to - from > 2) unfold(bar, from, to)
+  }))
+}
+// the formula or the line being edited stays below the toolbar (it is drawn over the page, nothing moves down)
+function keepCaretInView() {
+  const tb = toolbarEl()
+  if (!tb) return
+  // the formula box being written in, or the LaTeX code of a formula written as code (an array)
+  const code = document.activeElement?.matches?.('.editor-host .math-editor-latex-field') ? document.activeElement : null
+  const field = code || document.querySelector('.editor-host .math-editor-equation-field.mq-focused')
+  let rect = field?.getBoundingClientRect()
+  if (!field) {
+    const sel = getSelection()
+    if (!sel.rangeCount || !sel.anchorNode?.parentElement?.closest('.editor-host')) return
+    const rects = sel.getRangeAt(0).getClientRects()
+    rect = rects[rects.length - 1] || sel.getRangeAt(0).getBoundingClientRect()
+  }
+  if (!rect || !rect.height) return
+  const below = tb.getBoundingClientRect().bottom + 8
+  if (rect.top < below) scroller().scrollBy({ top: rect.top - below - 8 })
+}
+let caretFrame = 0
+document.addEventListener('selectionchange', () => {
+  if (!toolbarH || caretFrame) return
+  caretFrame = requestAnimationFrame(() => {
+    caretFrame = 0
+    keepCaretInView()
+  })
+})
+
+// ---------------------------------------------------------------- task view
+async function openTask(id) {
+  // the picked row answers at once; the task may take a moment to load
+  const picked = document.querySelectorAll(`#task-list li[data-id="${id}"], #set-rows tr[data-id="${id}"], #review-list [data-id="${id}"]`)
+  picked.forEach((r) => r.classList.add('opening'))
+  const still = depart()
+  const key = `task:${id}`
+  let t
+  try {
+    if (saves.pending.has(key)) await settleSaves()
+    const wait = saves.pending.get(key)
+    t = await store.get(id)
+    // its last edit was saved while the task was on its way here: that copy may be the one from before it
+    if (wait && !saves.pending.has(key)) t = await store.get(id)
+  } catch (e) {
+    if (still()) toast(saves.offline || e instanceof TypeError ? 'Offline: this task opens when the connection is back.' : 'Could not open the task: ' + e.message)
+    return
+  } finally {
+    picked.forEach((r) => r.classList.remove('opening'))
+  }
+  if (!still()) return
+  // what was typed in the task that was open while this one loaded
+  captureEdits()
+  if (waiting().length) pumpSaves()
+  t = withUnsaved(t)
+  clearHighlights()
+  saveScroll()
+  state.current = t
+  state.dirty = false
+  renderConflict()
+  state.promptHtml = t.promptHtml || ''
+  state.promptHtmlFi = t.promptHtmlFi || ''
+  state.answerHtml = t.answerHtml || ''
+  state.answerText = t.answerText || ''
+  showView('task')
+  renderSetNav()
+  renderTaskSetSelect()
+  // Details (subject, source, points, set, grading) stays as it was left
+  try {
+    $('#task-details').open = localStorage.getItem('desq-details') === '1'
+  } catch {}
+  $('#title').value = t.title || ''
+  showTitles()
+  $('#subject').value = t.subject || 'Mathematics (long)'
+  if (spaceOf(t.subject) !== state.space) setSpace(spaceOf(t.subject))
+  $('#source').value = t.source || ''
+  $('#skills').value = (t.skills || []).join(', ')
+  $('#skills').placeholder = Learning.skillsOf({ packRef: t.packRef }, setOf(rowOf(t.id) || t)).join(', ') || 'e.g. quadratic-formula, discriminant'
+  const link = /^https:\/\/(docs|drive)\.google\.com\//.test(t.origin?.link || '') ? t.origin.link : null
+  $('#origin-link').classList.toggle('hidden', !link)
+  if (link) $('#origin-link').href = link
+  $('#max-points').value = t.maxPoints ?? 12
+  $('#guidelines').value = t.guidelines || ''
+  state.saved = { en: state.promptHtml, fi: state.promptHtmlFi }
+  state.pendingFrom = null
+  mountPrompt('en')
+  mountPrompt('fi')
+  renderLang()
+  scheduleTranslate(0)
+  mountAnswer()
+  state.parts = t.parts?.length ? t.parts.map((p) => ({ ...p })) : null
+  state.partSaved = Object.fromEntries((state.parts || []).map((p) => [p.id, { en: p.promptHtml || '', fi: p.promptHtmlFi || '' }]))
+  // a task that was just made is there to be written
+  const isDoc = Assembly.isDoc(t)
+  setEditMode(!isDoc && (state.editNext === t.id || alwaysEdit()))
+  state.editNext = null
+  if (isDoc) {
+    // a document is always there to be written: its title too
+    $('#title').readOnly = false
+    showTitles()
+    $('#title').placeholder = 'Document title'
+    AssemblyUi.openDoc(t)
+  } else $('#title').placeholder = 'Task title, e.g. Extreme values of a cubic'
+  document.querySelector('#phone-tabs [data-ptab="steps"]').textContent = isDoc ? 'Parts' : 'Steps'
+  document.querySelector('#phone-tabs [data-ptab="answer"]').textContent = isDoc ? 'Page' : 'Answer'
+  renderScoreLine()
+  renderSteps(t.lastCheck)
+  const last = (t.gradings || []).at(-1)
+  const grading = gradingNow.has(t.id)
+  if (grading) $('#tab-grade').innerHTML = GRADE_BUSY
+  else renderGrade(last)
+  renderHistory()
+  leanUi.err = {}
+  setTab(last || grading ? 'grade' : 'steps')
+  $('#save-state').textContent = `Saved ${fmtDate(t.updatedAt)}`
+  showLensButton(t)
+  renderSaveState()
+  setRoute(id)
+  // a task opened from Review shows only "Review" until it is graded; any other way of opening it ends that
+  if (state.review?.blind && state.review.blind !== id) state.review.blind = null
+  applyReviewBlind()
+  renderList()
+  renderCrumb()
+  // on a phone the task gets the screen; "Tasks" brings the list back
+  if (isPhone()) setSidebar(false)
+  // each task keeps its own scroll position, a task not seen yet opens at its top
+  restoreScroll(id)
+}
+
+function mountAnswer() {
+  mountEditor('answer-host', state.answerHtml, (a) => {
+    if (a.answerHtml === state.answerHtml) return
+    clearStepBadges()
+    state.answerHtml = a.answerHtml
+    state.answerText = a.answerText
+    renderGradedVersion()
+    scheduleSave()
+    if (docOpen()) AssemblyUi.changed()
+  })
+}
+
+// ---------------------------------------------------------------- multi-part tasks: a), b), c)
+// The task's own statement is the shared introduction; each part has its own statement (EN/FI), answer and step
+// check. maxPoints is the sum of the parts.
+function renderParts() {
+  const parts = state.parts || []
+  const has = parts.length > 0
+  $('#answer-block').classList.toggle('hidden', has)
+  $('#prompt-title').textContent = has ? 'Introduction' : 'Task'
+  $('#max-points').disabled = has || !state.edit
+  $('#max-points').title = has ? 'The sum of the parts' : ''
+  if (has) $('#max-points').value = Sets.partsTotal(parts)
+  const fi = state.lang === 'fi'
+  $('#parts').innerHTML = parts
+    .map(
+      (p) => `<section class="block part" data-part="${esc(p.id)}">
+        <div class="block-head"><h2>Part ${esc(p.label)})</h2>
+          <label class="hint part-points">Points<input type="number" class="part-max" min="0" max="60" value="${Number(p.maxPoints) || 0}" aria-label="Points for part ${esc(p.label)}" /></label>
+          <span class="hint part-p">${Number(p.maxPoints) || 0} p</span>
+          <span class="part-tools">
+            <button type="button" class="btn ghost part-check">Check steps</button>
+            <button type="button" class="btn ghost danger part-remove">Remove part</button>
+          </span>
+        </div>
+        <div id="part-${p.id}-view" class="stmt-view part-view"></div>
+        <div id="part-${p.id}-en" class="editor-host prompt part-prompt${fi ? ' hidden' : ''}"></div>
+        <div id="part-${p.id}-fi" class="editor-host prompt part-prompt${fi ? '' : ' hidden'}" lang="fi"></div>
+        <h3>${state.edit ? `Answer ${esc(p.label)})` : 'Your answer'}</h3>
+        <div id="part-${p.id}-answer" class="editor-host answer part-answer"></div>
+      </section>`,
+    )
+    .join('')
+  for (const p of parts) mountPart(p)
+  renderStatementViews()
+  $('#add-part').textContent = has ? `Add part ${Sets.PART_LABELS[parts.length] || ''})` : 'Split into parts a), b)'
+  updateCheckButtons()
+}
+function mountPart(p, which = ['en', 'fi', 'answer']) {
+  if (which.includes('en'))
+    mountEditor(`part-${p.id}-en`, p.promptHtml, (a) => {
+      if (a.answerHtml === p.promptHtml) return
+      p.promptHtml = a.answerHtml
+      p.editedSide = 'en'
+      scheduleSave()
+    })
+  if (which.includes('fi'))
+    mountEditor(`part-${p.id}-fi`, p.promptHtmlFi, (a) => {
+      if (a.answerHtml === p.promptHtmlFi) return
+      p.promptHtmlFi = a.answerHtml
+      p.editedSide = 'fi'
+      scheduleSave()
+    })
+  if (which.includes('answer'))
+    mountEditor(`part-${p.id}-answer`, p.answerHtml, (a) => {
+      if (a.answerHtml === p.answerHtml) return
+      p.answerHtml = a.answerHtml
+      queueMicrotask(renderGradedVersion)
+      p.answerText = a.answerText
+      scheduleSave()
+    })
+}
+const newPart = (label, maxPoints = 4) => ({ id: randomHex(4), label, maxPoints, promptHtml: '', promptHtmlFi: '', answerHtml: '', answerText: '', lastCheck: null })
+// labels follow the order (a, b, c ...) unless they were something else to begin with
+function relabel(parts) {
+  if (parts.every((p) => /^[a-z]$/.test(p.label))) parts.forEach((p, i) => (p.label = Sets.PART_LABELS[i]))
+}
+function addPart() {
+  if (!state.current) return
+  const parts = state.parts ? state.parts : []
+  if (!parts.length) {
+    // a one-part task becomes part a), taking its answer and points with it; part b) comes next
+    const a = newPart('a', Number($('#max-points').value) || 12)
+    Object.assign(a, { answerHtml: state.answerHtml || '', answerText: state.answerText || '' })
+    parts.push(a)
+    state.answerHtml = ''
+    state.answerText = ''
+    mountAnswer()
+  }
+  const p = newPart(Sets.PART_LABELS[parts.length] || String(parts.length + 1))
+  parts.push(p)
+  state.parts = parts
+  state.partSaved[p.id] = { en: '', fi: '' }
+  renderParts()
+  renderSteps(state.current.lastCheck)
+  scheduleSave()
+  document.querySelector(`#part-${p.id}-${state.lang === 'fi' ? 'fi' : 'en'} [contenteditable]`)?.focus()
+}
+function removePart(id) {
+  const taskId = state.current?.id
+  const parts = state.parts || []
+  const i = parts.findIndex((p) => p.id === id)
+  if (i < 0) return
+  const [p] = parts.splice(i, 1)
+  // the last part going: its answer becomes the task's answer again (the reverse of "Split into parts")
+  const movedBack = !parts.length && hasAnswer(p.answerHtml) && !hasAnswer(state.answerHtml)
+  if (movedBack) {
+    state.answerHtml = p.answerHtml
+    state.answerText = p.answerText
+    mountAnswer()
+  }
+  relabel(parts)
+  renderParts()
+  renderSteps(state.current.lastCheck)
+  scheduleSave()
+  toast(`Removed part ${p.label}).`, async () => {
+    if (state.current?.id === taskId && state.parts !== undefined) {
+      state.parts = state.parts || []
+      state.parts.splice(Math.min(i, state.parts.length), 0, p)
+      if (movedBack) {
+        state.answerHtml = ''
+        state.answerText = ''
+        mountAnswer()
+      }
+      relabel(state.parts)
+      renderParts()
+      renderSteps(state.current.lastCheck)
+      scheduleSave()
+    } else {
+      const t = await store.get(taskId)
+      const list = t.parts || []
+      list.splice(Math.min(i, list.length), 0, p)
+      await store.update(taskId, { parts: list, ...(movedBack ? { answerHtml: '', answerText: '' } : {}) })
+    }
+  })
+}
+const hasAnswer = (html) => Boolean(String(html || '').replace(/<br\s*\/?>|&nbsp;|\s/gi, '').length)
+
+// Step checks and gradings that are running, by task id. Each keeps going when another task is opened, and its result
+// goes to the task it was started for: shown if that task is open, in its sidebar row in any case ("Grading…" meanwhile).
+const checkingNow = new Map() // task id -> number of checks running
+const gradingNow = new Map() // task id -> { title }
+// the open copy of a task, if it is open now (closing a task and opening it again gives a new copy)
+const openCopy = (id) => (state.current?.id === id ? state.current : null)
+const taskShown = (id) => Boolean(openCopy(id)) && !$('#editor-view').classList.contains('hidden')
+
+// what a check works on, taken when it starts: the task and the answers in its editors (all parts, or some)
+function checkJob(only) {
+  const parts = state.parts?.length ? only || state.parts : null
+  return {
+    t: state.current,
+    inParts: Boolean(parts),
+    lists: parts ? parts.map((p) => ({ partId: p.id, items: extractItems(p.answerHtml) })) : [{ partId: null, items: extractItems(state.answerHtml) }],
+  }
+}
+async function checkTask({ t, inParts, lists }, { quiet } = {}) {
+  const id = t.id
+  const todo = lists.filter((x) => x.items.some((i) => i.kind === 'math'))
+  if (!todo.length) {
+    if (!quiet && openCopy(id)) {
+      if (inParts) {
+        renderSteps()
+        setTab('steps')
+      } else $('#tab-steps').innerHTML = '<p class="muted">No formulas in the answer yet.</p>'
+    }
+    return null
+  }
+  checkingNow.set(id, (checkingNow.get(id) || 0) + 1)
+  updateCheckButtons()
+  try {
+    const checks = []
+    for (const { partId, items } of todo) {
+      const check = await store.check(id, items, partId || undefined)
+      checks.push(check)
+      const open = openCopy(id)
+      if (open && partId) {
+        const p = state.parts?.find((x) => x.id === partId)
+        if (p) p.lastCheck = check
+      } else if (open) open.lastCheck = check
+      else if (!partId) t.lastCheck = check
+    }
+    driveChanged()
+    const row = rowOf(id)
+    if (row) {
+      row.checked = true
+      row.stepErrors = checks.reduce((a, c) => a + c.results.filter((r) => r.status === 'error').length, 0)
+      renderList()
+    }
+    if (openCopy(id)) {
+      renderSteps(openCopy(id).lastCheck)
+      if (!quiet) setTab('steps')
+    }
+    return inParts ? checks : checks[0]
+  } catch (e) {
+    if (openCopy(id)) {
+      $('#tab-steps').innerHTML = `<div class="error-box">${esc(e.message)}</div>`
+      if (inParts && !quiet) setTab('steps')
+    } else if (!quiet) toast(`Step check failed: ${t.title || 'Untitled task'}: ${e.message}`)
+    return null
+  } finally {
+    const n = (checkingNow.get(id) || 1) - 1
+    if (n) checkingNow.set(id, n)
+    else checkingNow.delete(id)
+    updateCheckButtons()
+  }
+}
+
+// the statement of each part follows in the other language too (the owner only), as the introduction does
+let partTranslateTimer = null
+function schedulePartTranslations(delay = 4000) {
+  clearTimeout(partTranslateTimer)
+  if (!state.config?.canTranslate || !state.parts?.length) return
+  partTranslateTimer = setTimeout(translateParts, delay)
+}
+async function translateParts() {
+  const t = state.current
+  if (!t || !state.parts) return
+  if (unsavedTask(t.id)) return schedulePartTranslations(1500)
+  for (const p of [...state.parts]) {
+    const saved = state.partSaved[p.id] || { en: '', fi: '' }
+    const en = p.promptHtml || ''
+    const fi = p.promptHtmlFi || ''
+    let from = null
+    if (en !== saved.en && fi !== saved.fi) from = p.editedSide || 'en'
+    else if (en !== saved.en) from = 'en'
+    else if (fi !== saved.fi) from = 'fi'
+    else if (en.trim() && !fi.trim()) from = 'en'
+    else if (fi.trim() && !en.trim()) from = 'fi'
+    state.partSaved[p.id] = { en, fi }
+    if (!from || !(from === 'en' ? en : fi).trim()) continue
+    const target = from === 'en' ? 'fi' : 'en'
+    const before = target === 'fi' ? fi : en
+    try {
+      const r = await store.translate(t.id, from, p.id)
+      if (r.stale || state.current !== t) continue
+      const now = state.parts?.find((x) => x.id === p.id)
+      if (!now || (target === 'fi' ? now.promptHtmlFi || '' : now.promptHtml || '') !== before) continue // edited meanwhile
+      if (target === 'fi') now.promptHtmlFi = r.promptHtmlFi
+      else now.promptHtml = r.promptHtml
+      state.partSaved[p.id] = { en: now.promptHtml || '', fi: now.promptHtmlFi || '' }
+      mountPart(now, [target])
+      driveChanged()
+    } catch {}
+  }
+}
+
+// ---------------------------------------------------------------- drill and scored tasks
+const isCloud = () => Boolean(state.config?.googleClientId)
+// in the cloud a scored task's step checks wait for its official grading (the local server keeps them); during an
+// exam they are off everywhere unless the exam was started with them
+const setOfCurrent = () => (state.current ? setOf(rowOf(state.current.id) || state.current) : null)
+function checksHeld(t = state.current) {
+  if (!t) return false
+  const set = setOf(rowOf(t.id) || t)
+  return Sets.examChecksOff(set) || (isCloud() && Sets.checksLocked(t, set))
+}
+const heldText = () =>
+  Sets.examChecksOff(setOfCurrent())
+    ? 'Step checks are off during the exam, as in the real exam.'
+    : 'Scored task: step checks open after the official grading, as in the real exam.'
+function updateCheckButtons() {
+  const held = checksHeld()
+  const title = held ? heldText() : ''
+  // checks and gradings run per task: the buttons show the open task's own, another task's run leaves them free
+  const id = state.current?.id
+  const checking = Boolean(id && checkingNow.has(id))
+  const grading = Boolean(id && gradingNow.has(id))
+  const c = $('#check-btn')
+  c.disabled = held || checking
+  c.textContent = checking ? 'Checking…' : 'Check steps'
+  c.title = title
+  document.querySelectorAll('.part-check').forEach((b) => {
+    b.disabled = held || checking
+    b.title = title
+  })
+  // an exam's tasks are graded when it is submitted
+  const waits = Sets.gradingWaits(setOfCurrent())
+  const g = $('#grade-btn')
+  g.disabled = waits || grading
+  g.textContent = grading ? 'Grading…' : 'Grade answer'
+  g.title = waits ? 'Graded when you submit the exam' : ''
+}
+// Outside an exam: "First try 7/12 · Now 12/12 · Done" (public/learning.js). In an exam: "Official 7/12 · Best
+// practice 12/12", the only locked score.
+function renderScoreLine() {
+  const t = state.current
+  const el = $('#score-line')
+  if (!t) return el.classList.add('hidden')
+  const set = setOf(rowOf(t.id) || t)
+  if (hideScores(set) || reviewBlind(t)) return el.classList.add('hidden')
+  const og = t.officialGrade
+  if (Sets.effectiveMode(t, set) === 'scored') {
+    const best = Sets.bestPractice(t)
+    el.innerHTML = og
+      ? `${LOCK}<strong>Official ${og.points}/${og.max_points}</strong>${best ? ` · Best practice ${best.points}/${best.max}` : ''}`
+      : `${LOCK}Exam: the first grading is the official score.`
+    return el.classList.remove('hidden')
+  }
+  const ft = Learning.firstTryOf(t)
+  if (!ft) return el.classList.add('hidden')
+  const now = Learning.nowScore(t)
+  const max = Number(t.maxPoints) || ft.max
+  const row = Learning.taskRowOf(t)
+  const done = Learning.isDone(row)
+  const bar = `no major issue and at least ${Learning.barPoints(max)}/${max}`
+  // "Move on" is always there: it marks the task done with the grade it has (no question) and opens what comes next
+  const next = moveTarget(t)
+  const move = done && !next ? '' : `<button type="button" class="btn small move-on" id="move-on" title="${done ? 'Open the next task' : `Mark this task done with ${now}/${max}${Learning.atBar(row) ? '' : '. Its skills stay weak, so Review brings them back with another task'}`}">Move on${ic('next')}</button>`
+  el.innerHTML = `<span class="sl-text"><span title="Your first grading of this task. It stays as it was.">First try <strong>${ft.points}/${ft.max}</strong>${ft.withHelp ? ' <span class="muted">with help</span>' : ''}</span> · <span>Now <strong>${now}/${max}</strong></span>${done ? ` · <span class="done-tag" title="${Learning.atBar(row) ? `Done: ${bar}` : 'Done: you moved on with this grade. Its skills come back in Review.'}">${ic('ok')}Done</span>` : ` · <span class="muted" title="Done: ${bar}. Minor issues and polish never block it.">done at ${Learning.barPoints(max)}/${max}, no major issue</span>`}</span>${move}`
+  el.classList.remove('hidden')
+}
+// what "Move on" opens: the next Review task while reviewing, otherwise the next task of the set that is not graded
+function moveTarget(t) {
+  if (state.review?.revealed === t.id) return state.review.queue.find((x) => x !== t.id && !(rowOf(x)?.lastScore != null)) || null
+  return nextUngraded(t)?.id || null
+}
+// "Move on": the open task is done with its current grade, without a question (public/learning.js); below the bar
+// its skills stay weak and Review brings them back with a different task. Then the next task opens.
+function moveOn() {
+  const t = state.current
+  if (!t || Learning.nowScore(t) == null) return
+  const next = moveTarget(t)
+  const reviewing = state.review?.revealed === t.id
+  if (!Learning.isDone(Learning.taskRowOf(t)) && Learning.markMovedOn(t)) {
+    const row = rowOf(t.id)
+    if (row) row.movedOn = t.movedOn.at
+    state.moveNext = t.id
+    scheduleSave()
+    captureEdits()
+    renderScoreLine()
+    renderTaskHead()
+    renderList()
+    renderGradeBar()
+  }
+  if (next) reviewing ? startReview(next) : openTask(next)
+}
+
+// ---------------------------------------------------------------- the sidebar: folds on desktop, an overlay when narrow
+// Under 900px (and on short touch screens) the sidebar is an overlay over the page with a scrim; opening something
+// from it closes it. On wider screens the toggle folds it away (remembered in this browser).
+const PHONE_Q = '(max-width: 900px), (pointer: coarse) and (max-height: 500px) and (max-width: 1000px)'
+const isPhone = () => window.matchMedia(PHONE_Q).matches
+// up to 1280px a task shows either its page or its results: Answer, Steps, Grade (the same width as in style.css)
+const tabsLayout = () => window.matchMedia('(max-width: 1280px)').matches
+function setSidebar(open) {
+  document.body.classList.toggle('sidebar-collapsed', !open)
+  // opened by hand while the LaTeX is beside the answer: it is the reader's sidebar again, not one to bring back
+  if (open) {
+    try {
+      localStorage.removeItem(SOURCE_FOLDED_KEY)
+    } catch {}
+  }
+  if (!isPhone()) {
+    try {
+      localStorage.setItem('desq-sidebar', open ? '1' : '0')
+    } catch {}
+  } else if (open) $('#sidebar').querySelector('.nav a, .nav button, button')?.focus({ preventScroll: true })
+  syncSidebarToggle()
+}
+// on a phone the task's own bar takes the place of the header, so the saving dot sits in it (phone.css)
+function placeSaveState() {
+  const el = $('#save-indicator')
+  if (isPhone()) $('#tb-save').append(el)
+  else $('#signin-top').before(el)
+}
+function syncSidebarToggle() {
+  const open = !document.body.classList.contains('sidebar-collapsed')
+  $('#sidebar-toggle').setAttribute('aria-expanded', String(open))
+  $('#sidebar').inert = !open && isPhone()
+  document.querySelector('[data-tb="tasks"]')?.setAttribute('aria-expanded', String(open))
+  $('#tabbar')?.classList.toggle('drawer', open && isPhone())
+}
+
+// ---------------------------------------------------------------- scroll positions
+// What scrolls the page: #main, and on a phone the page itself (phone.css). Only a page that scrolls runs under the
+// browser's own bars, from the top of the screen to its bottom.
+const scroller = () => (isPhone() ? document.scrollingElement : $('#main'))
+// what is open now, as the key its scroll position is kept under: a task id, 'set:<id>' or 'lobby:<id>'
+function viewKey() {
+  if (state.current) return state.current.id
+  if (state.setView) return 'set:' + state.setView
+  if (state.lobbyView) return 'lobby:' + state.lobbyView + (state.lobbyTopic ? '/' + state.lobbyTopic : '')
+  // the pages (Today, Lobbies, Review, Progress …) keep their place too, like the tabs of an app
+  return state.view ? 'page:' + state.view : null
+}
+function saveScroll() {
+  const k = viewKey()
+  if (!k) return
+  state.scroll[k] = scroller().scrollTop
+}
+// the same, once a page that is being drawn is there. ready: it needs nothing from the network, so it is there before
+// the next frame; otherwise the old page is moved at once and the new one again when it comes.
+function settleScroll(drawn, ready) {
+  const key = viewKey()
+  const turn = goingTo
+  if (!ready) restoreScroll(key)
+  Promise.resolve(drawn).catch(() => {}).then(() => turn === goingTo && viewKey() === key && restoreScroll(key))
+}
+// a view opens where it was left, or at its top (the editors settle their height a moment later)
+let anchorT = 0
+function restoreScroll(key) {
+  const y = (key && state.scroll[key]) || 0
+  const el = scroller()
+  el.scrollTop = y
+  if (!y) return
+  // while the view settles, the browser's scroll anchoring would shift the page by what grows above the old place
+  el.style.overflowAnchor = 'none'
+  clearTimeout(anchorT)
+  anchorT = setTimeout(() => (el.style.overflowAnchor = ''), 450)
+  for (const ms of [120, 400]) setTimeout(() => viewKey() === key && el.scrollTop < y && (el.scrollTop = y), ms)
+}
+
+// ---------------------------------------------------------------- saving that can be trusted (B8)
+// Every edit goes into a queue that is also kept in this browser (localStorage) until the server has it. Saves
+// retry with a growing pause while offline or failing; a reload restores what was not saved yet (and asks when
+// the task was changed elsewhere meanwhile); leaving the page with unsaved edits asks first. The indicator in
+// the top bar says where things stand: Saved, Saving, Offline (changes kept), Not saved.
+const TAB_ID = (() => {
+  try {
+    let id = sessionStorage.getItem('desq-tab')
+    if (!id) sessionStorage.setItem('desq-tab', (id = Math.random().toString(36).slice(2, 10)))
+    return id
+  } catch {
+    return 'tab'
+  }
+})()
+const UNSAVED = 'desq-unsaved:'
+const saves = {
+  pending: new Map(), // 'task:<id>' | 'set:<id>' -> { kind, id, title, body, base, at, sent?, held?, gone? }
+  live: new Map(), // key -> what the open task needs after its save (not kept in localStorage)
+  sending: null,
+  attempt: null,
+  retryTimer: null,
+  failures: 0,
+  error: '',
+  offline: typeof navigator !== 'undefined' && navigator.onLine === false,
+  open: false,
+}
+const saveOwner = () => state.config?.user || (store === browserStore ? 'browser' : 'server')
+const waiting = () => [...saves.pending.values()].filter((e) => !e.held && !e.gone)
+const unsavedTask = (id) => (state.current?.id === id && state.dirty) || Boolean(saves.pending.get(`task:${id}`))
+
+function persistUnsaved() {
+  try {
+    const key = UNSAVED + TAB_ID
+    if (!saves.pending.size) localStorage.removeItem(key)
+    else localStorage.setItem(key, JSON.stringify({ owner: saveOwner(), beat: Date.now(), entries: [...saves.pending.values()] }))
+  } catch {}
+}
+
+function queueSave(kind, id, body, { base = '', title = '', live = null } = {}) {
+  const key = `${kind}:${id}`
+  const prev = saves.pending.get(key)
+  saves.pending.set(key, { kind, id, title: title || body.title || '', body, base: prev?.base || base || '', ...(prev?.sent ? { sent: prev.sent } : {}), at: new Date().toISOString() })
+  if (live) saves.live.set(key, live)
+  persistUnsaved()
+  renderSaveState()
+  return pumpSaves()
+}
+
+// one attempt at everything that waits (resolves when it is saved, or when the attempt failed and a retry is set)
+function pumpSaves() {
+  if (!saves.attempt) saves.attempt = drainSaves().finally(() => (saves.attempt = null))
+  return saves.attempt
+}
+
+async function drainSaves() {
+  clearTimeout(saves.retryTimer)
+  saves.retryTimer = null
+  // what the server refused this time (too large, say): the others still go through, and it is tried again later
+  const refused = new Set()
+  let why = ''
+  const again = (wait) => {
+    clearTimeout(saves.retryTimer)
+    saves.retryTimer = setTimeout(pumpSaves, wait)
+  }
+  for (;;) {
+    const entry = waiting().find((e) => !refused.has(e))
+    if (!entry) {
+      if (refused.size) {
+        saves.error = why
+        again(60000)
+        renderSaveState()
+      }
+      break
+    }
+    const key = `${entry.kind}:${entry.id}`
+    saves.sending = entry
+    // noted before it goes: when the page closes before the answer comes, the next page knows this text as its own
+    if (entry.kind === 'task') {
+      entry.sent = [...new Set([...(entry.sent || []), Versions.textMark(entry.body)])].slice(-4)
+      persistUnsaved()
+    }
+    renderSaveState()
+    try {
+      const r = entry.kind === 'task' ? await store.update(entry.id, { ...entry.body, base: entry.base }) : await store.updateSet(entry.id, entry.body)
+      if (!r?.updatedAt) throw new Error('No proper answer to the save')
+      // a newer edit of the same thing may have come in meanwhile: it stays queued, now based on this save
+      const now = saves.pending.get(key)
+      if (now === entry) saves.pending.delete(key)
+      else if (now) {
+        now.base = r.updatedAt || now.base
+        delete now.sent
+      }
+      const live = saves.live.get(key)
+      if (now === entry) saves.live.delete(key)
+      Object.assign(saves, { failures: 0, error: '', offline: false })
+      persistUnsaved()
+      afterSave(entry, r, live, now !== entry)
+    } catch (e) {
+      const gone = e.status === 404 || /^not found$/i.test(e.message)
+      if (gone) {
+        entry.gone = true
+        persistUnsaved()
+        continue
+      }
+      saves.failures++
+      // an answer with a status came from the server, whatever the browser thinks of the connection
+      saves.offline = !e.status && (e instanceof TypeError || navigator.onLine === false)
+      const transient = saves.offline || !e.status || e.status >= 500 || e.status === 408 || e.status === 429
+      saves.error = saves.offline ? '' : e.message || 'unknown error'
+      if (!transient) {
+        refused.add(entry)
+        why = saves.error
+        continue
+      }
+      again(Math.min(30000, 2000 * 2 ** Math.min(saves.failures - 1, 4)))
+      break
+    } finally {
+      saves.sending = null
+      renderSaveState()
+    }
+  }
+}
+
+// what the page shows once something is saved
+function afterSave(entry, r, live, newer) {
+  if (entry.kind === 'set') {
+    const i = state.sets.findIndex((x) => x.id === entry.id)
+    // keep the fields of a newer edit that is still on its way
+    if (i >= 0) state.sets[i] = { ...r, ...(newer ? saves.pending.get(`set:${entry.id}`)?.body || {} : {}) }
+    if (state.setView === entry.id && !newer) $('#set-save-state').textContent = `Saved ${fmtDate(r.updatedAt)}`
+    renderList()
+    renderCourseList()
+    if (state.setView === entry.id && !newer) renderSetView()
+    driveChanged()
+    return
+  }
+  const row = rowOf(entry.id)
+  if (row) row.updatedAt = r.updatedAt
+  if (state.current?.id === entry.id) {
+    state.current.updatedAt = r.updatedAt
+    const parts = live?.parts
+    if (parts && state.parts === parts) {
+      if (!parts.length) state.parts = null // every part removed: a one-part task again
+      state.current.parts = state.parts ? state.parts.map((p) => ({ ...p })) : undefined
+      schedulePartTranslations()
+    }
+    if (!newer && !state.dirty) $('#save-state').textContent = `Saved ${fmtDate(r.updatedAt)}`
+    if (versionsOpen()) loadVersions()
+    // an edited statement clears its Lean approval on the server (sets.js applyTaskEdit): show that at once
+    if (r?.leanState) {
+      state.current.lean = r.leanState.lean || undefined
+      for (const p of state.parts || []) p.lean = r.leanState.parts.find((x) => x.id === p.id)?.lean || undefined
+      if (leanOpen()) renderLean()
+    }
+    const enChanged = entry.body.promptHtml !== state.saved.en
+    const fiChanged = entry.body.promptHtmlFi !== state.saved.fi
+    state.saved = { en: entry.body.promptHtml, fi: entry.body.promptHtmlFi }
+    if (enChanged || fiChanged) {
+      state.pendingFrom = enChanged && fiChanged ? state.editedSide : enChanged ? 'en' : 'fi'
+      scheduleTranslate()
+    }
+    if (searchUi.docs) {
+      searchUi.docs.set(entry.id, Search.searchDoc({ ...state.current, parts: state.parts || [] }))
+      searchUi.stamp = indexStamp()
+    }
+  }
+  renderList()
+  driveChanged()
+}
+
+function scheduleSave() {
+  endNewTaskOffer()
+  state.dirty = true
+  $('#save-state').textContent = 'Editing…'
+  renderSaveState()
+  clearTimeout(state.saveTimer)
+  state.saveTimer = setTimeout(flushSave, 700)
+}
+
+// the open task's edits go into the queue (synchronous, so it also works while the page is closing)
+// Going somewhere else. What was typed goes into the queue at once and is saved behind the scenes: the next page never
+// waits for the network. Only the latest press counts: a task that is slow to load does not come up over what was
+// opened after it. Returns whether this is still where the reader is going.
+let goingTo = 0
+function depart() {
+  const turn = ++goingTo
+  endNewTaskOffer()
+  captureEdits()
+  if (waiting().length) pumpSaves()
+  return () => turn === goingTo
+}
+// for a page that shows what the server holds (Progress, the results of an exam): the saves on their way, but not for
+// longer than a moment
+const settleSaves = (ms = 1500) => (waiting().length || saves.attempt ? Promise.race([pumpSaves(), new Promise((r) => setTimeout(r, ms))]) : Promise.resolve())
+
+function captureEdits() {
+  if (state.current) collectEditors()
+  clearTimeout(state.saveTimer)
+  if (!state.current || !state.dirty) return
+  state.dirty = false
+  const isDoc = Assembly.isDoc(state.current)
+  const body = {
+    title: $('#title').value.trim() || (isDoc ? 'Untitled document' : 'Untitled task'),
+    subject: $('#subject').value,
+    source: $('#source').value.trim(),
+    skills: Learning.cleanSkills($('#skills').value) || [],
+    ...(state.helpNext === state.current.id ? { help: 'guidelines' } : {}),
+    ...(state.moveNext === state.current.id ? { moveOn: true } : {}),
+    maxPoints: Number($('#max-points').value) || 12,
+    guidelines: $('#guidelines').value,
+    promptHtml: state.promptHtml,
+    promptHtmlFi: state.promptHtmlFi,
+    answerHtml: state.answerHtml,
+    answerText: state.answerText,
+    // what a document remembers about its placed parts (assembly.js)
+    ...(isDoc ? { subject: Assembly.SUBJECT, doc: state.current.doc || null } : {}),
+  }
+  const parts = state.parts
+  if (parts) {
+    body.parts = parts.map((p) => ({
+      id: p.id, label: p.label, maxPoints: Number(p.maxPoints) || 0,
+      promptHtml: p.promptHtml || '', promptHtmlFi: p.promptHtmlFi || '', answerHtml: p.answerHtml || '', answerText: p.answerText || '',
+    }))
+    if (parts.length) body.maxPoints = Sets.partsTotal(parts)
+  }
+  // A save with fewer formulas than the one before it says nothing: taking formulas out is ordinary editing (a
+  // deletion, an undo, a rewritten line). The answer before it still stays in Versions (versions.js planSave), and
+  // formulas the editor itself leaves out are never saved at all (formulasNotSaved above).
+  state.helpNext = null
+  state.moveNext = null
+  const { parts: _sent, help: _help, moveOn: _move, ...plain } = body
+  Object.assign(state.current, plain)
+  // the sidebar shows the change at once
+  const row = rowOf(state.current.id)
+  const shown = (r) => JSON.stringify([r?.skills, r?.title, r?.subject, r?.source, r?.maxPoints, r?.partCount, r?.answered])
+  const before = shown(row)
+  if (row) Object.assign(row, { skills: body.skills.length ? body.skills : undefined, title: body.title, subject: body.subject, source: body.source, maxPoints: body.maxPoints, partCount: state.parts?.length || undefined, answered: Sets.taskStatus({ answerHtml: body.answerHtml, parts: state.parts || [] }).answered })
+  queueSave('task', state.current.id, body, { base: state.current.updatedAt, live: { parts } })
+  // redrawn only when something the sidebar shows changed: not on every pause in typing an answer
+  if (!row || shown(row) !== before) renderList()
+}
+
+// hand the edits over and wait for this attempt; offline it returns at once and the queue keeps them
+async function flushSave() {
+  captureEdits()
+  if (waiting().length || saves.attempt) await pumpSaves()
+}
+
+// a task opened while its edits wait (offline): show them, not the older copy from the server
+function withUnsaved(t) {
+  const e = saves.pending.get(`task:${t.id}`)
+  if (!e || e.held || e.gone) return t
+  return { ...t, ...e.body, parts: e.body.parts ?? t.parts }
+}
+
+// ---- the indicator in the top bar, and the list behind it
+function renderSaveState() {
+  const el = $('#save-indicator')
+  if (!el) return
+  const list = [...saves.pending.values()]
+  const held = list.filter((e) => e.held)
+  const gone = list.filter((e) => e.gone)
+  const wait = list.filter((e) => !e.held && !e.gone)
+  let cls = 'saved'
+  let text = 'Saved'
+  if (held.length || gone.length || (saves.error && wait.length)) [cls, text] = ['error', 'Not saved']
+  else if (saves.offline && wait.length) [cls, text] = ['offline', 'Offline · changes kept']
+  else if (state.dirty || wait.length || saves.sending) [cls, text] = ['saving', 'Saving…']
+  const show = cls !== 'saved' || state.current || state.setView
+  el.classList.toggle('hidden', !show)
+  el.className = `save-ind ${cls}${show ? '' : ' hidden'}`
+  el.querySelector('.si-text').textContent = text
+  // "Saved" and "Saving…" take the same room, so the buttons beside it never step aside as you type
+  if (show && (cls === 'saved' || cls === 'saving')) {
+    el.style.minWidth = ''
+    if (!saves.width || saves.widthText !== text) {
+      const label = el.querySelector('.si-text')
+      const was = label.textContent
+      let w = 0
+      for (const t of [was, cls === 'saved' ? 'Saving…' : 'Saved']) {
+        label.textContent = t
+        w = Math.max(w, el.getBoundingClientRect().width)
+      }
+      label.textContent = was
+      saves.width = Math.max(saves.width || 0, Math.ceil(w))
+      saves.widthText = text
+    }
+    el.style.minWidth = saves.width + 'px'
+  } else el.style.minWidth = ''
+  el.title = cls === 'saved' ? 'Everything is saved' : cls === 'saving' ? 'Saving your changes' : cls === 'offline' ? 'No connection: your changes are kept in this browser and saved when it is back' : 'Some changes are not saved: open for details'
+  // the open task's own line
+  if (state.current) {
+    const mine = saves.pending.get(`task:${state.current.id}`)
+    if (mine?.held) $('#save-state').textContent = 'Unsaved text kept: see the top bar'
+    else if (mine?.gone) $('#save-state').textContent = 'Deleted elsewhere: see the top bar'
+    else if (mine && saves.offline) $('#save-state').textContent = 'Offline: changes kept'
+    else if (mine && saves.error) $('#save-state').textContent = 'Not saved yet'
+  }
+  if (saves.open) renderSaveMenu()
+}
+
+function renderSaveMenu() {
+  const menu = $('#save-menu')
+  const list = [...saves.pending.values()]
+  const name = (e) => `“${esc(e.title || (e.kind === 'set' ? 'Untitled set' : 'Untitled task'))}”`
+  const rows = []
+  const wait = list.filter((e) => !e.held && !e.gone)
+  if (wait.length && saves.offline) rows.push(`<li><p>Offline. ${plural(wait.length, 'change is', 'changes are')} kept in this browser and saved as soon as the connection is back.</p><div class="sm-actions"><button type="button" class="btn small" data-save-act="retry">Try now</button></div></li>`)
+  else if (wait.length && saves.error) rows.push(`<li><p>Not saved: ${esc(saves.error)}. Desq tries again by itself; your changes are kept in this browser.</p><div class="sm-actions"><button type="button" class="btn small" data-save-act="retry">Try now</button></div></li>`)
+  else if (wait.length) rows.push(`<li><p>Saving ${plural(wait.length, 'change', 'changes')}…</p></li>`)
+  for (const e of list.filter((x) => x.held)) {
+    rows.push(`<li><p>${name(e)}: text from ${esc(fmtDate(e.at))} that was not saved, but the task was changed elsewhere since.</p><div class="sm-actions"><button type="button" class="btn small primary" data-save-act="use" data-key="${e.kind}:${e.id}">Use my text</button><button type="button" class="btn small" data-save-act="copy" data-key="${e.kind}:${e.id}">Save it as a copy</button></div><p class="hint">“Use my text” keeps the other version under Versions.</p></li>`)
+  }
+  for (const e of list.filter((x) => x.gone)) {
+    rows.push(`<li><p>${name(e)} was deleted elsewhere, so the latest changes could not be saved.</p><div class="sm-actions">${e.kind === 'task' ? `<button type="button" class="btn small primary" data-save-act="copy" data-key="${e.kind}:${e.id}">Save it as a new task</button>` : `<button type="button" class="btn small" data-save-act="drop" data-key="${e.kind}:${e.id}">OK</button>`}</div></li>`)
+  }
+  if (!rows.length) rows.push(`<li><p>Everything is saved.</p></li>`)
+  menu.innerHTML = `<ul>${rows.join('')}</ul>`
+}
+
+function toggleSaveMenu(open = !saves.open) {
+  saves.open = open
+  $('#save-menu').classList.toggle('hidden', !open)
+  $('#save-indicator').setAttribute('aria-expanded', String(open))
+  if (open) renderSaveMenu()
+}
+
+async function saveMenuAction(act, key) {
+  const e = key ? saves.pending.get(key) : null
+  if (act === 'retry') return pumpSaves()
+  if (!e) return
+  if (act === 'use') {
+    delete e.held
+    persistUnsaved()
+    await pumpSaves()
+    if (state.current?.id === e.id && !saves.pending.has(key)) await reloadOpenTask(e.id)
+    toast(`Used your text for “${e.title || 'Untitled task'}”. The other version is under Versions.`)
+  } else if (act === 'copy' && e.kind === 'task') {
+    const t = await store.create({ ...e.body, title: `${e.body.title || 'Untitled task'} (unsaved copy)` })
+    if (e.body.answerHtml || e.body.parts) await store.update(t.id, e.body.parts ? { parts: e.body.parts, answerHtml: e.body.answerHtml, answerText: e.body.answerText } : { answerHtml: e.body.answerHtml, answerText: e.body.answerText })
+    saves.pending.delete(key)
+    persistUnsaved()
+    await loadTasks()
+    toast(`Saved as a new task: “${t.title}”.`)
+    await openTask(t.id)
+  } else if (act === 'drop') {
+    saves.pending.delete(key)
+    persistUnsaved()
+  }
+  renderSaveState()
+  if (!saves.pending.size) toggleSaveMenu(false)
+}
+
+// after loading the notebook: pick up what this tab (before a reload) or a closed tab did not save
+async function restoreUnsaved() {
+  const me = saveOwner()
+  const found = []
+  try {
+    for (const k of Object.keys(localStorage)) {
+      if (!k.startsWith(UNSAVED)) continue
+      let blob = null
+      try {
+        blob = JSON.parse(localStorage.getItem(k))
+      } catch {}
+      const age = Date.now() - (blob?.beat || 0)
+      if (!blob || age > 30 * 864e5) {
+        localStorage.removeItem(k) // older than a month
+        continue
+      }
+      if (blob.owner !== me) continue // another notebook (account) on this browser
+      if (k !== UNSAVED + TAB_ID && age < 30000) continue // another open tab is still on it
+      found.push(...(blob.entries || []))
+      if (k !== UNSAVED + TAB_ID) localStorage.removeItem(k)
+    }
+  } catch {}
+  if (!found.length) return
+  let auto = 0
+  for (const e of found) {
+    const key = `${e.kind}:${e.id}`
+    if (e.held || e.gone) {
+      saves.pending.set(key, e)
+      continue
+    }
+    if (e.kind === 'set') {
+      const set = state.sets.find((x) => x.id === e.id)
+      if (!set) e.gone = true
+      saves.pending.set(key, e)
+      auto += set ? 1 : 0
+      continue
+    }
+    const row = rowOf(e.id)
+    if (!row) {
+      e.gone = true
+    } else if (row.updatedAt !== e.base) {
+      // saved since: by the page before the reload (the same text), or elsewhere (then ask)
+      const t = await store.get(e.id).catch(() => null)
+      const what = Versions.afterReload(e, t)
+      if (what === 'saved') continue
+      if (what === 'send') {
+        e.base = t.updatedAt
+        delete e.sent
+        auto++
+      } else e.held = true
+    } else auto++
+    saves.pending.set(key, e)
+  }
+  persistUnsaved()
+  renderSaveState()
+  const held = [...saves.pending.values()].filter((e) => e.held || e.gone).length
+  if (held) toast(`${plural(held, 'change was', 'changes were')} not saved last time: see “Not saved” in the top bar.`)
+  else if (auto) toast(`Saving ${plural(auto, 'change', 'changes')} that ${auto === 1 ? 'was' : 'were'} not saved last time.`)
+  pumpSaves()
+}
+
+function bindSaving() {
+  $('#save-indicator').onclick = () => toggleSaveMenu()
+  $('#save-menu').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-save-act]')
+    if (!b) return
+    b.disabled = true
+    saveMenuAction(b.dataset.saveAct, b.dataset.key).catch((err) => toast('Could not do that: ' + err.message)).finally(() => (b.disabled = false))
+  })
+  // a click outside closes it (the path is the one at the click: an action may re-render the menu meanwhile)
+  document.addEventListener('click', (e) => {
+    if (saves.open && !e.composedPath().some((n) => n.id === 'save-menu' || n.id === 'save-indicator')) toggleSaveMenu(false)
+  })
+  document.addEventListener('keydown', (e) => {
+    if (saves.open && e.key === 'Escape') {
+      toggleSaveMenu(false)
+      $('#save-indicator').focus()
+    }
+  })
+  window.addEventListener('online', () => {
+    saves.offline = false
+    renderSaveState()
+    pumpSaves()
+  })
+  window.addEventListener('offline', () => {
+    saves.offline = true
+    renderSaveState()
+  })
+  // leaving: everything typed goes into the queue (kept in this browser); ask first while it is not saved yet
+  window.addEventListener('beforeunload', (e) => {
+    captureEdits()
+    persistUnsaved()
+    if (waiting().length || saves.sending) {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+  })
+  // a phone may close a hidden tab without any warning: save when it is hidden
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushSave()
+  })
+  // keep this tab's copy marked as alive, so another tab does not take it over
+  setInterval(() => saves.pending.size && persistUnsaved(), 10000)
+}
+
+// ---------------------------------------------------------------- EN | FI task statement
+// Both statements have their own editor; the toggle only shows one or the other, so it is instant.
+// For the owner the other language is made ahead of time, a few seconds after one of them is saved:
+// edit the English and the Finnish follows, edit the Finnish and the English follows.
+async function sha256Hex(s) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(s || '')))
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+function mountPrompt(lang) {
+  if (lang === 'fi') {
+    mountEditor('prompt-fi-host', state.promptHtmlFi, (a) => {
+      if (a.answerHtml === state.promptHtmlFi) return
+      state.promptHtmlFi = a.answerHtml
+      state.editedSide = 'fi'
+      scheduleSave()
+    })
+  } else {
+    mountEditor('prompt-host', state.promptHtml, (a) => {
+      if (a.answerHtml === state.promptHtml) return
+      state.promptHtml = a.answerHtml
+      state.editedSide = 'en'
+      scheduleSave()
+    })
+  }
+}
+
+function scheduleTranslate(delay = 4000) {
+  clearTimeout(state.translateTimer)
+  if (!state.config?.canTranslate) return
+  state.translateTimer = setTimeout(translateIfNeeded, delay)
+}
+
+// which statement should the other one follow? null when they are in sync (or it can't be told)
+async function translationNeeded(t) {
+  const en = state.saved.en || ''
+  const fi = state.saved.fi || ''
+  const enInSync = t.promptFiSourceHash === (await sha256Hex(en))
+  const fiInSync = t.promptFiHash === (await sha256Hex(fi))
+  let from = state.pendingFrom
+  if (!from) {
+    // on opening: only when one is empty, or one was changed elsewhere (e.g. by a task-writing chat)
+    if (en.trim() && !fi.trim()) from = 'en'
+    else if (fi.trim() && !en.trim()) from = 'fi'
+    else if (!enInSync && fiInSync) from = 'en'
+    else if (!fiInSync && enInSync && t.promptFiHash) from = 'fi'
+  }
+  if (from === 'en' && (enInSync || !en.trim())) return null
+  if (from === 'fi' && (fiInSync || !fi.trim())) return null
+  return from
+}
+
+async function translateIfNeeded() {
+  const t = state.current
+  if (!t || state.translating === t.id || !state.config?.canTranslate) return
+  if (unsavedTask(t.id)) return scheduleTranslate(1500) // wait until the latest edit is saved
+  const from = await translationNeeded(t)
+  if (!from) return
+  const target = from === 'en' ? 'fi' : 'en'
+  state.pendingFrom = null
+  state.translating = t.id
+  state.translatingTo = target
+  t.translateError = null
+  renderLang()
+  const targetBefore = target === 'fi' ? state.promptHtmlFi : state.promptHtml
+  try {
+    const r = await store.translate(t.id, from)
+    Object.assign(t, { promptFiSourceHash: r.promptFiSourceHash, promptFiHash: r.promptFiHash })
+    if (!r.stale) driveChanged()
+    if (r.stale) state.pendingFrom = from
+    else if (state.current === t) {
+      const targetNow = target === 'fi' ? state.promptHtmlFi : state.promptHtml
+      // put the new text in the other editor, unless that one was edited meanwhile
+      if (targetNow === targetBefore) {
+        if (target === 'fi') state.promptHtmlFi = t.promptHtmlFi = r.promptHtmlFi
+        else state.promptHtml = t.promptHtml = r.promptHtml
+        state.saved[target] = target === 'fi' ? r.promptHtmlFi : r.promptHtml
+        mountPrompt(target)
+      }
+    }
+  } catch (e) {
+    t.translateError = e.message
+  } finally {
+    state.translating = null
+    if (state.current === t) {
+      renderLang()
+      if (!t.translateError && state.pendingFrom) scheduleTranslate(1000)
+    }
+  }
+}
+
+// model output is shown as HTML: keep only harmless markup
+// stored HTML as it is shown: only Desq's own tags, and centered lines in their blocks (display.js)
+const safeHtml = (html) => Display.displayBlocks(sanitizeHtml(html))
+
+function renderLang() {
+  const fi = state.lang === 'fi'
+  $('#lang-now').textContent = state.lang.toUpperCase()
+  $('#lang-btn').setAttribute('aria-label', `${state.lang.toUpperCase()}, language: ${langName(state.lang)}`)
+  $('#prompt-host').classList.toggle('hidden', fi)
+  $('#prompt-fi-host').classList.toggle('hidden', !fi)
+  for (const p of state.parts || []) {
+    document.getElementById(`part-${p.id}-en`)?.classList.toggle('hidden', fi)
+    document.getElementById(`part-${p.id}-fi`)?.classList.toggle('hidden', !fi)
+  }
+  const t = state.current
+  const auto = state.config?.canTranslate
+  const fx = formulaKeyHint()
+  $('#prompt-hint').textContent =
+    state.translating === t?.id ? (state.translatingTo === 'fi' ? 'Making the Finnish version…' : 'Making the English version…')
+    : t?.translateError ? 'Translation failed: ' + t.translateError
+    : auto ? (fi ? `Finnish statement. Edit it and the English one follows. ${fx}` : `English statement. Edit it and the Finnish one follows. ${fx}`)
+    : fi ? `Finnish statement (optional). ${fx}`
+    : `Paste or write the task statement. ${fx}`
+  renderStatementViews()
+}
+
+function setLang(lang) {
+  const before = state.lang
+  state.lang = cleanLang(lang)
+  try {
+    localStorage.setItem('desq-lang', state.lang)
+  } catch {}
+  // the whole app: menus, pages, messages (public/i18n.js), the statements and the grader's language with them
+  const { name, auto } = langOf(state.lang)
+  I18n.setUiLang(state.lang, (part) => state.lang === lang && toast(part < 1 ? `Your browser is getting ${name}: ${Math.round(part * 100)}%` : `${name} is ready.`)).then((ok) => {
+    if (ok || state.lang !== lang) return showTitles()
+    setLang(before)
+    toast(auto ? `Your browser could not get ${name}.` : `${name} could not be loaded.`)
+  })
+  if (state.view === 'settings') renderSettingsPage()
+  renderLang()
+  if (formulasOpen()) renderFormulas()
+  Arrange.refresh()
+}
+
+// ---------------------------------------------------------------- steps
+function renderSteps(check) {
+  renderStepBadges(state.parts?.length ? null : check)
+  const host = $('#tab-steps')
+  // a task in parts: the check of each part under its label
+  if (state.parts?.length) {
+    if (!state.parts.some((p) => p.lastCheck?.results?.length)) {
+      host.innerHTML = checksHeld()
+        ? `<p class="muted">${heldText()} The grading still checks the steps.</p>`
+        : '<p class="muted">No steps checked yet. Run “Check steps”: each part is checked on its own.</p>'
+      return
+    }
+    host.innerHTML = state.parts
+      .map((p) => `<h3 class="part-steps-head">Part ${esc(p.label)})</h3>${p.lastCheck?.results?.length ? stepsHtml(p.lastCheck) : '<p class="muted">Not checked yet.</p>'}`)
+      .join('')
+    return
+  }
+  if (!check || !check.results?.length) {
+    host.innerHTML = checksHeld()
+      ? `<p class="empty">${heldText()} The grading still checks the steps.</p>`
+      : '<p class="empty">Run “Check steps” to compare each formula with the one before it. Write one step per formula; text between formulas such as ⇔ or ⇒ is taken into account.</p>'
+    return
+  }
+  host.innerHTML = stepsHtml(check)
+}
+function stepsHtml(check) {
+  const counts = { ok: 0, warn: 0, error: 0 }
+  for (const r of check.results) if (r.status in counts) counts[r.status]++
+  const label = { ok: 'OK', warn: 'Check', error: 'Error', info: 'Start', unknown: 'Unverified', help: 'Help' }
+  const mark = { ok: 'ok', warn: 'warn', error: 'err', help: 'tip' }
+  const unverified = check.results.filter((r) => r.status === 'unknown').length
+  return (
+    `<div class="step-summary">
+      <span class="pill ok">${ic('ok')}${counts.ok} OK</span>
+      ${counts.warn ? `<span class="pill warn">${ic('warn')}${counts.warn} to check</span>` : ''}
+      ${counts.error ? `<span class="pill error">${ic('close')}${plural(counts.error, 'error', 'errors')}</span>` : ''}
+      ${unverified ? `<span class="pill unknown">${unverified} unverified</span>` : ''}
+      <span class="muted">${fmtDate(check.at)}</span>
+    </div>` +
+    check.results
+      .map(
+        (r) => `<div class="step ${esc(r.status)}">
+          <span class="mk ${mark[r.status] || ''}" aria-hidden="true"></span>
+          <div class="formula">${mathImg(r.latex)}</div>
+          <div class="msg"><span class="badge">${esc(label[r.status] || r.status)}</span>${richText(r.message)}</div>
+          ${r.parsed ? `<details class="parsed"><summary>Read as</summary>${mathImg(r.parsed)}</details>` : ''}
+        </div>`,
+      )
+      .join('')
+  )
+}
+
+async function runCheck({ quiet } = {}) {
+  if (!state.current || checksHeld()) return null
+  const job = checkJob()
+  if (!quiet) {
+    setTab('steps')
+    revealResults(document.activeElement === $('#check-btn') && '#tab-steps')
+  }
+  await flushSave()
+  return checkTask(job, { quiet })
+}
+// A run started: on a phone or tablet the results sit below the editor, so they come into view (with the busy
+// state in them). A run started from its button by keyboard moves the focus to the panel that gets the result,
+// since the button is off while the run lasts and the focus would otherwise fall back to the page.
+function revealResults(focusPanel, tab = 'steps') {
+  // narrow screens show the answer or the results: the run's tab comes forward
+  if (tabsLayout()) setPhoneTab(tab)
+  if (focusPanel) $(focusPanel).focus({ preventScroll: true })
+}
+// narrow screens: Answer, Steps or Grade gets the screen (style.css body[data-ptab])
+function setPhoneTab(name) {
+  document.body.dataset.ptab = name
+  document.querySelectorAll('#phone-tabs [data-ptab]').forEach((b) => {
+    b.setAttribute('aria-selected', String(b.dataset.ptab === name))
+    b.tabIndex = b.dataset.ptab === name ? 0 : -1
+  })
+  if (name !== 'answer') setTab(name)
+}
+
+// ---------------------------------------------------------------- Lean (part C, lean.js)
+// The Lean tab: the task's statement as a Lean theorem (the student approves it), then "Verify with Lean", which
+// translates the steps into a Lean proof and shows, per step, ✓ proved, ✓ proved with help, ✗ not proved (with
+// what Lean could not show) or ? not formalised. A task in parts has this per part.
+const leanUi = { status: null, timer: null, busy: {}, err: {}, feedback: {}, token: 0 }
+const leanOpen = () => state.current && !$('#tab-lean').classList.contains('hidden')
+const leanTargets = () => (state.parts?.length ? state.parts.map((p) => ({ partId: p.id, label: p.label, obj: p })) : [{ partId: null, label: null, obj: state.current }])
+const leanTarget = (partId) => leanTargets().find((x) => (x.partId || null) === (partId || null))
+
+async function openLean() {
+  renderLean()
+  pollLean(true)
+  // the stored Lean data may have changed on the server (an edited statement clears the approval)
+  const t = state.current
+  try {
+    const fresh = await store.get(t.id)
+    if (state.current !== t) return
+    t.lean = fresh.lean
+    for (const p of state.parts || []) p.lean = (fresh.parts || []).find((x) => x.id === p.id)?.lean
+    renderLean()
+  } catch {}
+}
+
+// Is Lean awake? Asking wakes it; while it loads Mathlib the tab asks again every 10 seconds.
+async function pollLean(now = false) {
+  clearTimeout(leanUi.timer)
+  if (!state.config?.canLean) return
+  if (!now && !leanOpen() && !Object.keys(leanUi.busy).length) return
+  try {
+    leanUi.status = await store.leanStatus()
+  } catch (e) {
+    leanUi.status = { ready: false, starting: true, error: e.message }
+  }
+  if (leanOpen()) renderLeanStatus()
+  if (!leanUi.status?.ready) leanUi.timer = setTimeout(() => pollLean(), 10000)
+}
+const leanReady = async () => {
+  for (let i = 0; i < 60 && !leanUi.status?.ready; i++) {
+    await pollLean(true)
+    if (!leanUi.status?.ready) await new Promise((r) => setTimeout(r, 10000))
+  }
+  return Boolean(leanUi.status?.ready)
+}
+
+function leanStatusHtml() {
+  const s = leanUi.status
+  if (!s) return '<p class="lean-status muted" role="status">Checking whether Lean is awake…</p>'
+  if (s.available === false) return '<p class="lean-status muted">Lean checking is not set up here.</p>'
+  if (s.ready) return `<p class="lean-status muted" role="status"><span class="dot ok" aria-hidden="true"></span>Lean is ready${s.lean ? ` · Lean ${esc(s.lean)}` : ''}${s.mathlib ? ` · Mathlib ${esc(String(s.mathlib).slice(0, 12))}` : ''}</p>`
+  return '<p class="lean-status muted" role="status"><span class="dot busy" aria-hidden="true"></span>Lean is starting. After a pause it takes a few minutes to load Mathlib; you can keep working meanwhile.</p>'
+}
+function renderLeanStatus() {
+  const el = $('#tab-lean .lean-status')
+  if (el) el.outerHTML = leanStatusHtml()
+}
+
+// the request body: the statement (or a part's introduction and its own statement) and the answer, as in the editors
+function leanBody(partId) {
+  const lang = state.lang === 'fi' ? 'fi' : 'en'
+  const intro = extractItems(state.promptHtml || state.promptHtmlFi)
+  if (!partId) return { lang, promptItems: intro, items: extractItems(state.answerHtml) }
+  const p = state.parts.find((x) => x.id === partId)
+  return { lang, partId, promptItems: intro, partPromptItems: extractItems(p.promptHtml || p.promptHtmlFi), items: extractItems(p.answerHtml) }
+}
+
+// busy, errors and feedback per task and part: a run keeps going (and its state stays with its task) when another
+// task is opened
+const leanKey = (partId, id = state.current?.id) => `${id}--${partId || 'task'}`
+async function leanDo(partId, action, extra = {}) {
+  const t = state.current
+  const key = leanKey(partId, t.id)
+  if (leanUi.busy[key]) return
+  leanUi.busy[key] = action
+  leanUi.err[key] = null
+  renderLean()
+  try {
+    await flushSave()
+    if ((action === 'statement' || action === 'run') && !(await leanReady())) throw new Error('Lean did not start. Try again in a few minutes.')
+    let r
+    for (let tries = 0; ; tries++) {
+      try {
+        r = await store.lean(t.id, { action, ...leanBody(partId), ...extra })
+        break
+      } catch (e) {
+        // the checker went to sleep between the status and the request: wait for it and try once more
+        if (!/Lean is starting/.test(e.message) || tries) throw e
+        leanUi.status = { ready: false, starting: true }
+        if (!(await leanReady())) throw e
+      }
+    }
+    const x = state.current?.id === t.id && leanTarget(partId)
+    if (x) x.obj.lean = r.lean
+    if (action === 'statement') leanUi.feedback[key] = null
+    driveChanged()
+  } catch (e) {
+    leanUi.err[key] = e.message
+  } finally {
+    delete leanUi.busy[key]
+    if (state.current?.id === t.id) renderLean()
+  }
+}
+
+function renderLean() {
+  const host = $('#tab-lean')
+  if (!state.current || !host) return
+  const targets = leanTargets()
+  const parts = targets.length > 1 || targets[0].partId
+  host.innerHTML =
+    leanStatusHtml() +
+    targets.map((x) => `<section class="lean-target" data-part="${esc(x.partId || '')}">${parts ? `<h3 class="part-steps-head">Part ${esc(x.label)})</h3>` : ''}${leanTargetHtml(x)}</section>`).join('') +
+    leanHelpHtml()
+}
+
+function leanTargetHtml({ partId, obj }) {
+  const key = leanKey(partId)
+  const lean = obj?.lean || null
+  const busy = leanUi.busy[key]
+  const err = leanUi.err[key] ? `<div class="error-box">${esc(leanUi.err[key])}</div>` : ''
+  if (busy === 'statement') return `<p class="muted" role="status">Writing the task as a Lean theorem and checking that Lean can read it…</p><div class="skel-block" aria-hidden="true"><span class="skel w75"></span><span class="skel w60"></span></div>`
+  if (!lean) {
+    return `${err}<p class="muted">Lean checks a formal version of your steps against a theorem made from the task statement. First Desq writes that theorem; you check that it says what the task says.</p>
+      <button type="button" class="btn" data-lean="statement">Formalise the task</button>`
+  }
+  if (lean.suitable === false) {
+    return `${err}<p><strong>Not suitable for this task.</strong> ${esc(lean.reason || '')}</p>
+      <p class="muted">Lean is strong on algebra, inequalities, number theory, sequences and basic analysis, and weak on geometry and word problems. The grader still checks the whole answer.</p>
+      <button type="button" class="link-btn" data-lean="statement">Try formalising it anyway</button>`
+  }
+  const approved = Boolean(lean.approvedAt)
+  const fb = leanUi.feedback[key]
+  let html = `${err}<div class="lean-statement ${approved ? 'approved' : ''}">
+      <p class="lean-readable">${esc(lean.readable || '')}</p>
+      <details class="lean-code"><summary>The theorem in Lean</summary><pre>${esc(lean.statement)}</pre>${lean.answerType ? `<p class="muted">ANSWER stands for your final answer (${esc(lean.answerType)}): Lean fills it in from your steps, so the statement does not give the answer away.</p>` : ''}</details>
+      ${approved ? `<p class="lean-approved"><span aria-hidden="true">✓</span> You approved this statement ${fmtDate(lean.approvedAt)}. <button type="button" class="link-btn" data-lean="change">Change it</button></p>` : ''}
+    </div>`
+  if (!approved) {
+    html += `${lean.statementEdited ? '<p class="muted">The task statement was edited, so check this again.</p>' : ''}
+      <p class="muted">Does this say exactly what the task asks, with all its conditions? A wrong statement makes every check meaningless.</p>
+      <div class="lean-actions"><button type="button" class="btn primary" data-lean="approve">Approve</button>
+      <button type="button" class="btn" data-lean="change">It's not right…</button></div>`
+  }
+  if (fb != null) {
+    html += `<div class="lean-feedback"><label for="lean-fb-${esc(key)}">What is wrong with it? (optional)</label>
+      <textarea id="lean-fb-${esc(key)}" rows="2" data-fb="${esc(key)}" placeholder="For example: x must be positive">${esc(fb)}</textarea>
+      <div class="lean-actions"><button type="button" class="btn" data-lean="restatement">Formalise again</button> <button type="button" class="link-btn" data-lean="cancel">Cancel</button></div></div>`
+  }
+  if (!approved) return html
+  const held = checksHeld()
+  html += `<div class="lean-actions"><button type="button" class="btn primary" data-lean="run" ${busy || held ? 'disabled' : ''} ${held ? `title="${esc(heldText())}"` : ''}>${busy === 'run' ? 'Verifying…' : 'Verify with Lean'}</button>${held ? ` <span class="muted">${esc(heldText())}</span>` : ''}</div>`
+  if (busy === 'run') html += `<p class="muted" role="status">Translating your steps into Lean and checking each one. This takes about a minute.</p><div class="skel-block" aria-hidden="true"><span class="skel w90"></span><span class="skel w75"></span><span class="skel w85"></span></div>`
+  else if (lean.lastRun) html += leanRunHtml(lean.lastRun, obj)
+  return html
+}
+
+const LEAN_BADGE = { ok: ['ok', '✓ Proved'], help: ['help', '✓ Proved with help'], fail: ['error', '✗ Not proved'], none: ['unknown', '? Not formalised'] }
+
+function leanRunHtml(run, obj) {
+  if (run.unsuitable) return `<p class="muted">${esc(run.reason || 'Lean could not check this answer.')}</p>`
+  const c = Lean.counts(run.results)
+  const answerItems = extractItems(obj === state.current ? state.answerHtml : obj.answerHtml)
+  const changed = run.stepsKey && run.stepsKey !== Lean.stepsKey(Lean.studentSteps(answerItems).steps)
+  const verdict = run.proved
+    ? run.ok
+      ? '<p class="lean-verdict ok"><span aria-hidden="true">✓</span> Lean proved the whole theorem from your steps.</p>'
+      : '<p class="lean-verdict help"><span aria-hidden="true">✓</span> Lean proved the theorem, but some steps needed help.</p>'
+    : '<p class="lean-verdict error"><span aria-hidden="true">✗</span> Lean could not prove the theorem from your steps.</p>'
+  const findingFor = (n) => (run.findings || []).filter((f) => f.step === n)
+  const rows = (run.results || [])
+    .map((r) => {
+      const [cls, label] = LEAN_BADGE[r.status] || ['unknown', r.status]
+      const extra =
+        r.status === 'fail'
+          ? `${r.explanation ? `<p>${esc(r.explanation)}</p>` : ''}${r.claim ? `<p class="lean-claim">Lean could not show: <code>${esc(r.claim)}</code></p>` : ''}${r.goal ? `<p class="lean-claim">Goal left: <code>${esc(r.goal)}</code></p>` : ''}${r.message ? `<details class="parsed"><summary>Lean's message</summary><pre>${esc(r.message)}</pre></details>` : ''}`
+          : r.status === 'help'
+            ? '<p class="muted">The step is right, but Lean needed a stronger tactic or a helper lemma than the reasoning written here.</p>'
+            : r.status === 'none'
+              ? `<p class="muted">${esc(r.note || 'Not formalised.')}</p>`
+              : ''
+      const finds = findingFor(r.n)
+        .map((f) => `<p class="lean-finding"><strong>${f.kind === 'conclusion' ? 'The steps do not reach the claim.' : 'Finding.'}</strong> ${esc(f.text)}${f.goal ? ` <code>${esc(f.goal)}</code>` : ''}</p>`)
+        .join('')
+      return `<div class="step ${cls}"><div class="formula">${mathImg(r.latex)}</div><div class="msg"><span class="badge">${label}</span>${extra}${finds}</div></div>`
+    })
+    .join('')
+  const loose = (run.findings || []).filter((f) => f.step == null || !(run.results || []).some((r) => r.n === f.step))
+  return `<div class="lean-run">
+    ${verdict}
+    ${changed ? '<p class="muted"><strong>Your answer changed since this check.</strong> Verify again to check the new version; the grader only sees a Lean result that matches the answer.</p>' : ''}
+    <div class="step-summary">
+      <span class="pill ok">${c.ok} proved</span>${c.help ? `<span class="pill help">${c.help} with help</span>` : ''}
+      <span class="pill error">${c.fail} not proved</span><span class="pill unknown">${c.none} not formalised</span>
+      <span class="muted">${fmtDate(run.at)}</span>
+    </div>
+    ${run.answerReadable ? `<p class="muted">Your final answer, as Lean read it: <strong>${esc(run.answerReadable)}</strong></p>` : ''}
+    ${rows}
+    ${loose.map((f) => `<p class="lean-finding">${esc(f.text)}${f.message ? `<details class="parsed"><summary>Lean's message</summary><pre>${esc(f.message)}</pre></details>` : ''}</p>`).join('')}
+    ${run.source ? `<details class="lean-code"><summary>The Lean file</summary><pre>${esc(run.source)}</pre></details>` : ''}
+    <p class="muted lean-versions">${run.leanVersion ? `Lean ${esc(run.leanVersion)}` : ''}${run.mathlibRev ? ` · Mathlib ${esc(String(run.mathlibRev).slice(0, 12))}` : ''}</p>
+  </div>`
+}
+
+function leanHelpHtml() {
+  return `<details class="lean-help"><summary>What Lean checks</summary><ul>
+    <li>Lean checks the formal skeleton of your answer: each formula step is translated into Lean and has to be proved from the steps before it. Your explanations in words are not checked by Lean; the grader reads them.</li>
+    <li><strong>✓ Proved</strong> means Lean proved that step of the formal version. The statement you approved is what makes this meaningful, so read it carefully before approving.</li>
+    <li><strong>✗ Not proved</strong> means Lean could not prove the step from what came before: often a lost solution, a missing condition (dividing by something that can be zero, squaring both sides) or a missing case.</li>
+    <li><strong>? Not formalised</strong> means the step was only words, a picture, or too far for the standard tactics. It is not marked wrong.</li>
+    <li><strong>✓ Proved with help</strong> means the step is right, but Lean needed a stronger tactic than your written reasoning. It is shown apart from your own ✓.</li>
+    <li>Lean and Mathlib are strong on algebra, inequalities, number theory, sequences and series, and basic real analysis (limits, derivatives, integrals). They are weak on synthetic geometry and on word problems that need modelling; for those the Lean tab says the task is not suitable rather than giving a false ✗.</li>
+    <li>Each formalisation and each check counts as one grading in the daily allowance.</li>
+  </ul></details>`
+}
+
+function bindLean() {
+  $('#tab-lean').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-lean]')
+    if (!b || !state.current) return
+    const partId = b.closest('.lean-target')?.dataset.part || null
+    const key = leanKey(partId)
+    const x = leanTarget(partId)
+    const act = b.dataset.lean
+    if (act === 'statement') leanDo(partId, 'statement')
+    else if (act === 'approve') leanDo(partId, 'approve', { statement: x?.obj?.lean?.statement })
+    else if (act === 'run') leanDo(partId, 'run')
+    else if (act === 'change') {
+      leanUi.feedback[key] = ''
+      renderLean()
+      $(`#lean-fb-${key}`)?.focus()
+    } else if (act === 'cancel') {
+      leanUi.feedback[key] = null
+      renderLean()
+    } else if (act === 'restatement') leanDo(partId, 'statement', { feedback: leanUi.feedback[key] || '' })
+  })
+  $('#tab-lean').addEventListener('input', (e) => {
+    if (e.target.dataset.fb) leanUi.feedback[e.target.dataset.fb] = e.target.value
+  })
+}
+
+// ---------------------------------------------------------------- grading
+// "Graded version: <when that answer was saved>", marked as outdated once the answer on screen is another one
+let gradeShown = null
+function renderGradedVersion() {
+  const el = $('#graded-ver')
+  if (!el || !gradeShown || !state.current) return
+  const changed = Answer.changedSince(gradeShown, { answerHtml: state.answerHtml, parts: state.parts })
+  el.classList.toggle('outdated', changed)
+  el.innerHTML = `<span class="gv-when">Graded version: ${esc(fmtDate(Answer.gradedVersionAt(gradeShown)))}</span>${
+    changed ? '<span class="pill warn">Outdated</span><span class="gv-note">The answer has changed since this grading. Grade again to grade the answer on screen.</span>' : ''
+  }`
+}
+// the figure steps of the guidelines, as Desq checked them against the answer's figure (server/grade.mjs)
+function figureStepsHtml(list) {
+  if (!Array.isArray(list) || !list.length) return ''
+  return `<div class="g-section fig-steps"><h3>Figure</h3>${list.map((s) => `<div class="crit"><span class="mk ${s.ok ? 'ok' : 'err'}" aria-hidden="true"></span><span>${s.part ? `Part ${esc(s.part)}) · ` : ''}${esc(s.text)}</span><span class="pts">${s.ok ? esc(s.points) : 0}/${esc(s.points)}</span>
+    <span class="c-comment">${s.ok ? 'The figure has what the guidelines ask for.' : esc((s.problems || []).join('; ')) + '.'}${(s.notes || []).length ? ` <span class="muted">${esc(s.notes.join('; '))}.</span>` : ''}</span></div>`).join('')}</div>`
+}
+function renderGrade(entry) {
+  const host = $('#tab-grade')
+  gradeShown = entry || null
+  if (Sets.gradingWaits(setOfCurrent())) {
+    host.innerHTML = `<p class="muted">${Sets.GRADING_WAITS} Until then the results stay hidden.</p>`
+    return
+  }
+  if (!entry) {
+    host.innerHTML = state.config?.hasApiKey
+      ? '<p class="empty">No grading yet. “Grade answer” gives points per criterion and what would earn full points.</p>'
+      : '<p class="empty">Add your API key to the <code>.env</code> file in the app folder (ANTHROPIC_API_KEY=…) and restart the app to enable grading.</p>'
+    return
+  }
+  // the numbers are numbers whatever the stored grading holds (they go into the page as they are)
+  const g = { ...entry.result, points: Number(entry.result.points) || 0, max_points: Number(entry.result.max_points) || 0 }
+  const fa = g.final_answer || {}
+  const faCls = fa.correct === true ? 'yes' : fa.correct === false ? 'no' : ''
+  const faLabel = !fa.stated ? 'No clear final answer' : fa.correct === true ? 'Final answer correct' : fa.correct === false ? 'Final answer wrong' : 'Final answer'
+  const full = g.points >= g.max_points
+  const quality = Number.isFinite(g.quality) ? Math.max(0, Math.min(100, g.quality)) : null
+  const t = state.current
+  // official scores exist only in Exams; elsewhere the first grading is the first try (public/learning.js)
+  const inExam = Boolean(t && Sets.effectiveMode(t, setOf(rowOf(t.id) || t)) === 'scored')
+  const official = inExam && Boolean(entry.official || (entry.id && t?.officialGrade?.gradingId === entry.id))
+  const scoredTask = inExam
+  const firstTry = !inExam && Boolean(entry.id && t && Learning.firstTryOf(t)?.gradingId === entry.id)
+  const og = t?.officialGrade
+  const snapshot = official && og
+    ? og.parts?.length
+      ? og.parts.map((p) => `<h4>${esc(p.label)})</h4>${safeHtml(p.answerHtml)}`).join('')
+      : safeHtml(og.answerHtml)
+    : ''
+  const pct = g.max_points > 0 ? Math.max(0, Math.min(100, Math.round((100 * g.points) / g.max_points))) : 0
+  host.innerHTML = `
+    ${official ? `<div class="official-tag">${ic('lock')}Official score · locked</div>` : scoredTask ? '<div class="official-tag practice">Practice grading</div>' : firstTry ? `<div class="official-tag practice" title="Your first grading of this task stays as it was">First try${Learning.firstTryOf(t).withHelp ? ' · with help' : ''}</div>` : ''}
+    <div class="graded-ver" id="graded-ver" role="status"></div>
+    <div class="g-top score"><div class="ring" style="background: conic-gradient(var(--${full ? 'ok' : 'accent-text'}) ${pct}%, var(--track) 0)" role="img" aria-label="${g.points} of ${g.max_points} points"><div class="ring-in"><b class="num">${g.points}</b><span class="den">/ ${g.max_points}</span></div></div>
+      <div class="g-bars"><div class="row"><span class="muted">Points</span><b>${pct}%</b></div><div class="bar ok" aria-hidden="true"><i style="width:${pct}%"></i></div>
+      ${quality != null ? `<div class="row"><span class="muted" title="How close the answer is to a model answer, mathematics and written reasoning together">Quality</span><b class="quality">${quality}</b></div><div class="bar pur" aria-hidden="true"><i style="width:${quality}%"></i></div>` : ''}</div></div>
+    ${official && snapshot ? `<details class="submitted"><summary>Answer as submitted</summary><div class="snap">${snapshot}</div></details>` : ''}
+    <p class="verdict">${richText(g.verdict)}</p>
+    ${Array.isArray(g.parts) && g.parts.length ? `<div class="g-section"><h3>Points per part</h3>${g.parts
+      .map((p) => `<div class="crit"><span>Part ${esc(p.label)})</span><span class="pts">${esc(p.points)}/${esc(p.max_points)}</span><span class="c-comment">${richText(p.comments)}</span></div>`)
+      .join('')}</div>` : ''}
+    <div class="fa ${faCls}"><strong>${faLabel}.</strong> ${richText(fa.comment)}</div>
+    ${figureStepsHtml(g.figures)}
+    ${improvementsHtml(g, full)}
+    <div class="g-section"><h3>Points</h3>
+      ${(g.criteria || [])
+        .map(
+          (c) => `<div class="crit"><span class="mk ${Number(c.awarded) >= Number(c.possible) ? 'ok' : Number(c.awarded) > 0 ? 'warn' : 'err'}" aria-hidden="true"></span><span>${richText(c.criterion)}</span><span class="pts">${esc(c.awarded)}/${esc(c.possible)}</span>
+          ${c.comment ? `<span class="c-comment">${richText(c.comment)}</span>` : ''}</div>`,
+        )
+        .join('')}
+    </div>
+    ${(g.issues || []).length ? `<div class="g-section"><h3>Issues</h3>
+      ${g.issues
+        .map(
+          (i) => `<div class="issue ${i.severity === 'major' ? 'major' : 'minor'}"><div class="i-head">${esc(i.severity)} · ${esc(String(i.type).replace('_', ' '))}</div>
+          <div>${richText(i.step)}</div><div>${richText(i.explanation)}</div>
+          <div class="i-fix"><strong>Fix:</strong> ${richText(i.fix)}</div></div>`,
+        )
+        .join('')}</div>` : ''}
+    ${(g.strengths || []).length ? `<div class="g-section"><h3>Strengths</h3><ul class="plain">${g.strengths.map((s) => `<li>${richText(s)}</li>`).join('')}</ul></div>` : ''}
+    ${g.to_full_points && !full ? `<div class="g-section"><h3>For full points</h3><p>${richText(g.to_full_points)}</p></div>` : ''}
+    ${nextOnPathHtml()}
+    ${state.member ? '' : `<div class="note guest-note">This page is saved in this browser only. <button type="button" class="lnk" data-signin>Sign in with Google</button> to keep it, track your progress and follow a path through the lobbies.</div>`}
+    <div class="usage">${esc(modelName(entry.model))} · ${fmtDate(entry.at)}${entry.usage ? ` · ${Number(entry.usage.input_tokens) || 0} in / ${Number(entry.usage.output_tokens) || 0} out tokens` : ''}</div>`
+  renderGradedVersion()
+}
+// Narrow screens, the Grade tab with a grading on it: the bar at the bottom offers what comes after a grade (Try
+// again, and the next task of the set or grading again) instead of Check steps / Grade answer
+function nextUngraded(t) {
+  const set = t ? setOf(rowOf(t.id) || t) : null
+  if (!set || hideScores(set)) return null
+  const ts = tasksOf(set)
+  const i = ts.findIndex((x) => x.id === t.id)
+  return [...ts.slice(i + 1), ...ts.slice(0, Math.max(0, i))].find((x) => x.lastScore == null) || null
+}
+function renderGradeBar() {
+  const t = state.current
+  const shown = Boolean(t && $('#tab-grade .g-top'))
+  $('#results').toggleAttribute('data-graded', shown)
+  if (!shown) return
+  const next = nextUngraded(t)
+  const b = $('#gb-next')
+  b.dataset.next = next?.id || ''
+  b.innerHTML = next ? `Move on${ic('next')}` : 'Grade again'
+  b.disabled = !next && $('#grade-btn').disabled
+}
+// "Next on your path": the next task of the set that is not graded yet (signed in)
+function nextOnPathHtml() {
+  const t = state.current
+  if (!t || !state.member) return ''
+  const set = setOf(rowOf(t.id) || t)
+  if (!set || hideScores(set)) return ''
+  const ts = tasksOf(set)
+  const n = nextUngraded(t)
+  const left = ts.filter((x) => x.lastScore == null && x.id !== t.id).length
+  if (!n) return `<div class="note next-card a-${areaOf(set.lobby)}"><div class="eyebrow" style="margin-bottom: 6px">Next on your path</div><p>Every task of ${esc(setLabel(set) || 'this set')} is graded.</p>${set.lobby ? `<a class="lnk" href="#lobby=${esc(set.lobby)}/${esc(set.topic)}">The next level →</a>` : `<a class="lnk" href="#set=${esc(set.id)}">The set →</a>`}</div>`
+  return `<div class="note next-card a-${areaOf(set.lobby)}"><div class="eyebrow" style="margin-bottom: 6px">Next on your path</div>
+    <div class="row"><span class="tile" aria-hidden="true">${(set.lobby ? glyphHtml(set.lobby) : AREA_GLYPH.none)}</span><span>Task ${ts.indexOf(n) + 1} of ${ts.length} · ${esc(n.title || 'Untitled task')}<span class="ns">${left === 1 ? `One more task finishes ${esc(setLabel(set) || 'the set')}` : `${left} tasks left in ${esc(setLabel(set) || 'the set')}`}</span></span></div>
+    <a class="lnk" href="#${esc(n.id)}" style="display: inline-block; margin-top: 8px">Next task →</a></div>`
+}
+
+// "How to improve": shown whenever the answer is not flawless, also at full points
+const TIP_GROUPS = [
+  ['points', 'Costs points'],
+  ['clarity', 'Clearer for the grader'],
+  ['polish', 'Polish'],
+]
+function improvementsHtml(g, full) {
+  const tips = Array.isArray(g.improvements) ? g.improvements : []
+  if (!tips.length) {
+    return full && Array.isArray(g.improvements) ? '<div class="improve perfect"><h3>How to improve</h3><p>Nothing to add: this is a model answer.</p></div>' : ''
+  }
+  const groups = TIP_GROUPS.map(([key, label]) => {
+    const list = tips.filter((t) => (t.priority || 'clarity') === key)
+    if (!list.length) return ''
+    return `<div class="tip-group ${key}"><div class="tip-label">${label}</div><ul>${list
+      .map((t) => `<li>${richText(t.tip)}${t.example ? `<div class="tip-example">${richText(t.example)}</div>` : ''}</li>`)
+      .join('')}</ul></div>`
+  }).join('')
+  const intro = full
+    ? 'Full points, but not a perfect answer yet. These would make it closer to a model answer:'
+    : 'Most important first:'
+  return `<div class="improve"><h3>How to improve</h3><p class="muted">${intro}</p>${groups}</div>`
+}
+
+// the other attempts at the same task: the original and its copies (copyOf), newest first
+function attemptsHtml() {
+  const t = state.current
+  if (!t) return ''
+  const root = t.copyOf || t.id
+  const others = state.tasks.filter((x) => x.id !== t.id && (x.id === root || x.copyOf === root)).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+  if (!others.length) return ''
+  return `<h3 class="attempts-head">Earlier attempts</h3><ul class="attempts">${others
+    .map((x) => {
+      const hide = hideScores(setOf(x))
+      const score = x.lastScore != null && !hide ? `<span class="h-pts">${x.lastScore}/${x.maxPoints || 12}</span>` : `<span class="muted small">${x.lastScore != null ? 'graded' : 'not graded'}</span>`
+      return `<li><a href="#${esc(x.id)}" data-attempt="${esc(x.id)}">${esc(x.title || 'Untitled task')}</a><span class="muted small">${esc(fmtDate(x.gradedAt || x.createdAt))}</span>${score}</li>`
+    })
+    .join('')}</ul>`
+}
+function renderHistory() {
+  const host = $('#tab-history')
+  const gs = state.current?.gradings || []
+  if (gs.length && Sets.gradingWaits(setOfCurrent())) {
+    host.innerHTML = '<p class="muted">Hidden until the exam is submitted.</p>'
+    return
+  }
+  if (!gs.length) {
+    host.innerHTML = '<p class="muted">No gradings yet. Every grading is kept here with a snapshot of the answer it graded.</p>' + attemptsHtml()
+    return
+  }
+  const max = Number(state.current.maxPoints) || 12
+  const inExam = Sets.effectiveMode(state.current, setOfCurrent()) === 'scored'
+  const ftId = Learning.firstTryOf(state.current)?.gradingId
+  const isOfficial = (g) => inExam && Boolean(g.official || (g.id && state.current.officialGrade?.gradingId === g.id))
+  host.innerHTML =
+    historyChart(gs, max, isOfficial) +
+    gs
+      .map((g, i) => ({ g, i }))
+      .reverse()
+      .map(({ g, i }) => `<button type="button" class="hist" data-i="${i}"><span>${fmtDate(g.at)}${isOfficial(g) ? '<span class="h-tag">Official</span>' : !inExam && g.id && g.id === ftId ? '<span class="h-tag">First try</span>' : ''}</span><span class="h-pts ${scoreClass(g.result.points, g.result.max_points)}">${g.result.points}/${g.result.max_points}</span></button>`)
+      .join('') +
+    attemptsHtml()
+}
+// The scores of a task's gradings, oldest first: one column per grading (the last 40) on a 0 to full-marks scale,
+// the latest in the space colour with its score on top (while the columns are wide enough), the earlier ones a lighter step. Each column opens its
+// grading; the list below is the table view.
+function historyChart(all, maxDefault, isOfficial) {
+  const first = Math.max(0, all.length - 40)
+  const gs = all.slice(first)
+  const maxOf = (g) => Number(g.result.max_points) || maxDefault
+  const sameMax = gs.every((g) => maxOf(g) === maxOf(gs[0]))
+  const m = maxOf(gs[0])
+  // gridlines at 0, half and full marks: in points when every grading had the same maximum, else in per cent
+  const ticks = sameMax ? [m, m % 2 ? null : m / 2, 0] : ['100%', '50%', '0%']
+  const day = (at) => fmtDate(at).replace(/\s+\d{1,2}:\d{2}$/, '')
+  const time = (at) => (fmtDate(at).match(/\d{1,2}:\d{2}$/) || [''])[0]
+  const oneDay = day(gs[0].at) === day(gs.at(-1).at)
+  const xLabel = (g) => (oneDay ? time(g.at) || day(g.at) : day(g.at))
+  const cols = gs
+    .map((g, k) => {
+      const i = first + k
+      const pts = g.result.points
+      const pct = Math.max(0, Math.min(100, (100 * pts) / maxOf(g)))
+      const latest = k === gs.length - 1
+      const tip = `${fmtDate(g.at)} · ${pts}/${maxOf(g)}${isOfficial(g) ? ' · Official' : ''}`
+      // the tooltip leans inwards near the ends, so it stays inside the panel
+      const side = latest && gs.length > 1 ? ' tip-end' : k === 0 || k < gs.length / 3 ? ' tip-start' : k >= (2 * gs.length) / 3 ? ' tip-end' : ''
+      return `<button type="button" class="hc-col${latest ? ' latest' : ''}${side}" data-i="${i}" data-tip="${esc(tip)}" aria-label="${esc(tip)}. Open this grading" style="--h:${pct.toFixed(1)}%">${latest && gs.length <= 8 ? `<span class="hc-val">${pts}/${maxOf(g)}</span>` : ''}<span class="hc-bar"></span></button>`
+    })
+    .join('')
+  const label = `Scores of ${gs.length === 1 ? 'the grading' : `the last ${gs.length} gradings, oldest first`}: ${gs.map((g) => `${g.result.points}/${maxOf(g)}`).join(', ')}`
+  return `<figure class="hchart" role="group" aria-label="${esc(label)}">
+    <div class="hc-y" aria-hidden="true">${ticks.map((t) => `<span>${t ?? ''}</span>`).join('')}</div>
+    <div class="hc-plot"><div class="hc-grid" aria-hidden="true"><i></i><i></i><i></i></div><div class="hc-cols">${cols}<div class="hc-x" aria-hidden="true"><span>${esc(xLabel(gs[0]))}</span>${gs.length > 1 ? `<span>${esc(xLabel(gs.at(-1)))}</span>` : ''}</div></div></div>
+  </figure>`
+}
+
+const GRADE_BUSY =
+  '<p class="muted" role="status">Checking steps and grading the whole answer…</p><div class="skel-block" aria-hidden="true"><span class="skel w40"></span><span class="skel w90"></span><span class="skel w75"></span><span class="skel w60"></span><span class="skel w85"></span></div>'
+// Grades the open task. Several gradings can run at once (one per task): the result goes to the task it was
+// started for and shows only if that task is open; otherwise a toast says it is ready and opens it.
+async function runGrade() {
+  if (!state.current) return
+  if (!state.config?.hasApiKey) {
+    renderGrade(null)
+    setTab('grade')
+    return
+  }
+  const t0 = state.current
+  const id = t0.id
+  if (gradingNow.has(id)) return
+  if (Sets.gradingWaits(setOfCurrent())) {
+    setTab('grade')
+    $('#tab-grade').innerHTML = `<p class="muted">${Sets.GRADING_WAITS}</p>`
+    return
+  }
+  if (Sets.effectiveMode(t0, setOfCurrent()) === 'scored' && !t0.officialGrade && !confirm("Exam task: your first grading is the official score and can't be redone.")) return
+  // what is graded is what the editors hold now, whichever task is open when the result comes back
+  const title = $('#title').value.trim() || t0.title || 'Untitled task'
+  const req = gradeRequest(state)
+  const job = checksHeld(t0) ? null : checkJob()
+  const pressed = document.activeElement === $('#grade-btn')
+  gradingNow.set(id, { title })
+  updateCheckButtons()
+  setTab('grade')
+  $('#tab-grade').innerHTML = GRADE_BUSY
+  revealResults(pressed && '#tab-grade', 'grade')
+  renderList()
+  try {
+    await flushSave()
+    if (job) await checkTask(job, { quiet: true })
+    const { after, ...entry } = await gradeSaved(id, req)
+    gradingNow.delete(id)
+    const open = openCopy(id)
+    for (const t of new Set([t0, open])) {
+      if (!t) continue
+      // a copy opened after the server saved the grading has it already
+      if (!(t.gradings || []).some((g) => (entry.id && g.id === entry.id) || g.at === entry.at)) t.gradings = [...(t.gradings || []), entry]
+      if (after) {
+        t.officialGrade = after.officialGrade || undefined
+        if (after.firstTry) t.firstTry = after.firstTry
+        if (after.lastCheck) t.lastCheck = after.lastCheck
+      }
+    }
+    if (after && open) {
+      for (const pc of after.partChecks || []) {
+        const p = state.parts?.find((x) => x.id === pc.id)
+        if (p && pc.lastCheck) p.lastCheck = pc.lastCheck
+      }
+    }
+    driveChanged()
+    const ref = open || t0
+    const row = rowOf(id)
+    if (row) gradedRow(row, entry, after)
+    // a Review task shows what it was once it is graded
+    if (state.review?.blind === id) revealReview()
+    if (open) {
+      renderGuidelinesLock(open, { keep: true })
+      if (after) {
+        renderSteps(open.lastCheck)
+        renderScoreLine()
+      }
+      renderGrade(entry)
+      renderHistory()
+    }
+    if (!taskShown(id)) toast(`Grading ready: ${title} ${entry.result.points}/${entry.result.max_points}`, null, { open: () => openTaskAnywhere(id) })
+  } catch (e) {
+    gradingNow.delete(id)
+    if (openCopy(id)) $('#tab-grade').innerHTML = `<div class="error-box">${esc(e.message)}</div>`
+    if (!taskShown(id)) toast(`Grading failed: ${title}: ${e.message}`, null, { open: () => openTaskAnywhere(id) })
+  } finally {
+    gradingNow.delete(id)
+    updateCheckButtons()
+    renderList()
+  }
+}
+
+// ---------------------------------------------------------------- tabs, events
+function setTab(name) {
+  document.querySelectorAll('.tabs button').forEach((b) => {
+    const on = b.dataset.tab === name
+    b.classList.toggle('active', on)
+    b.setAttribute('aria-selected', String(on))
+    b.tabIndex = on ? 0 : -1
+  })
+  for (const t of ['steps', 'grade', 'lean', 'history', 'versions']) $('#tab-' + t).classList.toggle('hidden', t !== name)
+  // narrow screens: History, Versions or Lean bring the results forward (no phone tab is theirs)
+  if (!['steps', 'grade'].includes(name) && document.body.dataset.ptab) {
+    document.body.dataset.ptab = 'more'
+    document.querySelectorAll('#phone-tabs [data-ptab]').forEach((b) => b.setAttribute('aria-selected', 'false'))
+  }
+  // the phone tabs follow a tab picked while the results show
+  if ((name === 'steps' || name === 'grade') && document.body.dataset.ptab && document.body.dataset.ptab !== 'answer') {
+    document.body.dataset.ptab = name
+    document.querySelectorAll('#phone-tabs [data-ptab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.ptab === name)))
+  }
+  if (name === 'versions') loadVersions()
+  if (name === 'lean') openLean()
+}
+
+// ---------------------------------------------------------------- version history (B2, versions.js)
+// The last 50 saved versions of the task's editable fields. A preview shows what restoring one would change
+// (red goes away, green comes back); "Restore" applies it, which is itself a new version, so it can be undone.
+const versionsUi = { taskId: null, list: [], key: null, token: 0, ptoken: 0 }
+let mdModule = null
+const loadMd = () => (mdModule ||= import('./mdconv.js').catch((e) => {
+  mdModule = null
+  throw e
+}))
+const versionsOpen = () => state.current && !$('#tab-versions').classList.contains('hidden')
+function fmtWhen(iso) {
+  if (!iso) return ''
+  const d = new Date(iso)
+  const today = new Date()
+  const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+  if (d.toDateString() === today.toDateString()) return `Today ${time}`
+  if (d.toDateString() === new Date(today - 864e5).toDateString()) return `Yesterday ${time}`
+  return fmtDate(iso)
+}
+async function loadVersions() {
+  const t = state.current
+  if (!t) return
+  const host = $('#tab-versions')
+  const token = ++versionsUi.token
+  if (versionsUi.taskId !== t.id) {
+    versionsUi.taskId = t.id
+    versionsUi.key = null
+    versionsUi.list = []
+    host.innerHTML = '<p class="muted">Loading versions…</p>'
+  }
+  if (state.dirty) await flushSave()
+  let list
+  try {
+    list = await store.listVersions(t.id)
+  } catch (e) {
+    if (token === versionsUi.token) host.innerHTML = `<div class="error-box">${esc(e.message)}</div>`
+    return
+  }
+  if (token !== versionsUi.token || state.current?.id !== t.id) return
+  const same = list.length === versionsUi.list.length && list.every((v, i) => v.key === versionsUi.list[i].key && v.savedAt === versionsUi.list[i].savedAt)
+  versionsUi.list = list
+  if (!list.length) {
+    host.innerHTML = '<p class="muted">No earlier versions yet. Desq keeps the last 50 saved versions of this task (your edits, edits made in Google Drive, and restores), so you can go back to any of them.</p>'
+    return
+  }
+  if (same && host.querySelector('.versions')) return
+  if (!list.some((v) => v.key === versionsUi.key)) versionsUi.key = (list[1] || list[0]).key
+  renderVersions()
+}
+function renderVersions() {
+  const { list, key } = versionsUi
+  $('#tab-versions').innerHTML =
+    `<ol class="versions" aria-label="Saved versions, newest first">${list
+      .map(
+        (v, i) => `<li><button type="button" class="version${v.key === key ? ' active' : ''}" data-key="${v.key}" aria-pressed="${v.key === key}">
+          <span class="v-time">${esc(fmtWhen(v.savedAt))}</span><span class="v-via">${i === 0 ? '<span class="v-now">Now</span>' : ''}${esc(Versions.VIA_LABEL[v.via] || 'Saved')}</span></button></li>`,
+      )
+      .join('')}</ol><div class="version-preview" id="version-preview"></div>`
+  if (key) showVersion(key)
+}
+function diffHtml(a, b) {
+  const ops = Versions.diffWords(a, b)
+  return ops
+    .map(([op, text], i) => {
+      if (op === '+') return `<ins>${esc(text)}</ins>`
+      if (op === '-') return `<del>${esc(text)}</del>`
+      if (text.length <= 240) return esc(text)
+      // a long stretch that stays the same: only its ends
+      const head = i === 0 ? '' : text.slice(0, 90)
+      const tail = i === ops.length - 1 ? '' : text.slice(-90)
+      return `${esc(head)}<span class="diff-gap" aria-label="unchanged text"> … </span>${esc(tail)}`
+    })
+    .join('')
+}
+// the open task as it is in the editors (saved: loadVersions saves first)
+const openTaskFields = () => Versions.fieldsOf({ ...state.current, parts: state.parts || [] })
+async function showVersion(key) {
+  const t = state.current
+  const pv = $('#version-preview')
+  if (!t || !pv) return
+  versionsUi.key = key
+  document.querySelectorAll('#tab-versions .version').forEach((b) => {
+    b.classList.toggle('active', b.dataset.key === key)
+    b.setAttribute('aria-pressed', String(b.dataset.key === key))
+  })
+  const token = ++versionsUi.ptoken
+  pv.innerHTML = '<p class="muted">Loading…</p>'
+  let v
+  let md
+  try {
+    ;[v, md] = await Promise.all([store.getVersion(t.id, key), loadMd()])
+  } catch (e) {
+    if (token === versionsUi.ptoken) pv.innerHTML = `<div class="error-box">${esc(e.message)}</div>`
+    return
+  }
+  if (token !== versionsUi.ptoken || state.current?.id !== t.id) return
+  const toText = (html) => md.htmlToMd(html || '').trim()
+  const changes = Versions.changedText(openTaskFields(), v.fields, toText)
+  const meta = versionsUi.list.find((x) => x.key === key) || v
+  pv.innerHTML = `<div class="v-head"><strong>${esc(fmtWhen(meta.savedAt))}</strong> · ${esc(Versions.VIA_LABEL[meta.via] || 'Saved')}</div>
+    ${
+      changes.length
+        ? `<p class="hint">Restoring this version: <del>red</del> goes away, <ins>green</ins> comes back.</p>` +
+          changes.map((c) => `<h4 class="diff-field">${esc(c.label)}</h4><div class="diff">${diffHtml(c.a, c.b) || '<span class="muted">(empty)</span>'}</div>`).join('')
+        : '<p class="muted">The same as the task now.</p>'
+    }
+    <div class="v-actions"><button type="button" class="btn primary" id="version-restore"${changes.length ? '' : ' disabled'}>Restore this version</button></div>`
+  $('#version-restore').onclick = () => restoreVersion(key)
+}
+async function reloadOpenTask(id) {
+  state.dirty = false
+  await loadTasks()
+  if (state.current?.id === id || !state.current) await openTask(id)
+  setTab('versions')
+}
+async function restoreVersion(key) {
+  const t = state.current
+  if (!t) return
+  await flushSave()
+  const meta = versionsUi.list.find((x) => x.key === key)
+  const btn = $('#version-restore')
+  if (btn) {
+    btn.disabled = true
+    btn.textContent = 'Restoring…'
+  }
+  try {
+    const now = (await store.listVersions(t.id))[0]?.key // the task as it is now, for Undo
+    await store.restoreVersion(t.id, key)
+    driveChanged()
+    versionsUi.key = null
+    await reloadOpenTask(t.id)
+    toast(`Restored the version from ${fmtWhen(meta?.savedAt)}.`, now && now !== key ? async () => {
+      await store.restoreVersion(t.id, now)
+      driveChanged()
+      versionsUi.key = null
+      await reloadOpenTask(t.id)
+    } : undefined)
+  } catch (e) {
+    toast('Could not restore: ' + e.message)
+    if (btn) {
+      btn.disabled = false
+      btn.textContent = 'Restore this version'
+    }
+  }
+}
+
+// ---------------------------------------------------------------- Review by skill (public/learning.js)
+// Review tests skills, not tasks: for each skill with a first try below the bar it serves a task not seen yet that
+// shares the skill (never the same task again), about 3, 7 and 21 days after the miss. Skills, topics and lobbies
+// come mixed, and while it is solved a Review task shows only "Review": its title, lobby, topic, set and skills are
+// revealed once it is graded.
+// the rows Review and Progress work from: skills (own, or the lobby topic), level, the topic group, hidden scores
+function learningRows(list = state.tasks) {
+  return list.map((t) => {
+    const set = setOf(t)
+    return { ...t, skills: Learning.skillsOf(t, set), level: Learning.levelOf(t, set), group: set?.lobby ? `${set.lobby}/${set.topic}` : set?.id || 'own' }
+  })
+}
+const inSpace = (t) => spaceOf(t.subject) === state.space
+// tasks of an exam stay out: an exam that is not submitted hides its results, and its tasks are never served
+const examSet = (t) => setOf(t)?.mode === 'exam'
+function reviewModel() {
+  return Learning.reviewPlan(learningRows(state.tasks.filter(inSpace)), { hidden: (t) => hideScores(setOf(t)), eligible: (t) => !examSet(t) })
+}
+const reviewInSpace = () => reviewModel().items
+const reviewBlind = (t) => Boolean(t && state.review?.blind === t.id)
+function openReview() {
+  return Morph.morph(openReview0, { view: 'review' })
+}
+async function openReview0() {
+  depart()
+  saveScroll()
+  state.current = null
+  state.dirty = false
+  if (state.review) state.review.blind = null
+  applyReviewBlind()
+  renderConflict()
+  showView('review')
+  setRoute('review')
+  renderList()
+  if (isPhone()) setSidebar(false)
+  restoreScroll(viewKey())
+}
+const fmtDay = (iso) => new Date(iso).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
+function renderReview() {
+  const { items, needsTasks, states } = reviewModel()
+  const coming = [...states.values()].filter((st) => st.weak && !st.isDue && !needsTasks.includes(st.skill)).sort((a, b) => String(a.due).localeCompare(String(b.due)))
+  // Tasks due: one lit panel (it stays still) with the tasks as rows on glass, each a button; "Start" opens the first.
+  const tone = Lit.toneOf(null, { space: state.space })
+  const rows = items.map((x, i) => `<li class="review-row"><button type="button" class="lit-row" data-review="${esc(x.task.id)}"><span class="rv-n" aria-hidden="true">${i + 1}</span><span class="t">Review task ${i + 1}</span><span class="n">${esc(x.task.maxPoints || 12)} p</span>${Lit.CHEV}</button></li>`)
+  const lead = rows.length
+    ? `<li class="rv-lead ${Lit.litCls(tone)}" style="${Lit.styleOf(tone)}">${Lit.artHtml(tone)}
+        <div class="rv-head"><p class="rv-eye">Due now</p><h2>${plural(rows.length, 'task', 'tasks')} to review</h2><p class="rv-sub">Each is a task you have not seen yet. What it is shows once it is graded.</p>
+        <button type="button" class="lit-pill" data-review="${esc(items[0].task.id)}">Start${Lit.CHEV}</button></div>
+        <ol class="lit-glass rv-rows" aria-label="Tasks to review">${rows.join('')}</ol></li>`
+    : `<li class="empty-note rv-none"><span class="rv-tick" aria-hidden="true"><svg class="ic" viewBox="0 0 16 16"><path d="M3 8.5 6.5 12 13 4.5"/></svg></span><p>Nothing to review right now.</p><p class="muted">A skill comes here about 3, 7 and then 21 days after a first try that was not done, with a task you have not seen yet.</p></li>
+      <li class="rv-lead rv-sample ${Lit.litCls(tone)}" style="${Lit.styleOf(tone)}" aria-label="An example of Review with tasks due">${Lit.artHtml(tone)}
+        <span class="rv-tag">Example</span>
+        <div class="rv-head"><p class="rv-eye">Due now</p><h2>3 tasks to review</h2><p class="rv-sub">This is how Review looks when skills come back. Each is a task you have not seen yet; what it is shows once it is graded.</p>
+        <span class="lit-pill" aria-hidden="true">Start${Lit.CHEV}</span></div>
+        <ol class="lit-glass rv-rows" aria-hidden="true">${[6, 12, 6].map((p, i) => `<li class="review-row"><span class="lit-row"><span class="rv-n">${i + 1}</span><span class="t">Review task ${i + 1}</span><span class="n">${p} p</span>${Lit.CHEV}</span></li>`).join('')}</ol></li>`
+  const later = coming.length ? `<li class="rv-later"><p class="eyebrow">Coming up</p><ul>${coming.slice(0, 6).map((st) => `<li><span class="t">${esc(st.skill)}</span><span class="d">${esc(fmtDay(st.due))}</span></li>`).join('')}</ul>${coming.length > 6 ? `<p class="muted small">and ${coming.length - 6} more</p>` : ''}</li>` : ''
+  const needs = needsTasks.length ? `<li class="empty-note"><p class="muted small">${plural(needsTasks.length, 'weak skill has', 'weak skills have')} no task left that you have not seen: <a href="#progress">see Progress</a>.</p></li>` : ''
+  $('#review-list').innerHTML = lead + later + needs
+}
+// open a Review task: blind until graded; the queue is the one shown when it started
+async function startReview(id) {
+  const queue = reviewInSpace().map((x) => x.task.id)
+  state.review = { blind: id, queue: queue.includes(id) ? queue : [id, ...queue] }
+  await openTaskAnywhere(id)
+}
+function applyReviewBlind() {
+  const blind = reviewBlind(state.current)
+  $('#editor-view').classList.toggle('review-blind', blind)
+  document.body.classList.toggle('review-blind', blind)
+  const note = $('#review-note')
+  if (!note) return
+  if (blind) {
+    const q = state.review.queue
+    note.innerHTML = `<span><b>Review</b><span class="muted"> · task ${q.indexOf(state.current.id) + 1 || 1} of ${q.length || 1}. What this task is and which skills it tests show once it is graded; the notebook list waits until then.</span></span>`
+    note.classList.remove('hidden')
+  } else if (state.current && state.review?.revealed === state.current.id) {
+    const t = state.current
+    const set = setOf(rowOf(t.id) || t)
+    const where = set?.lobby ? `${lobbyTitle(set.lobby)} › ${topicTitle(set.lobby, set.topic)} › ${Lobbies.levelShort(set.level)}` : set ? set.title || 'Untitled set' : 'Not in a set'
+    const skills = Learning.skillsOf(t, set)
+    const next = state.review.queue.find((x) => x !== t.id && !(rowOf(x)?.lastScore != null))
+    note.innerHTML = `<span><b>Review: ${esc(t.title || 'Untitled task')}</b><span class="muted"> · ${esc(where)}${skills.length ? ` · skills: ${esc(skills.join(', '))}` : ''}</span></span>
+      <span class="review-note-go">${next ? `<button type="button" class="btn small primary" data-review="${esc(next)}">Next review task</button>` : ''}<a class="btn small ghost" href="#review">Back to Review</a></span>`
+    note.classList.remove('hidden')
+  } else note.classList.add('hidden')
+}
+function revealReview() {
+  if (!state.review) return
+  state.review.revealed = state.review.blind
+  state.review.blind = null
+  applyReviewBlind()
+  renderTaskHead()
+  renderScoreLine()
+  renderCrumb()
+  renderList()
+}
+// the task's statement in a new drill task (copyOf the first one), with an empty answer, outside any set
+async function tryAgain(id) {
+  await flushSave()
+  const t = await store.get(id)
+  const root = t.copyOf || t.id
+  const family = state.tasks.filter((x) => x.id === root || x.copyOf === root)
+  const base = (rowOf(root)?.title || t.title || 'Untitled task').replace(/ · try \d+$/, '')
+  const copy = await store.create({
+    title: `${base} · try ${family.length + 1}`,
+    subject: t.subject, source: t.source, maxPoints: t.maxPoints,
+    promptHtml: t.promptHtml || '', promptHtmlFi: t.promptHtmlFi || '', guidelines: t.guidelines || '',
+    parts: t.parts?.length ? t.parts.map((p) => ({ id: p.id, label: p.label, maxPoints: p.maxPoints, promptHtml: p.promptHtml || '', promptHtmlFi: p.promptHtmlFi || '', answerHtml: '', answerText: '' })) : undefined,
+    copyOf: root,
+    gradingMode: 'drill',
+  })
+  driveChanged()
+  await loadTasks()
+  await openTaskAnywhere(copy.id)
+  toast('A fresh copy with an empty answer. The earlier attempts are under History.', async () => {
+    await store.remove(copy.id)
+    driveChanged()
+    if (state.current?.id === copy.id) closeTask()
+    await loadTasks()
+  })
+}
+// the whole task, answer included; an exam task gives a drill copy linked to it (copyOf)
+async function duplicateTask() {
+  if (!state.current) return
+  await flushSave()
+  const t = await store.get(state.current.id)
+  const scored = Sets.effectiveMode(t, setOf(rowOf(t.id) || t)) === 'scored'
+  const copy = await store.create({
+    title: `${t.title || 'Untitled task'} (copy)`,
+    subject: t.subject, source: t.source, maxPoints: t.maxPoints,
+    promptHtml: t.promptHtml || '', promptHtmlFi: t.promptHtmlFi || '', guidelines: t.guidelines || '',
+    parts: t.parts?.length ? t.parts.map((p) => ({ id: p.id, label: p.label, maxPoints: p.maxPoints, promptHtml: p.promptHtml || '', promptHtmlFi: p.promptHtmlFi || '', answerHtml: p.answerHtml || '', answerText: p.answerText || '' })) : undefined,
+    ...(scored ? { copyOf: t.copyOf || t.id } : {}),
+  })
+  if (t.answerHtml && !t.parts?.length) await store.update(copy.id, { answerHtml: t.answerHtml, answerText: t.answerText || '' })
+  driveChanged()
+  await loadTasks()
+  await openTaskAnywhere(copy.id)
+  toast(scored ? 'Duplicated as a drill copy (a copy never gets an official score).' : 'Duplicated.', async () => {
+    await store.remove(copy.id)
+    driveChanged()
+    if (state.current?.id === copy.id) closeTask()
+    await loadTasks()
+  })
+}
+
+// ---------------------------------------------------------------- the progress page (B5, progress.js)
+const progressUi = { token: 0 }
+function openProgress() {
+  return Morph.morph(openProgress0, { view: 'progress' })
+}
+async function openProgress0() {
+  const still = depart()
+  saveScroll()
+  state.current = null
+  state.dirty = false
+  renderConflict()
+  showView('progress')
+  setRoute('progress')
+  renderList()
+  if (isPhone()) setSidebar(false)
+  const ready = progressReady()
+  if (!ready) restoreScroll(viewKey())
+  await settleSaves()
+  if (still()) await renderProgress()
+  if (ready && still()) restoreScroll(viewKey())
+}
+const pctText = (v) => (v == null ? '–' : `${v}%`)
+const pctClass = (v) => (v == null ? '' : v >= 75 ? 'good' : v >= 45 ? 'mid' : 'low')
+// the larger sparkline: one bar per grading (the last 60), the average of the last five as a line
+function trendSvg(trend) {
+  const pts = trend.slice(-60)
+  if (pts.length < 2) return '<p class="muted">The trend shows once there are two gradings.</p>'
+  const W = 600
+  const H = 150
+  const bw = W / pts.length
+  const y = (pct) => H - (H - 10) * (pct / 100)
+  const roll = pts.map((_, i) => {
+    const w = pts.slice(Math.max(0, i - 4), i + 1)
+    return w.reduce((a, p) => a + p.pct, 0) / w.length
+  })
+  const bars = pts
+    .map((p, i) => `<rect class="${pctClass(p.pct)}" x="${(i * bw + bw * 0.15).toFixed(1)}" y="${y(p.pct).toFixed(1)}" width="${(bw * 0.7).toFixed(1)}" height="${(H - y(p.pct)).toFixed(1)}" rx="2"><title>${esc(p.title)} · ${p.pct}% · ${esc(fmtDate(p.at))}</title></rect>`)
+    .join('')
+  const line = roll.map((v, i) => `${(i * bw + bw / 2).toFixed(1)},${y(v).toFixed(1)}`).join(' ')
+  const label = `Trend of the last ${pts.length} gradings, ${fmtDate(pts[0].at)} to ${fmtDate(pts.at(-1).at)}: the average of five went from ${Math.round(roll[4] ?? roll.at(-1))}% to ${Math.round(roll.at(-1))}%`
+  return `<figure class="trend"><svg viewBox="0 0 ${W} ${H + 2}" role="img" aria-label="${esc(label)}" preserveAspectRatio="none">
+      <line class="grid" x1="0" x2="${W}" y1="${y(50)}" y2="${y(50)}" /><line class="grid" x1="0" x2="${W}" y1="${y(100)}" y2="${y(100)}" />
+      ${bars}<polyline class="roll" points="${line}" /></svg>
+    <figcaption class="muted small"><span>${esc(fmtDate(pts[0].at))}</span><span>bars: each grading · line: average of the last five · grid: 50% and 100%</span><span>${esc(fmtDate(pts.at(-1).at))}</span></figcaption></figure>`
+}
+const miniSpark = (trend) =>
+  trend.length
+    ? `<span class="pg-spark" aria-hidden="true">${trend
+        .slice(-16)
+        .map((p) => `<i class="${pctClass(p.pct)}" style="height:${Math.max(8, p.pct)}%"></i>`)
+        .join('')}</span>`
+    : ''
+// mechanical drills (level m) are counted apart: done, and accuracy (first tries that were right)
+const mechText = (m) => `<span class="pg-mech small" title="Mechanical drills: graded on the result and no wrong step, kept out of first-try averages, skills and Review. Accuracy: the first tries that were right.">mechanical: ${m.done}/${m.total} done · ${m.accuracy != null ? `${m.accuracy}% accuracy` : 'no accuracy yet'}</span>`
+function statLine(x) {
+  const parts = [`<span class="pg-done" title="Done: the latest grading has no major issue and at least 5/6 of the points, or you moved on${x.movedOn ? ` (${x.movedOn} moved on below that)` : ''}">${x.done}/${x.total} done</span>`, `<span class="pg-avg ${pctClass(x.firstAvg)}" title="First-try average: the first grading of each task">first try ${pctText(x.firstAvg)}</span>`]
+  if (x.skills?.length) parts.push(`<span class="muted small" title="Mastered: done at the first try without help on two different tasks at least a week apart${x.mastered.length ? `: ${esc(x.mastered.join(', '))}` : ''}">${x.mastered.length}/${x.skills.length} skills mastered</span>`)
+  if (x.purpleCount) parts.push(`<span class="pg-purple small" title="University-level sets">purple ${pctText(x.purpleAvg)}</span>`)
+  if (x.mechanical) parts.push(mechText(x.mechanical))
+  return parts.join('')
+}
+async function renderProgress() {
+  const host = $('#progress-body')
+  const token = ++progressUi.token
+  if (!progressReady()) host.innerHTML = '<div class="skeleton-list" aria-label="Loading"><div></div><div></div><div></div></div>'
+  let docs
+  try {
+    // the lobbies' names and topics come with the catalog
+    ;[docs] = await Promise.all([progressDocs(), loadCatalog().catch(() => [])])
+  } catch (e) {
+    host.innerHTML = `<div class="error-box">${esc(e.message)}</div>`
+    return
+  }
+  if (token !== progressUi.token || !state.progressView) return
+  const bandStats = $('#pg-band-stats')
+  // each space keeps its own progress
+  docs = docs.filter((d) => spaceOf(d.subject) === state.space)
+  const m = Progress.progressModel(docs, state.sets)
+  const o = m.overall
+  if (!o.total) {
+    if (bandStats) bandStats.innerHTML = ''
+    host.innerHTML = `<div class="empty-note"><p>No ${SPACE_NAME[state.space].toLowerCase()} tasks yet.</p><p class="muted">Write and grade a few tasks; their scores, the trend and the most frequent issues show here.</p></div>`
+    return
+  }
+  // this week: the share of points and the quality of the gradings since Monday
+  const week0 = startOfWeek()
+  const wk = docs.flatMap((d) => (hideScores(setOf(rowOf(d.id) || d)) ? [] : d.gradings)).filter((g) => new Date(g.at) >= week0)
+  const wkPct = wk.length ? Math.round((100 * wk.reduce((a, g) => a + g.points / (g.max || 12), 0)) / wk.length) : null
+  const qs = docs.flatMap((d) => (hideScores(setOf(rowOf(d.id) || d)) ? [] : d.gradings.slice(-1))).map((g) => g.quality).filter((q) => Number.isFinite(q))
+  const avgQ = qs.length ? Math.round(qs.reduce((a, b) => a + b, 0) / qs.length) : null
+  const stat = (mark, value, label) => `<div class="card stat">${mark}<span><b>${value}</b><span class="l">${label}</span></span></div>`
+  const stats = [
+    stat('<span class="mk b ok" aria-hidden="true"></span>', `${o.done}<span class="muted small"> / ${o.total}</span>`, o.avg != null ? `tasks done · now ${pctText(o.avg)} on average` : 'tasks done'),
+    stat('<span class="tile a-none" aria-hidden="true">%</span>', pctText(wkPct), wk.length ? `of points this week · ${plural(wk.length, 'grading', 'gradings')}` : 'of points this week · none yet'),
+    // a card shows only once it has something to say
+    avgQ != null ? stat('<span class="tile" style="--acs: var(--purple-soft); --act: var(--purple)" aria-hidden="true">Q</span>', avgQ, 'average quality, latest gradings') : '',
+    stat('<span class="tile a-none" aria-hidden="true">1</span>', pctText(o.firstAvg), o.firstCount ? `first-try average · ${plural(o.firstCount, 'task', 'tasks')}` : 'first-try average · none yet'),
+    o.mechanical ? stat('<span class="lvb l-m" style="width: 32px; height: 32px; font-size: 12px" aria-hidden="true">M</span>', `${o.mechanical.done}<span class="muted small"> / ${o.mechanical.total}</span>`, `mechanical done · ${o.mechanical.accuracy != null ? `${o.mechanical.accuracy}% accuracy` : 'no accuracy yet'}`) : '',
+  ].join('')
+  // by lobby and level: what each lobby holds and what of it is done (public/progress.js lobbyTable)
+  const ltb = progressLobbyTable()
+  const plob = lobbyTableHtml(ltb)
+  // the summary: the lobby you are working on now, and your week by day and hour of day
+  const summary = `<section class="pg-now" aria-labelledby="pg-now-h"><div class="sech"><h2 id="pg-now-h">Summary</h2></div><div class="pgn-grid">${nowLobbyHtml(nowLobbyId(docs), ltb, docs)}${weekHtml(docs)}</div></section>`
+  // weak spots: the level sets (or other sets) with the lowest average, done at least once
+  const weakSets = [...m.lobbies.flatMap((l) => l.topics.flatMap((tp) => tp.sets.map((st) => ({ ...st, lobby: l.lobby, topic: tp.topic })))), ...m.groups.flatMap((g) => g.sets)]
+    .filter((x) => !x.hidden && x.avg != null && x.avg < 75)
+    .sort((a, b) => a.avg - b.avg)
+    .slice(0, 3)
+  const weak = weakSets.map((x) => `<li class="li a-${areaOf(x.lobby)}"><span class="tile" aria-hidden="true">${(x.lobby ? glyphHtml(x.lobby) : AREA_GLYPH.none)}</span><span class="x"><a href="#set=${esc(x.id)}" data-set="${esc(x.id)}">${esc(x.lobby ? `${topicTitle(x.lobby, x.topic)} · ${Lobbies.levelShort(x.level)}` : x.title)}</a><span>${x.avg}% · ${x.done} of ${x.total} done</span></span><a class="btn small" href="#set=${esc(x.id)}" data-set="${esc(x.id)}">Practise</a></li>`).join('')
+  // the numbers sit on the page's own band (index.html, craft.css)
+  if (bandStats) bandStats.innerHTML = stats
+  const top3 = `${summary}
+    <div class="cols pg-cols pgn-cols">
+      <section class="pg-sec"><div class="sech"><h2>Most frequent issues</h2><span class="muted small">in each task's latest grading</span></div><div id="pg-issues">${issuesByType(m)}</div></section>
+      <section class="pg-side"><div class="sech"><h2>Weak spots</h2><span class="muted small">lowest scores first</span></div>${weak ? `<ul class="list">${weak}</ul>` : '<p class="note">No weak spots: every set done so far averages 75% or more.</p>'}</section>
+    </div>
+    <section class="pg-sec pg-bylobby" aria-labelledby="pg-bl-h"><div class="sech"><h2 id="pg-bl-h">By lobby and level</h2><span class="muted small">done of all the tasks, as each lobby counts them</span></div>${plob}</section>`
+  const card = (label, value, sub = '', cls = '') => `<div class="pg-card ${cls}"><div class="pg-label">${label}</div><div class="pg-value">${value}</div>${sub ? `<div class="muted small">${sub}</div>` : ''}</div>`
+  const cards = [
+    card('Tasks done', `${o.done}/${o.total}`, `no major issue and at least 5/6 of the points, or moved on${o.movedOn ? ` (${o.movedOn})` : ''} · ${o.graded} graded`),
+    card('First-try average', pctText(o.firstAvg), 'the first grading of each task', pctClass(o.firstAvg) || 'none'),
+    card('Average now', pctText(o.avg), 'the latest grading of each task', pctClass(o.avg) || 'none'),
+    card('Skills mastered', `${o.mastered.length}/${o.skills.length}`, 'done at the first try, without help, on two tasks a week apart'),
+    o.mechanical ? card('Mechanical', `${o.mechanical.done}/${o.mechanical.total}`, `done · ${o.mechanical.accuracy != null ? `${o.mechanical.accuracy}% accuracy over ${plural(o.mechanical.tried, 'first try', 'first tries')}` : 'no accuracy yet'}; not in averages or skills`) : '',
+    o.purpleCount ? card('Purple', pctText(o.purpleAvg), `${o.purpleDone}/${o.purpleCount} done in university-level sets`, 'purple') : '',
+  ].join('')
+  const groups = m.groups
+    .map(
+      (g) => `<div class="pg-course"><div class="pg-row pg-head"><span class="pg-name">${esc(g.course)}</span>${statLine(g)}${miniSpark(g.trend)}</div>
+        ${g.sets.length ? `<ul class="pg-sets">${g.sets
+          .map((s) => `<li class="pg-row${s.tier === 'purple' ? ' purple' : ''}"><a href="#set=${esc(s.id)}" data-set="${esc(s.id)}" class="pg-name">${esc(s.title)}</a>${
+            s.hidden ? '<span class="muted small">exam not submitted: scores hidden</span>' : statLine(s) + miniSpark(s.trend)
+          }</li>`)
+          .join('')}</ul>` : ''}</div>`,
+    )
+    .join('')
+  // lobby › topic › level sets, in the catalog's order
+  const lRank = (id) => ((i) => (i < 0 ? 1e3 : i))(knownLobbies().findIndex((l) => l.id === id))
+  const tRank = (lid, tid) => ((i) => (i < 0 ? 1e3 : i))(knownLobbies().find((l) => l.id === lid)?.topics.findIndex((t) => t.id === tid) ?? -1)
+  const lobbies = [...m.lobbies]
+    .sort((a, b) => lRank(a.lobby) - lRank(b.lobby) || a.lobby.localeCompare(b.lobby))
+    .map(
+      (l) => `<div class="pg-course pg-lobby"><div class="pg-row pg-head"><a href="#lobby=${esc(l.lobby)}" class="pg-name">${esc(lobbyTitle(l.lobby))}</a>${statLine(l)}${miniSpark(l.trend)}</div>
+        ${[...l.topics]
+          .sort((a, b) => tRank(l.lobby, a.topic) - tRank(l.lobby, b.topic))
+          .map(
+            (tp) => `<div class="pg-topic"><div class="pg-row"><a href="#lobby=${esc(l.lobby)}/${esc(tp.topic)}" class="pg-name">${esc(topicTitle(l.lobby, tp.topic))}</a>${statLine(tp)}${miniSpark(tp.trend)}</div>
+              <ul class="pg-sets">${tp.sets
+                .map((s) => `<li class="pg-row"><a href="#set=${esc(s.id)}" data-set="${esc(s.id)}" class="pg-name">${lvTag(s.level)}${s.setNo > 1 ? ` · set ${s.setNo}` : ''}</a>${
+                  s.hidden ? '<span class="muted small">exam not submitted: scores hidden</span>' : statLine(s) + miniSpark(s.trend)
+                }</li>`)
+                .join('')}</ul></div>`,
+          )
+          .join('')}</div>`,
+    )
+    .join('')
+  host.innerHTML = `${top3}
+    ${skillsSection(m.skills)}
+    <details class="pg-more"${progressUi.more ? ' open' : ''}><summary><span>More: the trend, every average, every topic and set</span><i class="pgm-chev" aria-hidden="true">${ic('next')}</i></summary><div class="pgm-in">
+      <section class="pg-cards">${cards}</section>
+      <section><h2 class="pg-h">Trend</h2>${trendSvg(o.trend)}</section>
+      ${lobbies ? `<section><h2 class="pg-h">By lobby, topic and level</h2>${lobbies}</section>` : ''}
+      ${groups ? `<section><h2 class="pg-h">${lobbies ? 'Other sets, by course' : 'By course and set'}</h2>${groups}</section>` : ''}
+    </div></details>`
+  if (m.issues.length && store.progressTopics && state.config?.canGroupTopics) loadTopics(m, token)
+}
+// "By lobby and level": one row per lobby with work in it, a column per level, done of all the tasks the lobby
+// counts (as the lobby page and the sidebar count them). A lobby opens into its topics. The lobbies with nothing
+// graded yet stand in one line; the sets and tasks outside the lobbies follow, so every finished task shows.
+// the lobby a task belongs to: its lobby set, or the lobby it was added from
+const lobbyOfDoc = (d) => {
+  const row = rowOf(d.id)
+  return (row && (setOf(row)?.lobby || Lobbies.parsePackRef(row.packRef)?.lobby)) || null
+}
+// "Working on now" (lawyki, 21 Dec 2026): not the lobby with the most work, nor the one graded last, but the one with
+// a fair amount of work lately. Each grading counts less the older it is (half after four days, nothing after three
+// weeks); a lobby needs two gradings in the last two weeks to lead, so one stray task elsewhere does not move it.
+function nowLobbyId(docs, now = Date.now()) {
+  const score = new Map()
+  const recent = new Map()
+  for (const d of docs) {
+    const id = lobbyOfDoc(d)
+    if (!id) continue
+    for (const g of d.gradings || []) {
+      const age = (now - new Date(g.at).getTime()) / 864e5
+      if (!(age >= 0) || age > 21) continue
+      score.set(id, (score.get(id) || 0) + Math.pow(0.5, age / 4))
+      if (age <= 14) recent.set(id, (recent.get(id) || 0) + 1)
+    }
+  }
+  const ranked = [...score].sort((a, b) => b[1] - a[1])
+  return (ranked.find(([id]) => (recent.get(id) || 0) >= 2) || ranked[0] || [null])[0]
+}
+// the lobby you are working on now, as one card: how far along, each level, this week in it, and the way on
+function nowLobbyHtml(id, tb, docs) {
+  const l = id && tb.lobbies.find((x) => x.id === id)
+  if (!l) return `<div class="pgn-lobby pgn-empty"><span class="eyebrow">Working on now</span><p>Grade a few tasks in a lobby and it shows here.</p><a class="btn small" href="#lobbies">Open the lobbies</a></div>`
+  const pct = (c) => (c && c.total ? Math.round((100 * c.done) / c.total) : 0)
+  const week0 = startOfWeek()
+  const wk = docs.filter((d) => lobbyOfDoc(d) === id).flatMap((d) => d.gradings || []).filter((g) => new Date(g.at) >= week0)
+  const wkPct = wk.length ? Math.round((100 * wk.reduce((a, g) => a + g.points / (g.max || 12), 0)) / wk.length) : null
+  const cat = knownLobbies().find((x) => x.id === id)
+  const nx = Lobbies.lobbySetOrder(state.sets, id, (cat?.topics || []).map((t) => t.id)).find((st) => !hideScores(st) && tasksOf(st).some((t) => !Learning.isDone(t)))
+  const lv = tb.levels
+    .map((k) => {
+      const c = l.levels[k]
+      if (!c) return ''
+      return `<span class="pgn-lv lv-${esc(k)}${c.total && c.done === c.total ? ' full' : ''}" style="--p:${pct(c)}%" role="img" aria-label="${esc(Lobbies.levelName(k))}: ${c.done} of ${c.total} done">${lvTag(k)}<span class="pgn-lvb" aria-hidden="true"><i></i></span><span class="m">${c.done}/${c.total}</span></span>`
+    })
+    .join('')
+  const name = lobbyTitle(id)
+  return `<div class="pgn-lobby a-${areaOf(id)}${l.kind === 'purple' ? ' uni' : ''}" style="--p:${pct(l)}%">
+    <span class="pgn-art" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+    <div class="pgn-top"><span class="tile" aria-hidden="true">${glyphHtml(id)}</span><span class="pgn-t"><span class="eyebrow">Working on now</span><a href="#lobby=${esc(id)}"><b>${esc(name)}</b></a></span>
+      <span class="pgn-pct"><b>${pct(l)}%</b><span>${l.done} of ${l.total} done</span></span></div>
+    <div class="pgn-all" aria-hidden="true"><i></i></div>
+    <div class="pgn-lvs">${lv}</div>
+    <div class="pgn-foot"><span class="pgn-wk">${wk.length ? `This week here: <b>${plural(wk.length, 'grading', 'gradings')}</b> · ${wkPct}% of points` : 'Nothing graded here this week yet'}</span>
+      <span class="pgn-act"><a class="btn small" href="#lobby=${esc(id)}">Open the lobby</a>${nx ? `<a class="btn small primary" href="#set=${esc(nx.id)}" data-set="${esc(nx.id)}" title="${esc(nx.title || '')}">Continue</a>` : ''}</span></div>
+  </div>`
+}
+// your week: one lane per day, the day's hours from top (night) to bottom, a dot for each grading at its hour in
+// the colour of its result; the busiest stretch of the week is named under it
+function weekHtml(docs) {
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date()
+    d.setHours(0, 0, 0, 0)
+    d.setDate(d.getDate() - 6 + i)
+    return { d, g: [] }
+  })
+  const from = days[0].d.getTime()
+  for (const doc of docs) {
+    const hidden = hideScores(setOf(rowOf(doc.id) || doc))
+    for (const g of doc.gradings || []) {
+      const t = new Date(g.at)
+      const i = Math.floor((t.getTime() - from) / 864e5)
+      if (i < 0 || i > 6) continue
+      days[i].g.push({ h: t.getHours() + t.getMinutes() / 60, pct: hidden ? null : Math.round((100 * g.points) / (g.max || 12)) })
+    }
+  }
+  const all = days.flatMap((x) => x.g)
+  const parts = [['night', 0, 6], ['morning', 6, 12], ['afternoon', 12, 18], ['evening', 18, 24]]
+  const busy = all.length ? parts.map(([n, a, b]) => [n, all.filter((x) => x.h >= a && x.h < b).length]).sort((a, b) => b[1] - a[1])[0] : null
+  const active = days.filter((x) => x.g.length).length
+  const lane = (x, i) => {
+    const dots = x.g
+      .sort((a, b) => a.h - b.h)
+      .map((p, k) => `<i class="${p.pct == null ? 'hid' : pctClass(p.pct)}" style="top:${((100 * p.h) / 24).toFixed(1)}%; --j:${(k % 3) - 1}"></i>`)
+      .join('')
+    return `<div class="pgw-day${i === 6 ? ' now' : ''}${x.g.length ? '' : ' none'}"><span class="n">${x.g.length || ''}</span><span class="pgw-lane">${dots}</span><span class="d">${esc(x.d.toLocaleDateString('en-GB', { weekday: 'short' }))}</span></div>`
+  }
+  const label = `Gradings in the last seven days, by day and hour: ${days.map((x) => `${x.d.toLocaleDateString('en-GB', { weekday: 'short' })} ${x.g.length}`).join(', ')}`
+  return `<div class="pgn-week"><div class="pgw-head"><span class="eyebrow">Your week</span><span class="pgw-sum"><b>${all.length}</b> ${all.length === 1 ? 'grading' : 'gradings'} · ${active} of 7 days${busy ? ` · mostly in the ${busy[0]}` : ''}</span></div>
+    <div class="pgw" role="img" aria-label="${esc(label)}"><span class="pgw-axis" aria-hidden="true"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></span>${days.map(lane).join('')}</div>
+    <div class="pgw-key muted small" aria-hidden="true"><span><i class="good"></i>75% or more</span><span><i class="mid"></i>45–74%</span><span><i class="low"></i>under 45%</span></div></div>`
+}
+function progressLobbyTable() {
+  const rows = state.tasks.filter((t) => spaceOf(t.subject) === state.space)
+  const inNb = new Set([...state.sets.map((s) => s.lobby), ...rows.map((t) => Lobbies.parsePackRef(t.packRef)?.lobby)].filter(Boolean))
+  const lobbies = spaceLobbies(knownLobbies()).filter((l) => inNb.has(l.id))
+  return Progress.lobbyTable(lobbies, state.sets, rows)
+}
+function lobbyTableHtml(tb = progressLobbyTable()) {
+  if (!tb.lobbies.length && !tb.outside.length) return '<p class="note">No tasks in this space yet. <a class="lnk" href="#lobbies">Open the lobbies</a></p>'
+  const levels = tb.levels
+  const pct = (c) => (c.total ? Math.round((100 * c.done) / c.total) : 0)
+  // a level's box: its cap and name, done of all, a bar in the lobby's colour; a finished level gets a tick
+  const levelBox = (c, level, label) => {
+    if (!c) return `<span class="pgl-lv empty" aria-hidden="true"><span class="pgl-lvh">${lvTag(level)}</span><span class="pgl-dash">–</span></span>`
+    const full = c.total && c.done === c.total
+    return `<span class="pgl-lv lv-${esc(level)}${full ? ' full' : c.done ? '' : ' zero'}" style="--p:${pct(c)}%" title="${esc(Lobbies.levelName(level))}" role="img" aria-label="${esc(label)}: ${c.done} of ${c.total} done"><span class="pgl-lvh">${lvTag(level)}<span class="pgl-ln">${esc(Lobbies.levelName(level))}</span>${full ? `<i class="pgl-tick" aria-hidden="true">${ic('ok')}</i>` : ''}</span><span class="pgl-n"><b>${c.done}</b>/${c.total}</span><span class="bar area" aria-hidden="true"><i style="width:${pct(c)}%"></i></span></span>`
+  }
+  const topicCell = (c) => (c ? `<span class="pgl-tc${c.total && c.done === c.total ? ' full' : ''}"><span class="bar area" aria-hidden="true"><i style="width:${pct(c)}%"></i></span><span class="m">${c.done}/${c.total}</span></span>` : '<span class="pgl-tc none" aria-hidden="true">–</span>')
+  // the next set to work on: the first of the lobby's sets, in its order, that has a task not done
+  const nextSet = (l) => {
+    const cat = knownLobbies().find((x) => x.id === l.id)
+    return Lobbies.lobbySetOrder(state.sets, l.id, (cat?.topics || []).map((t) => t.id)).find((s) => !hideScores(s) && tasksOf(s).some((t) => !Learning.isDone(t)))
+  }
+  const started = tb.lobbies.filter((l) => l.started)
+  const waiting = tb.lobbies.filter((l) => !l.started)
+  const lobbyCard = (l, i) => {
+    const nx = nextSet(l)
+    const name = lobbyTitle(l.id)
+    return `<section class="pgl a-${areaOf(l.id)}${l.kind === 'purple' ? ' uni' : ''}" style="--i:${i}; --pgl-n:${levels.length}" aria-label="${esc(name)}: ${l.done} of ${l.total} done">
+      <div class="pgl-head"><span class="tile" aria-hidden="true">${glyphHtml(l.id)}</span>
+        <span class="pgl-title"><a href="#lobby=${esc(l.id)}"><b>${esc(name)}</b></a><span class="muted small">${l.kind === 'purple' ? 'University · ' : ''}${plural(l.topics.length, 'topic', 'topics')}</span></span>
+        <span class="pgl-sum"><b>${pct(l)}%</b><span class="muted small">${l.done} of ${l.total} done</span></span></div>
+      <div class="bar area pgl-all" aria-hidden="true"><i style="width:${pct(l)}%"></i></div>
+      <div class="pgl-levels">${levels.map((k) => levelBox(l.levels[k], k, `${name}, ${Lobbies.levelName(k)}`)).join('')}</div>
+      <details class="pgl-more"><summary><span>Topics</span><i class="pgl-chev" aria-hidden="true">${ic('next')}</i></summary>
+        <div class="pgl-topics">${l.topics.map((tp) => `<div class="pgl-trow"><a href="#lobby=${esc(l.id)}/${esc(tp.id)}" class="pgl-tn">${esc(topicTitle(l.id, tp.id))}</a>${levels.map((k) => topicCell(tp.levels[k])).join('')}<span class="pgl-tp">${pct(tp)}%</span></div>`).join('')}</div></details>
+      <div class="pgl-foot"><a class="btn small" href="#lobby=${esc(l.id)}">Open the lobby</a>${nx ? `<a class="btn small primary" href="#set=${esc(nx.id)}" data-set="${esc(nx.id)}" title="${esc(nx.title || '')}">Continue</a>` : l.done === l.total ? '<span class="pill ok">Every task done</span>' : ''}</div></section>`
+  }
+  const own = tb.outside
+  const ownSum = own.reduce((a, o) => ({ done: a.done + o.done, total: a.total + o.total }), { done: 0, total: 0 })
+  const ownHtml = own.length
+    ? `<section class="pgl pgl-own a-none" style="--i:${started.length}"><div class="pgl-head"><span class="tile" aria-hidden="true">≡</span><span class="pgl-title"><b>Outside the lobbies</b><span class="muted small">your own sets and tasks</span></span><span class="pgl-sum"><b>${pct(ownSum)}%</b><span class="muted small">${ownSum.done} of ${ownSum.total} done</span></span></div>
+      <div class="bar pgl-all" aria-hidden="true"><i style="width:${pct(ownSum)}%"></i></div>
+      <div class="pgl-ownlist">${own.map((o) => `<div class="pgl-trow">${o.id ? `<a class="pgl-tn" href="#set=${esc(o.id)}" data-set="${esc(o.id)}">${esc(o.title)}</a>` : `<span class="pgl-tn">${esc(o.title)}</span>`}<span class="pgl-tc"><span class="bar" aria-hidden="true"><i style="width:${pct(o)}%"></i></span><span class="m">${o.done}/${o.total}</span></span></div>`).join('')}</div></section>`
+    : ''
+  const wait = waiting.length
+    ? `<p class="pgt-wait muted small"><span>Nothing graded yet in</span> ${waiting.map((l) => `<a class="chip a-${areaOf(l.id)}" href="#lobby=${esc(l.id)}"><span class="tile s" aria-hidden="true">${glyphHtml(l.id)}</span>${esc(lobbyTitle(l.id))}<span class="m">${l.total}</span></a>`).join('')}</p>`
+    : ''
+  return `<div class="pgl-grid">${started.map(lobbyCard).join('')}${ownHtml}</div>${wait}`
+}
+// per skill: the last first try, the next review, mastered; and the weak skills that have no unseen task left
+function skillsSection(skills) {
+  if (!skills.length) return ''
+  const needs = new Set(reviewModel().needsTasks)
+  const row = (k) => `<tr><td>${esc(k.skill)}</td>
+    <td>${k.last ? `<span class="${pctClass(k.last.pct)}">${k.last.points}/${k.last.max}</span>${k.last.cold ? '' : ' <span class="muted">with help</span>'} <span class="muted">${esc(fmtDay(k.last.at))}</span>` : '<span class="muted">not tried</span>'}</td>
+    <td>${k.mastered ? '<span class="mastered">Mastered</span>' : needs.has(k.skill) ? `<span class="needs">needs tasks: ${esc(k.skill)}</span>` : k.due ? esc(fmtDay(k.due)) : '<span class="muted">·</span>'}</td></tr>`
+  const needList = [...needs]
+  return `<section class="pg-more-sec"><div class="sech"><h2 class="pg-h">Skills</h2><span class="muted small">${skills.filter((k) => k.mastered).length} of ${skills.length} mastered</span></div>
+    ${needList.length ? `<p class="note">${needList.map((k) => `needs tasks: ${esc(k)}`).join(' · ')}. Every task with ${needList.length === 1 ? 'this skill' : 'these skills'} has been seen; add or write new ones and Review serves them.</p>` : ''}
+    <div class="card" style="padding: 8px 12px; overflow-x: auto"><table class="skill-table"><thead><tr><th>Skill</th><th>Last first try</th><th>Next review</th></tr></thead><tbody>${skills.map(row).join('')}</tbody></table></div></section>`
+}
+const taskLinks = (ids) =>
+  ids
+    .slice(0, 3)
+    .map((id) => {
+      const t = rowOf(id)
+      return t ? `<a href="#${esc(id)}" data-task="${esc(id)}">${esc(t.title || 'Untitled task')}</a>` : ''
+    })
+    .filter(Boolean)
+    .join(', ')
+function issuesByType(m) {
+  if (!m.byType.length) return '<p class="muted">No issues in the latest gradings. Well done.</p>'
+  return `<ol class="pg-issues">${m.byType
+    .map((k) => `<li><span class="pg-topic">${esc(k.label)}</span> <span class="muted small">${[k.major ? `${k.major} major` : '', k.minor ? `${k.minor} minor` : ''].filter(Boolean).join(', ')} · in ${plural(k.tasks.length, 'task', 'tasks')}</span><div class="small">${taskLinks(k.tasks)}</div></li>`)
+    .join('')}</ol><p class="muted small">Grouped by the kind of mistake in each task's latest grading.</p>`
+}
+async function loadTopics(m, token) {
+  const host = $('#pg-issues')
+  const note = document.createElement('p')
+  note.className = 'muted small'
+  note.textContent = 'Grouping the graders’ comments by topic…'
+  host.prepend(note)
+  try {
+    const r = await store.progressTopics(contentLang(state.lang))
+    if (token !== progressUi.token || !state.progressView) return
+    if (!r.topics?.length) {
+      note.remove()
+      return
+    }
+    host.innerHTML = `<ol class="pg-issues">${r.topics
+      .map((t) => `<li><span class="pg-topic">${esc(t.topic)}</span> <span class="muted small">${plural(t.count, 'comment', 'comments')} · in ${plural(t.tasks.length, 'task', 'tasks')}</span><div class="small">${esc(t.advice)}</div><div class="small">${taskLinks(t.tasks)}</div></li>`)
+      .join('')}</ol><p class="muted small">The comments in each task's latest grading, grouped by topic by Claude${r.at ? ` (${esc(fmtDate(r.at))})` : ''}. Grouped again when the comments change.</p>`
+  } catch (e) {
+    if (token !== progressUi.token) return
+    note.textContent = e.code === 'limit' ? 'Grouping by topic: the daily limit is reached, so the issues are grouped by kind.' : 'Could not group the comments by topic, so they are grouped by kind.'
+  }
+}
+
+// ---------------------------------------------------------------- search across content (B3, search.js)
+// The text of every task (an index from the server, or from IndexedDB) stays here until a task changes; matching,
+// filters and snippets happen in the browser, so typing gives results at once.
+const searchUi = { docs: null, stamp: '', at: 0, loading: null, token: 0, timer: null, terms: [] }
+const indexStamp = () => `${state.tasks.length}|${state.tasks.reduce((m, t) => (String(t.updatedAt || '') > m ? String(t.updatedAt) : m), '')}`
+function searchIndex() {
+  const stamp = indexStamp()
+  if (searchUi.docs && searchUi.stamp === stamp && Date.now() - searchUi.at < 120000) return Promise.resolve(searchUi.docs)
+  searchUi.loading ||= store
+    .searchIndex()
+    .then((docs) => {
+      searchUi.docs = new Map(docs.map((d) => [d.id, d]))
+      searchUi.stamp = stamp
+      searchUi.at = Date.now()
+      return searchUi.docs
+    })
+    .finally(() => (searchUi.loading = null))
+  return searchUi.loading
+}
+async function openSearch(q = '') {
+  depart()
+  saveScroll()
+  state.current = null
+  state.dirty = false
+  renderConflict()
+  showView('search')
+  setRoute('search')
+  renderList()
+  renderSearchFilters()
+  const input = $('#content-search')
+  if (q || !input.value) input.value = q
+  if (isPhone()) setSidebar(false)
+  restoreScroll(viewKey())
+  input.focus()
+  await runSearch()
+}
+function renderSearchFilters() {
+  const keep = (id, html) => {
+    const el = $('#' + id)
+    const v = el.value
+    el.innerHTML = html
+    el.value = [...el.options].some((o) => o.value === v) ? v : ''
+  }
+  const courses = [...new Set(state.sets.map((s) => (s.course || '').trim()).filter(Boolean))].sort()
+  keep('sf-course', `<option value="">Any</option>${courses.map((c) => `<option>${esc(c)}</option>`).join('')}`)
+  keep('sf-set', `<option value="">Any</option><option value="none">Not in a set</option>${state.sets.map((s) => `<option value="${esc(s.id)}">${esc(s.title || 'Untitled set')}</option>`).join('')}`)
+}
+function scheduleSearch(ms = 120) {
+  clearTimeout(searchUi.timer)
+  searchUi.timer = setTimeout(runSearch, ms)
+}
+async function runSearch() {
+  clearTimeout(searchUi.timer)
+  const token = ++searchUi.token
+  const terms = Search.parseQuery($('#content-search').value)
+  searchUi.terms = terms
+  const f = { course: $('#sf-course').value, set: $('#sf-set').value, status: $('#sf-status').value, min: $('#sf-min').value.trim(), max: $('#sf-max').value.trim() }
+  const filtering = Boolean(f.course || f.set || f.status || f.min || f.max)
+  $('#sf-clear').classList.toggle('hidden', !filtering)
+  const list = $('#search-results')
+  if (!terms.length && !filtering) {
+    list.innerHTML = ''
+    $('#search-count').textContent = 'Type a word, or choose a filter to list tasks.'
+    return
+  }
+  let docs = searchUi.docs
+  if (!docs || searchUi.stamp !== indexStamp()) {
+    if (!docs) {
+      $('#search-count').textContent = 'Reading your tasks…'
+      list.innerHTML = '<li class="skeleton-list" aria-hidden="true"><div></div><div></div><div></div></li>'
+    }
+    try {
+      docs = await searchIndex()
+    } catch (e) {
+      if (token === searchUi.token) list.innerHTML = `<li class="error-box">${esc(e.message)}</li>`
+      return
+    }
+  }
+  if (token !== searchUi.token) return
+  const rows = []
+  for (const t of state.tasks) {
+    const set = setOf(t)
+    if (f.course && (set?.course || '').trim() !== f.course) continue
+    if (f.set === 'none' ? Boolean(set) : f.set && t.setId !== f.set) continue
+    const hidden = hideScores(set)
+    if (f.status === 'unanswered' && t.answered) continue
+    if (f.status === 'answered' && (!t.answered || t.lastScore != null)) continue
+    if (f.status === 'graded' && t.lastScore == null) continue
+    const pct = t.lastScore != null && !hidden ? Math.round((100 * t.lastScore) / (t.maxPoints || 12)) : null
+    if (f.min || f.max) {
+      if (pct == null) continue
+      if (f.min && pct < Number(f.min)) continue
+      if (f.max && pct > Number(f.max)) continue
+    }
+    const doc = docs.get(t.id) || Search.searchDoc(t) // made since the index was read: its title for now
+    const m = Search.matchDoc(doc, terms)
+    if (m) rows.push({ t, set, doc, m, pct })
+  }
+  rows.sort((a, b) => b.m.score - a.m.score || String(b.t.updatedAt || '').localeCompare(String(a.t.updatedAt || '')))
+  const shown = rows.slice(0, 100)
+  $('#search-count').textContent = rows.length
+    ? `${plural(rows.length, 'task', 'tasks')}${rows.length > shown.length ? `, the first ${shown.length} shown` : ''}`
+    : terms.length
+      ? `Nothing found for ${terms.map((x) => `“${x}”`).join(' and ')}${filtering ? ' with these filters' : ''}. Try fewer words, or another spelling.`
+      : 'No task matches these filters.'
+  list.innerHTML = shown
+    .map(({ t, set, doc, m, pct }) => {
+      const status = pct != null ? `${pct}%` : t.lastScore != null ? 'graded' : t.answered ? 'answered' : 'not answered'
+      const meta = [t.subject, set ? set.title || 'Untitled set' : '', set?.course, status].filter(Boolean).map(esc).join(' · ')
+      const snips = Search.FIELDS.filter((k) => k !== 'title' && m.hits[k])
+        .slice(0, 3)
+        .map((k) => `<div class="sr-snip"><span class="sr-field">${Search.FIELD_LABEL[k]}</span> ${Search.snippets(doc[k], m.hits[k]).join(' ')}</div>`)
+        .join('')
+      return `<li class="search-result${set?.tier === 'purple' ? ' purple' : ''}"><a href="#${esc(t.id)}" data-id="${esc(t.id)}" class="sr-title">${Search.markHtml(doc.title || t.title || 'Untitled task', m.hits.title || [])}</a>
+        <div class="sr-meta muted small">${meta}</div>${snips}</li>`
+    })
+    .join('')
+}
+async function openFromSearch(id) {
+  const terms = searchUi.terms
+  await openTaskAnywhere(id)
+  // the words found, marked in the open task (CSS Custom Highlight API; ignored where it is missing)
+  // the editors draw themselves a moment after the task opens, later on a busy device: look again until they are found
+  const look = ([ms, ...later]) =>
+    setTimeout(() => {
+      if (state.current?.id !== id) return
+      highlightTerms(terms)
+      if (later.length && window.CSS?.highlights && !CSS.highlights.get('desq-search')?.size) look(later)
+    }, ms)
+  look([60, 200, 450, 900])
+}
+function highlightTerms(terms) {
+  if (!window.CSS?.highlights || typeof Highlight === 'undefined') return
+  CSS.highlights.delete('desq-search')
+  if (!terms.length || !state.current) return
+  const ranges = []
+  const walker = document.createTreeWalker($('#editor-view'), NodeFilter.SHOW_TEXT)
+  let n
+  while ((n = walker.nextNode()) && ranges.length < 400) {
+    const text = Search.fold(n.data)
+    for (const term of terms) {
+      for (let i = text.indexOf(term); i >= 0 && ranges.length < 400; i = text.indexOf(term, i + term.length)) {
+        const r = new Range()
+        r.setStart(n, i)
+        r.setEnd(n, i + term.length)
+        ranges.push(r)
+      }
+    }
+  }
+  if (ranges.length) CSS.highlights.set('desq-search', new Highlight(...ranges))
+}
+function clearHighlights() {
+  if (window.CSS?.highlights) CSS.highlights.delete('desq-search')
+}
+
+// ---------------------------------------------------------------- the trash (B2)
+async function openTrash() {
+  depart()
+  saveScroll()
+  state.current = null
+  state.dirty = false
+  renderConflict()
+  showView('trash')
+  setRoute('trash')
+  renderList()
+  if (isPhone()) setSidebar(false)
+  restoreScroll(viewKey())
+  // what the trash held last time may be out of date: placeholders until the list arrives
+  $('#trash-body').innerHTML = '<div class="skeleton-list" aria-label="Loading the trash"><div></div><div></div><div></div></div>'
+  await renderTrash()
+}
+async function renderTrash() {
+  const host = $('#trash-body')
+  let data
+  try {
+    data = await store.listTrash()
+  } catch (e) {
+    host.innerHTML = `<div class="error-box">${esc(e.message)}</div>`
+    return
+  }
+  if (!state.trashView) return
+  const row = (kind, x) => {
+    const what = kind === 'set' ? ['Set', x.course, plural(x.taskCount, 'task', 'tasks')].filter(Boolean).join(' · ') : [x.subject, x.setId && state.sets.find((s) => s.id === x.setId)?.title].filter(Boolean).join(' · ')
+    return `<li class="trash-row"><div class="trash-text"><span class="trash-title">${esc(x.title)}</span>
+      <span class="muted small">${esc(what)}${x.deletedAt ? `${what ? ' · ' : ''}deleted ${esc(fmtWhen(x.deletedAt))}` : ''}</span></div>
+      <button type="button" class="btn" data-restore="${kind}" data-id="${esc(x.id)}" aria-label="Restore ${esc(x.title)}">Restore</button></li>`
+  }
+  const section = (title, kind, xs) => (xs.length ? `<h2 class="trash-head">${title}</h2><ul class="trash-list">${xs.map((x) => row(kind, x)).join('')}</ul>` : '')
+  host.innerHTML =
+    !data.tasks.length && !data.sets.length
+      ? '<div class="empty-note"><p>The trash is empty.</p><p class="muted">Deleted tasks and sets come here, and you can put them back from here.</p></div>'
+      : section('Sets', 'set', data.sets) + section('Tasks', 'task', data.tasks)
+}
+async function restoreFromTrash(kind, id, { quiet = false } = {}) {
+  try {
+    const r = kind === 'set' ? await store.restoreSet(id) : await store.restoreTask(id)
+    driveChanged()
+    await loadTasks()
+    if (!quiet) {
+      toast(
+        kind === 'set'
+          ? `Restored the set “${r.set.title || 'Untitled set'}”${r.tasks ? ` with ${plural(r.tasks, 'task', 'tasks')}` : ''}.`
+          : `Restored “${r.task.title || 'Untitled task'}”${r.set ? ` to the set “${r.set.title}”` : ''}.`,
+      )
+    }
+    if (state.trashView) renderTrash()
+    return r
+  } catch (e) {
+    toast('Could not restore: ' + e.message)
+    return null
+  }
+}
+
+
+// ---------------------------------------------------------------- Exams: the sets in exam mode
+// The page opens on its own band: a new exam set made here (an empty timed set, tasks added in it), or an exam paper
+// written in Assembly, where every section becomes a task. A set not taken yet can go the other way: its paper opens
+// as a document in Assembly, to read through, change or print. Then the exams: running, waiting, taken.
+const examPaperOf = (set) => state.tasks.find((t) => t.subject === Assembly.SUBJECT && t.examSetId === set.id) || null
+function renderExams() {
+  const host = $('#exams-body')
+  // Assembly has no exams of its own: there the page lists the exams of both spaces
+  const all = state.space === 'assembly'
+  const sets = state.sets.filter((s) => s.mode === 'exam' && (all || spaceOf(s.subject) === state.space || tasksOf(s).some((t) => spaceOf(t.subject) === state.space)))
+  const phaseRank = (s) => ({ running: 0, timeup: 0 }[Sets.examPhase(s)] ?? (s.exam?.submittedAt ? 2 : 1))
+  sets.sort((a, b) => phaseRank(a) - phaseRank(b) || String(b.exam?.submittedAt || b.updatedAt || '').localeCompare(String(a.exam?.submittedAt || a.updatedAt || '')))
+  const paperBtn = (s) => `<button type="button" class="btn ghost small exm-paper" data-exam-paper="${esc(s.id)}" title="Open the statements as a document in Assembly: read them through, change the layout, export a PDF"><span class="exm-pg" aria-hidden="true">¶</span>Paper in Assembly</button>`
+  const cards = sets.map((s, i) => {
+    const st = setStats(s)
+    const phase = Sets.examPhase(s)
+    const n = st.tasks.length
+    const max = st.tasks.reduce((a, t) => a + (Number(t.maxPoints) || 12), 0)
+    const time = `${s.timeLimitMin || Sets.EXAM_MINUTES} min`
+    if (phase === 'running' || phase === 'timeup') {
+      return `<div class="card exam-card exm-run" style="--i:${i}"><span class="row"><span class="tile" aria-hidden="true">${ic('timer')}</span><span><b class="t">${esc(s.title || 'Untitled set')}</b><span class="muted small">running · ${plural(n, 'task', 'tasks')} · ${max} points</span></span></span>
+        <p><span class="pill err">${ic('timer')}<span data-exam-left>${esc(fmtLeft(Sets.examEndsAt(s) - Date.now()))} left</span></span></p>
+        <div class="row"><a class="btn primary" href="#set=${esc(s.id)}">Open the exam</a><button type="button" class="btn" data-submit-exam="${esc(s.id)}">Submit exam</button></div></div>`
+    }
+    if (s.exam?.submittedAt) {
+      const got = st.tasks.reduce((a, t) => a + (t.officialPoints ?? t.lastScore ?? 0), 0)
+      const pct = max ? Math.round((100 * got) / max) : 0
+      return `<div class="card exam-card exm-done" style="--i:${i}"><span class="row"><span class="mk b ok" aria-hidden="true"></span><span><b class="t">${esc(s.title || 'Untitled set')}</b><span class="muted small">taken ${esc(fmtDate(s.exam.submittedAt))} · ${plural(n, 'task', 'tasks')} · ${time}</span></span></span>
+        <div class="row" style="justify-content: space-between"><span class="muted">Result</span><b>${got} / ${max} · ${pct}%</b></div><div class="bar ok" aria-hidden="true"><i style="width:${pct}%"></i></div>
+        <a class="btn" href="#set=${esc(s.id)}">See the result page</a></div>`
+    }
+    return `<div class="card exam-card exm-wait" style="--i:${i}"><span class="row"><span class="tile" aria-hidden="true">${ic('exam')}</span><span><b class="t">${esc(s.title || 'Untitled set')}</b><span class="muted small">${n ? `${plural(n, 'task', 'tasks')} · ${max} points · ${time}` : `no tasks yet · ${time}`}</span></span></span>
+      <p class="muted">${n ? 'Not taken yet. Works like the matriculation exam: one sitting, one submit.' : 'Add tasks in the set, or write the paper in Assembly.'}</p>
+      <div class="row"><a class="btn primary" href="#set=${esc(s.id)}">${n ? 'Open and start' : 'Open the set'}</a>${n ? paperBtn(s) : ''}</div></div>`
+  }).join('')
+  const papers = state.tasks.filter((t) => t.subject === Assembly.SUBJECT && t.examPaper && !t.examSetId)
+  // the band is a lit panel in the space's colours: it stays still, the two tiles in it are the buttons
+  const etone = Lit.toneOf(null, { space: state.space })
+  const band = `<section class="exm-band ${Lit.litCls(etone)}" style="${Lit.styleOf(etone)}">${Lit.artHtml(etone)}<div class="exm-lattice" aria-hidden="true"></div>
+      <div class="exm-band-text"><p class="eyebrow">Exams${all ? '' : ` · ${esc(SPACE_NAME[state.space])}`}</p><h2>Sit it like the real exam.</h2>
+      <p class="lead">A timer in the top bar, no step checks, results hidden until you submit. Then every answer is graded in one go, and those are your official scores.</p></div>
+      <div class="exm-actions">
+        <button type="button" class="exm-act primary" id="exam-new"><span class="exm-act-ic" aria-hidden="true">${ic('plus')}</span><span><b>New exam set</b><span>Here: a timed set, then add its tasks</span></span></button>
+        <button type="button" class="exm-act asm" id="exam-in-assembly"><span class="exm-act-ic" aria-hidden="true">¶</span><span><b>Write the paper in Assembly</b><span>Each section becomes a task, with its points</span></span></button>
+      </div></section>`
+  const drafts = papers.length
+    ? `<section class="exm-drafts"><div class="sech"><h2>Papers in Assembly</h2><span class="muted small">not made into an exam yet</span></div><div class="exm-draft-list">${papers.slice(0, 6).map((t) => `<a class="exm-draft" href="#${esc(t.id)}" data-open-paper="${esc(t.id)}"><span class="exm-pg" aria-hidden="true">¶</span><b>${esc(t.title || 'Exam paper')}</b><span class="muted small">${esc(fmtDate(t.updatedAt))}</span></a>`).join('')}</div></section>`
+    : ''
+  host.innerHTML = `${band}${drafts}<section class="exm-list"><div class="sech"><h2>Your exams</h2>${sets.length ? `<span class="muted small">${plural(sets.length, 'exam', 'exams')}</span>` : ''}</div>
+    ${sets.length ? `<div class="lgrid">${cards}</div>` : '<p class="note">No exams yet. Make one above: a set here, or a paper in Assembly.</p>'}</section>`
+}
+// an exam paper in Assembly, for the space that is open (its tasks become tasks of this space)
+function newExamPaper() {
+  const space = state.space === 'physics' ? 'physics' : 'math'
+  return AssemblyUi.newDoc('exam', null, { doc: { exam: { space } } })
+}
+// an exam set's statements as a paper in Assembly (or the paper it already has)
+async function examPaperFromSet(id) {
+  const set = state.sets.find((s) => s.id === id)
+  if (!set) return
+  const have = examPaperOf(set)
+  if (have) return openTaskAnywhere(have.id)
+  const rows = tasksOf(set)
+  const full = await Promise.all(rows.map((t) => store.get(t.id).catch(() => t)))
+  const html = Assembly.examPaperHtml(full.map((t) => ({ title: t.title, maxPoints: t.maxPoints, promptHtml: state.lang === 'fi' && t.promptHtmlFi ? t.promptHtmlFi : t.promptHtml })))
+  const space = spaceOf(set.subject) === 'physics' ? 'physics' : 'math'
+  await AssemblyUi.newDoc('exam', null, { title: set.title || 'Exam paper', html, doc: { exam: { space, setId: set.id } } })
+}
+// Assembly's "Make exam set": a timed exam set in Exams, one task per section of the paper (public/assembly.js
+// examTasks). About three minutes a point (the YO exam: six hours for about 120 points), 30 to 360 minutes.
+let makingExam = false
+async function examFromPaper(doc, tasks) {
+  if (!doc || makingExam) return
+  if (!tasks.length) return toast('Write a statement under each task heading first. A heading names the task and its points, like “Task 1 (6 p)”.')
+  const points = tasks.reduce((a, t) => a + t.maxPoints, 0)
+  const minutes = Math.min(Sets.EXAM_MINUTES, Math.max(30, Math.round((3 * points) / 5) * 5))
+  const space = doc.doc?.exam?.space === 'physics' ? 'physics' : 'math'
+  const title = ($('#title')?.value || doc.title || 'Exam paper').trim() || 'Exam paper'
+  const yes = await askConfirm({
+    title: 'Make an exam set from this paper?',
+    text: `“${title}” becomes a timed exam in ${SPACE_NAME[space]}: ${plural(tasks.length, 'task', 'tasks')}, ${points} points, ${minutes} minutes from when you start it (you can change the time before you start). The paper stays here as it is.`,
+    no: 'No, keep writing',
+    yes: 'Yes, make the exam',
+  })
+  if (!yes) return
+  makingExam = true
+  try {
+    await flushSave()
+    const subject = SPACES[space].defaultSubject
+    const set = await store.createSet({ title, subject, mode: 'exam', timeLimitMin: minutes })
+    if (set.mode !== 'exam' || set.timeLimitMin !== minutes) await store.updateSet(set.id, { mode: 'exam', timeLimitMin: minutes }).catch(() => {})
+    for (const t of tasks) await store.create({ title: t.title, subject, maxPoints: t.maxPoints, promptHtml: t.promptHtml, setId: set.id })
+    if (state.current?.id === doc.id) {
+      state.current.doc = Assembly.cleanDoc({ ...(state.current.doc || {}), exam: { space, setId: set.id } })
+      scheduleSave()
+      await flushSave()
+    } else await store.update(doc.id, { doc: Assembly.cleanDoc({ ...(doc.doc || {}), exam: { space, setId: set.id } }) })
+    await loadTasks()
+    driveChanged()
+    AssemblyUi.changed()
+    toast(`Made the exam “${title}”: ${plural(tasks.length, 'task', 'tasks')}. It waits in Exams until you start it.`)
+  } catch (e) {
+    toast('Could not make the exam: ' + (e?.message || e))
+  } finally {
+    makingExam = false
+  }
+}
+// a topic's YO set as a timed exam (public/origins.js): the tasks keep their official points, nothing is graded until
+// the exam is submitted, and then the gradings are the official scores. About 36 minutes a task (the YO exam is six
+// hours for about ten answers), at most 360; the time can be changed in the set before it starts.
+async function yoExam(id) {
+  const set = state.sets.find((s) => s.id === id)
+  if (!set || set.mode === 'exam') return set ? openSetView(set.id) : null
+  const n = tasksOf(set).length
+  const minutes = Math.min(Sets.EXAM_MINUTES, Math.max(30, 36 * n))
+  const yes = await askConfirm({
+    title: 'Take these YO tasks as an exam?',
+    text: `“${set.title || 'YO tasks'}” becomes a timed exam: ${plural(n, 'task', 'tasks')} with their official points, ${minutes} minutes from when you start it. Nothing is graded until you submit; then the gradings are your official scores and the set stays that way. Gradings you already have stay too.`,
+    no: 'No, keep practising',
+    yes: 'Yes, make it an exam',
+  })
+  if (!yes) return
+  await store.updateSet(set.id, { mode: 'exam', timeLimitMin: minutes })
+  await loadTasks()
+  driveChanged()
+  await openSetView(set.id)
+}
+async function newExamSet() {
+  await flushSave()
+  const subject = SPACES[state.space].defaultSubject
+  const set = await store.createSet({ title: 'Untitled exam', subject, course: state.course || '', mode: 'exam' })
+  // an older server ignores mode on create: set it after
+  if (set.mode !== 'exam') await store.updateSet(set.id, { mode: 'exam' }).catch(() => {})
+  await loadTasks()
+  driveChanged()
+  await openSetView(set.id, { focusTitle: true })
+}
+
+// ---------------------------------------------------------------- Connections: Drive, your Claude, the source
+const IMPORT_EXAMPLE = {
+  set: { id: 'maa05-homework-12-02', title: 'MAA05 homework 12/2', course: 'MAA05', subject: 'Mathematics (long)', mode: 'practice' },
+  tasks: [{
+    id: '2026-12-02-maa05-01', title: 'Sine law, ambiguous case', subject: 'Mathematics (long)', maxPoints: 6, gradingMode: 'scored',
+    promptHtml: 'In a triangle, a = 5, b = 7 and α = 40°. Find every possible β.',
+    promptHtmlFi: 'Kolmiossa a = 5, b = 7 ja α = 40°. Määritä kaikki mahdolliset β.',
+    guidelines: '2 p: sine law set up. 2 p: both angles found. 2 p: both checked against the angle sum.',
+  }],
+}
+function renderConnections() {
+  renderClaudePill()
+  if (state.config?.connector) loadConnector()
+  if (!drive.sync) {
+    $('#drive-pill').className = 'pill'
+    $('#drive-pill').textContent = state.config?.googleClientId ? 'Not set up' : 'Cloud version only'
+  } else renderDrive()
+}
+const lastImport = () => state.tasks.reduce((m, t) => (String(t.importedAt || '') > m ? String(t.importedAt) : m), '')
+function renderClaudePill() {
+  const last = lastImport()
+  const connected = Boolean(state.connector?.connections?.length)
+  $('#claude-pill').className = `pill${connected || last ? ' ok' : ''}`
+  $('#claude-pill').textContent = connected ? 'Connected' : last ? `Last import ${timeShort(last)}` : 'No imports yet'
+}
+function renderClaudeMini() {
+  // what is connected is asked for once, after the notebook is on the page
+  if (state.config?.connector && !state.connector) loadConnector()
+  const last = lastImport()
+  const connected = Boolean(state.connector?.connections?.length)
+  const el = $('#claude-mini-state')
+  el.textContent = connected ? 'connected' : last ? timeShort(last) : 'not yet'
+  el.className = `m cst${connected || last ? ' ok' : ''}`
+}
+// Claude as a connector (cloud/connector.mjs): the address, and the apps connected to this notebook
+let connectorLoading = null
+function loadConnector() {
+  return (connectorLoading ||= api('GET', '/api/connector')
+    .catch(() => ({ open: false, connections: [] }))
+    .then((c) => {
+      // an answer that did not come leaves what is shown as it was
+      if (c.open || !state.connector) state.connector = c
+      renderConnector()
+    })
+    .finally(() => (connectorLoading = null)))
+}
+function renderConnector() {
+  const c = state.connector
+  $('#connector').classList.toggle('hidden', !c?.open)
+  renderClaudePill()
+  renderClaudeMini()
+  if (!c?.open) return
+  $('#connector-url').textContent = c.url
+  $('#connector-list').innerHTML = c.connections
+    .map((x) => `<li><span class="connector-app"><b translate="no">${esc(x.name)}</b><small class="muted"><span>${x.canAdd ? 'Reads and adds tasks' : 'Reads only'}</span> · <span translate="no">${esc(timeShort(x.at))}</span></small></span><button type="button" class="btn small ghost" data-disconnect="${esc(x.id)}">Disconnect</button></li>`)
+    .join('')
+}
+async function disconnectApp(btn) {
+  btn.disabled = true
+  try {
+    await api('DELETE', '/api/connector/' + btn.dataset.disconnect)
+    state.connector.connections = state.connector.connections.filter((x) => x.id !== btn.dataset.disconnect)
+    renderConnector()
+    toast('Disconnected. It can take a minute until the app notices.')
+  } catch {
+    btn.disabled = false
+    toast('Could not disconnect. Try again.')
+  }
+}
+
+// ---------------------------------------------------------------- Settings
+function renderSettings() {
+  applyTheme()
+  renderSettingsPage()
+}
+// the Settings page: the same sections and controls as ⌘K Settings (paletteSettings, scope 'page'), drawn as cards,
+// with a list of the sections beside them and a field that finds a setting by its words
+function renderSettingsPage() {
+  const body = $('#set-body')
+  if (!body) return
+  const secs = paletteSettings('page')
+  const fold = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  const q = fold($('#set-find')?.value || '')
+  const hit = (sec, r) => !q || fold([r.label, r.desc, sec.title, r.words, I18n.t(r.label), I18n.t(r.desc || ''), I18n.t(sec.title)].join(' ')).includes(q)
+  let shown = 0
+  body.innerHTML = secs
+    .map((sec) => {
+      const rows = sec.rows.filter((r) => hit(sec, r))
+      shown += rows.length
+      if (!rows.length) return ''
+      return `<section class="set-sec card" id="set-${esc(sec.id)}" aria-labelledby="set-${esc(sec.id)}-h">
+        <h2 class="set-sec-h" id="set-${esc(sec.id)}-h"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true">${sec.svg}</svg>${esc(sec.title)}</h2>
+        ${rows.map((r) => `<div class="set-item${r.off ? ' off' : ''}${r.sub ? ' sub' : ''}" data-set="${esc(r.id)}"><span class="si-ic" aria-hidden="true"><svg class="ic" viewBox="0 0 16 16">${r.svg}</svg></span><span class="si-text"><b>${esc(r.label)}</b><span>${esc(r.off || r.desc || '')}</span></span>${settingControl(r)}</div>`).join('')}
+      </section>`
+    })
+    .join('')
+  $('#set-none')?.classList.toggle('hidden', shown > 0)
+  $('#settings-nav').innerHTML = secs.map((sec) => `<a href="#settings" data-set-sec="${esc(sec.id)}"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true">${sec.svg}</svg>${esc(sec.title)}</a>`).join('')
+  const who = String(state.config?.user || '')
+  $('#set-avatar').textContent = (firstName() || (who !== 'public' ? who : '') || 'D').trim().charAt(0).toUpperCase() || 'D'
+  $('#set-model-line').textContent = $('#model-line')?.textContent || ''
+  if (TERMS_URL) {
+    $('#set-terms').href = TERMS_URL
+    $('#set-terms').classList.remove('hidden')
+  }
+}
+// a control on the Settings page (the same kinds as in ⌘K: public/palette.js)
+function settingControl(r) {
+  const k = r.control || {}
+  const dis = r.off ? ' disabled' : ''
+  if (k.type === 'switch') return `<button type="button" class="pal-switch" role="switch" aria-checked="${Boolean(k.on)}" aria-label="${esc(r.label)}" data-ctl="switch"${dis}><i></i></button>`
+  if (k.type === 'seg')
+    return `<span class="pal-seg" role="radiogroup" aria-label="${esc(r.label)}">${k.options.map(([v, label, d]) => `<button type="button" role="radio" data-ctl="seg" data-v="${esc(v)}" aria-checked="${v === k.value}"${dis}>${d ? `<svg viewBox="0 0 16 16" aria-hidden="true">${d}</svg>` : ''}<span>${esc(label)}</span></button>`).join('')}</span>`
+  if (k.type === 'step') return `<span class="pal-step"><button type="button" data-ctl="dec" aria-label="Less"${k.value <= k.min ? ' disabled' : ''}>−</button><output>${esc(k.value)}</output><button type="button" data-ctl="inc" aria-label="More"${k.value >= k.max ? ' disabled' : ''}>+</button>${k.unit ? `<small>${esc(k.unit)}</small>` : ''}</span>`
+  if (k.type === 'menu') return `<button type="button" class="btn small" popovertarget="${k.menu}" aria-haspopup="listbox" aria-label="${esc(r.label)}: ${esc(k.value)}"${dis}><span translate="no">${esc(k.value)}</span><svg class="ic lang-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></button>`
+  if (k.type === 'go') return `<button type="button" class="btn small" data-ctl="go"${dis}>${esc(k.label || 'Open')}${k.keys ? ` <kbd>${esc(k.keys)}</kbd>` : ''}</button>`
+  return ''
+}
+function bindSettingsPage() {
+  $('#set-find')?.addEventListener('input', () => renderSettingsPage())
+  $('#set-keys')?.addEventListener('click', () => palette.openSheet())
+  $('#settings-nav')?.addEventListener('click', (e) => {
+    const a = e.target.closest('[data-set-sec]')
+    if (!a) return
+    e.preventDefault()
+    $(`#set-${a.dataset.setSec}`)?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  })
+  $('#set-body')?.addEventListener('click', async (e) => {
+    const ctl = e.target.closest('[data-ctl]')
+    const item = e.target.closest('[data-set]')
+    if (!ctl || !item || ctl.disabled) return
+    const r = paletteSettings('page').flatMap((s) => s.rows).find((x) => x.id === item.dataset.set)
+    const k = r?.control
+    if (!k) return
+    const t = ctl.dataset.ctl
+    try {
+      if (t === 'switch') await k.set(!k.on)
+      else if (t === 'seg') await k.set(ctl.dataset.v)
+      else if (t === 'dec' || t === 'inc') await k.set(Math.max(k.min, Math.min(k.max, k.value + (t === 'dec' ? -1 : 1))))
+      else if (t === 'go') return k.run()
+    } catch (err) {
+      console.error(err)
+    }
+    // the page stays where it is: redraw, then put the focus back on the same control
+    const sel = `[data-set="${item.dataset.set}"] [data-ctl="${t}"]${t === 'seg' ? `[data-v="${ctl.dataset.v}"]` : ''}`
+    if (state.view === 'settings') renderSettingsPage()
+    $(sel)?.focus()
+  })
+}
+
+// ---------------------------------------------------------------- About: the text of about.html, one source for both
+let aboutP = null
+async function renderAbout() {
+  const host = $('#about-body')
+  try {
+    aboutP ||= fetch(`${BASE}/about.html`, { cache: 'no-cache', signal: AbortSignal.timeout(20000) }).then((r) => (r.ok ? r.text() : Promise.reject(new Error(`HTTP ${r.status}`))))
+    const doc = new DOMParser().parseFromString(await aboutP, 'text/html')
+    const art = doc.querySelector('article')
+    host.innerHTML = art ? art.innerHTML : '<p class="empty">About Desq could not be read.</p>'
+  } catch (e) {
+    aboutP = null
+    host.innerHTML = `<p class="empty">About Desq could not be loaded (${esc(e.message)}). <a href="about.html">Open the page</a>.</p>`
+  }
+  host.removeAttribute('aria-busy')
+}
+
+function bindPages() {
+  $('#exams-body').addEventListener('click', (e) => {
+    if (e.target.closest('#exam-new')) return newExamSet()
+    if (e.target.closest('#exam-in-assembly')) return newExamPaper()
+    const paper = e.target.closest('[data-exam-paper]')
+    if (paper) return examPaperFromSet(paper.dataset.examPaper)
+    const draft = e.target.closest('[data-open-paper]')
+    if (draft) {
+      e.preventDefault()
+      return openTaskAnywhere(draft.dataset.openPaper)
+    }
+    const sub = e.target.closest('[data-submit-exam]')
+    if (sub) submitExam(sub.dataset.submitExam)
+  })
+  $('#connector-copy').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText($('#connector-url').textContent)
+      toast('Address copied. Paste it in Claude.')
+    } catch {
+      toast('Could not copy. Select the address and copy it by hand.')
+    }
+  }
+  $('#connector-list').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-disconnect]')
+    if (btn) disconnectApp(btn)
+  })
+  $('#copy-import').onclick = async () => {
+    const text = JSON.stringify(IMPORT_EXAMPLE, null, 2)
+    try {
+      await navigator.clipboard.writeText(text)
+      toast('Copied: an example for POST /api/import. Its full description is in the README.')
+    } catch {
+      toast('Could not copy. The format is in the README under “Adding tasks from a course chat”.')
+    }
+  }
+  bindSettingsPage()
+}
+
+async function newTask({ setId } = {}) {
+  if (inAssembly() && !setId) return AssemblyUi.newDoc('blank')
+  depart()
+  // until the new task is open, nothing typed can land in the task that was open before
+  const main = $('#main')
+  main.inert = true
+  let id
+  try {
+    const set = setId ? state.sets.find((s) => s.id === setId) : null
+    const subject = set?.subject || SPACES[state.space].defaultSubject
+    const t = await store.create({ title: 'Untitled task', subject, ...(set ? { setId: set.id } : {}) })
+    driveChanged()
+    await loadTasks()
+    main.inert = false
+    state.editNext = id = t.id
+    await openTask(id)
+  } finally {
+    main.inert = false
+  }
+  $('#title').focus()
+  $('#title').select()
+  if (state.current?.id === id) offerNewTaskUndo(id)
+}
+
+function closeTask() {
+  depart()
+  saveScroll()
+  state.current = null
+  state.dirty = false
+  renderConflict()
+  if (isPhone()) setSidebar(false)
+  const home = showView('empty')
+  setRoute('')
+  renderList()
+  settleScroll(home, progressReady())
+}
+
+// ---------------------------------------------------------------- command palette (Ctrl/Cmd+K) and shortcuts (?)
+const SPACE_NAME = { math: 'Mathematics', physics: 'Physics', assembly: 'Assembly' }
+async function openSetAnywhere(id) {
+  const set = state.sets.find((s) => s.id === id)
+  if (set && spaceOf(set.subject) !== state.space) {
+    setSpace(spaceOf(set.subject))
+    renderList()
+  }
+  await openSetView(id)
+  if (isPhone()) setSidebar(false)
+}
+async function openTaskAnywhere(id) {
+  await openTask(id)
+  renderList()
+  if (isPhone()) setSidebar(false)
+}
+
+// what the palette offers right now: actions that can run in this state, then every task and set
+// ---------------------------------------------------------------- formula sheet (B6)
+// A drawer with the formulas the exam tables allow (public/formulas.js), closed by default, searchable in English
+// and Finnish. The images come rendered from /formula-sheet.json (built once); a click copies a formula.
+const formulaUi = { svgs: null, loading: null, urls: new Map(), builtFor: '', open: new Set(), returnFocus: null }
+try {
+  formulaUi.open = new Set(JSON.parse(localStorage.getItem('desq-formula-open') || '[]'))
+} catch {}
+// set down in a dock (Arrange) it is open unless it was put out of view (tucked) with its close button or F
+const formulasOpen = () => (Arrange.formulasDocked() ? !Arrange.isTucked('formulas') : !$('#formula-panel').classList.contains('hidden'))
+
+function toggleFormulas(show = !formulasOpen()) {
+  // in a dock: showing brings its tab forward (and back into view); hiding puts it fully out of view, keeping its
+  // place in the dock for the next time
+  if (Arrange.formulasDocked()) {
+    if (show !== formulasOpen()) Morph.glideDock(() => dockFormulas(show))
+    else dockFormulas(show)
+    return
+  }
+  if (show === formulasOpen()) {
+    if (show) $('#fs-search').focus()
+    return
+  }
+  $('#formula-panel').classList.toggle('hidden', !show)
+  $('#formula-btn').setAttribute('aria-expanded', String(show))
+  renderNav()
+  if (show) {
+    formulaUi.returnFocus = document.activeElement
+    renderFormulas()
+    // the panel is still on its way in from the edge: the page must not scroll to meet it
+    $('#fs-search').focus({ preventScroll: true })
+    loadFormulaSvgs()
+  } else {
+    const back = formulaUi.returnFocus
+    formulaUi.returnFocus = null
+    if (back && back !== document.body && document.contains(back)) back.focus?.()
+  }
+  Arrange.refresh()
+}
+function dockFormulas(show) {
+  const was = formulasOpen()
+  if (show) {
+    Arrange.reveal('formulas')
+    if (!was) renderFormulas()
+    $('#fs-search').focus({ preventScroll: true })
+  } else if (was) {
+    const inside = $('#formula-panel').contains(document.activeElement)
+    Arrange.tuck('formulas', true)
+    if (inside) $('#formula-btn')?.offsetParent ? $('#formula-btn').focus() : document.activeElement?.blur?.()
+    if (!formulaUi.toldTuck) {
+      formulaUi.toldTuck = true
+      toast('Formula sheet hidden. Press F, or use its button, to bring it back.')
+    }
+  }
+  $('#formula-btn')?.setAttribute('aria-expanded', String(formulasOpen()))
+  renderNav()
+  Arrange.refresh()
+}
+
+function loadFormulaSvgs() {
+  formulaUi.loading ||= fetch(`${BASE}/formula-sheet.json`)
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null)
+    .then((svgs) => {
+      // without the file each image comes from /math.svg instead
+      formulaUi.svgs = svgs && typeof svgs === 'object' ? svgs : {}
+      formulaUi.builtFor = ''
+      if (formulasOpen()) renderFormulas()
+    })
+  return formulaUi.loading
+}
+
+function formulaSrc(tex) {
+  const svg = formulaUi.svgs?.[tex]
+  if (!svg) return `${BASE}/math.svg?latex=${encodeURIComponent(tex)}`
+  if (!formulaUi.urls.has(tex)) formulaUi.urls.set(tex, URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })))
+  return formulaUi.urls.get(tex)
+}
+
+function renderFormulas() {
+  const body = $('#fs-body')
+  if (!formulaUi.svgs) {
+    body.innerHTML = '<div class="skeleton-list" aria-hidden="true"><div></div><div></div><div></div><div></div><div></div></div>'
+    return
+  }
+  const key = `${state.space}|${state.lang}`
+  if (formulaUi.builtFor !== key) {
+    const fi = state.lang === 'fi'
+    const name = (o) => (fi ? o.fi : o.en)
+    const other = (o) => (fi ? o.en : o.fi)
+    const groupName = { math: fi ? 'Matematiikka' : 'Mathematics', physics: fi ? 'Fysiikka' : 'Physics' }
+    let group = ''
+    let html = ''
+    for (const sec of Formulas.orderedSections(state.space)) {
+      if (sec.space !== group) {
+        group = sec.space
+        html += `<h3 class="fs-group">${groupName[group]}</h3>`
+      }
+      html += `<details class="fs-sec" data-sec="${sec.id}"${formulaUi.open.has(sec.id) ? ' open' : ''}><summary><span>${esc(name(sec))}</span><span class="fs-count">${sec.items.length}</span></summary><ul class="fs-list">`
+      html += sec.items
+        .map(
+          (it, i) =>
+            `<li data-i="${i}"><button type="button" class="fs-item" data-tex="${esc(it.tex)}" title="Copy"><span class="fs-name">${esc(name(it))}</span><span class="fs-alt" translate="no" lang="${fi ? 'en' : 'fi'}">${esc(other(it))}</span><img alt="${esc(it.tex)}" src="${formulaSrc(it.tex)}" loading="lazy" decoding="async">${it.note ? `<span class="fs-note">${esc(fi ? it.note[1] : it.note[0])}</span>` : ''}<span class="sr-only">Copy</span></button></li>`,
+        )
+        .join('')
+      html += '</ul></details>'
+    }
+    body.innerHTML = html + '<p class="fs-empty hidden" id="fs-empty" role="status"></p>'
+    formulaUi.builtFor = key
+  }
+  filterFormulas()
+}
+
+function filterFormulas() {
+  const body = $('#fs-body')
+  if (!body.querySelector('.fs-sec')) return
+  const q = $('#fs-search').value.trim()
+  let shown = 0
+  for (const det of body.querySelectorAll('.fs-sec')) {
+    const sec = Formulas.SECTIONS.find((s) => s.id === det.dataset.sec)
+    let n = 0
+    for (const li of det.querySelectorAll('li')) {
+      const ok = Formulas.matchItem(sec.items[li.dataset.i], sec, q)
+      li.classList.toggle('hidden', !ok)
+      if (ok) n++
+    }
+    det.classList.toggle('hidden', !n)
+    det.querySelector('.fs-count').textContent = q ? `${n} of ${sec.items.length}` : String(sec.items.length)
+    // while searching every section with a match is open; afterwards the ones the student opened
+    det.open = q ? n > 0 : formulaUi.open.has(sec.id)
+    shown += n
+  }
+  for (const h of body.querySelectorAll('.fs-group')) {
+    let any = false
+    for (let el = h.nextElementSibling; el && !el.classList.contains('fs-group'); el = el.nextElementSibling) {
+      if (el.classList.contains('fs-sec') && !el.classList.contains('hidden')) any = true
+    }
+    h.classList.toggle('hidden', !any)
+  }
+  const empty = $('#fs-empty')
+  empty.classList.toggle('hidden', shown > 0)
+  empty.textContent = shown ? '' : `No formula matches “${q}”. Try another word, in English or Finnish.`
+}
+
+async function copyFormula(tex) {
+  try {
+    if (window.ClipboardItem && navigator.clipboard?.write) {
+      // plain text (LaTeX) for a formula box, HTML (the formula image) for the answer itself
+      await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([tex], { type: 'text/plain' }), 'text/html': new Blob([mathImg(tex)], { type: 'text/html' }) })])
+    } else {
+      await navigator.clipboard.writeText(tex)
+    }
+    toast(`Formula copied. Paste it into the answer with ${modKey()}+V.`)
+  } catch {
+    toast('Could not copy: the browser did not allow it.')
+  }
+}
+
+function bindFormulas() {
+  $('#formula-btn').onclick = () => toggleFormulas()
+  $('#lens-btn').onclick = (e) => lensNow().toggle(e.currentTarget.dataset.lens || null)
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-lens-open]')
+    if (b) lensNow().open(b.dataset.lensOpen)
+  })
+  $('#fs-close').onclick = () => toggleFormulas(false)
+  // the pointer on its button: the pictures are fetched ahead, so the sheet slides in with its content
+  document.addEventListener('pointerover', (e) => !formulaUi.loading && e.target.closest?.('#formula-btn, [data-qa="sheet"]') && loadFormulaSvgs(), { passive: true })
+  $('#fs-search').oninput = filterFormulas
+  $('#fs-body').onclick = (e) => {
+    const b = e.target.closest('.fs-item')
+    if (b) copyFormula(b.dataset.tex)
+  }
+  // remember which sections the student keeps open (not the ones a search opened)
+  $('#fs-body').addEventListener(
+    'toggle',
+    (e) => {
+      const det = e.target
+      if (!det.classList?.contains('fs-sec') || $('#fs-search').value.trim()) return
+      if (det.open) formulaUi.open.add(det.dataset.sec)
+      else formulaUi.open.delete(det.dataset.sec)
+      try {
+        localStorage.setItem('desq-formula-open', JSON.stringify([...formulaUi.open]))
+      } catch {}
+    },
+    true,
+  )
+  $('#formula-panel').addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return
+    e.preventDefault()
+    e.stopPropagation()
+    const input = $('#fs-search')
+    if (input.value) {
+      input.value = ''
+      filterFormulas()
+      input.focus()
+    } else if (!Arrange.formulasDocked()) toggleFormulas(false)
+  })
+}
+
+// ---------------------------------------------------------------- print / PDF (B7)
+// A task or a whole set as a clean document (public/print.js) in #print-root, which replaces the page when
+// printing. The browser's print dialog also saves it as PDF; formulas stay SVG, so they are vector graphics.
+const printUi = { taskId: null, setId: null, title: '' }
+const printSetOf = () => (printUi.setId ? state.sets.find((s) => s.id === printUi.setId) || null : null)
+const radioValue = (name) => document.querySelector(`input[name="${name}"]:checked`)?.value
+
+function openPrint({ setId = null, paper = false } = {}) {
+  const taskId = setId ? null : state.current?.id || null
+  const set = setId ? state.sets.find((s) => s.id === setId) || null : taskId ? setOf(rowOf(taskId) || state.current) : null
+  if (!taskId && !set) return toast('Open a task or a set to print it.')
+  printUi.taskId = taskId
+  printUi.setId = set?.id || null
+  // "this task or the whole set" only when both make sense
+  $('#print-scope-box').classList.toggle('hidden', !(taskId && set))
+  document.querySelector(`input[name="print-scope"][value="${taskId ? 'task' : 'set'}"]`).checked = true
+  if (set) $('#print-set-label').textContent = `The whole set “${set.title || 'Untitled set'}” (${plural((set.taskIds || []).length, 'task', 'tasks')})`
+  document.querySelector(`input[name="print-mode"][value="${paper ? 'paper' : 'answers'}"]`).checked = true
+  $('#print-lang').value = contentLang(state.lang)
+  updatePrintOptions()
+  printUi.returnFocus = document.activeElement
+  $('#print-dialog').classList.remove('hidden')
+  $('#print-go').focus()
+}
+
+function closePrintDialog() {
+  $('#print-dialog').classList.add('hidden')
+  const back = printUi.returnFocus
+  printUi.returnFocus = null
+  if (back && back !== document.body && document.contains(back)) back.focus?.()
+}
+
+function updatePrintOptions() {
+  const paper = radioValue('print-mode') === 'paper'
+  const scopeSet = radioValue('print-scope') === 'set' ? printSetOf() : printUi.taskId ? setOf(rowOf(printUi.taskId)) : null
+  const hidden = Sets.gradingWaits(scopeSet)
+  const box = $('#print-grading')
+  box.disabled = paper || hidden
+  if (box.disabled) box.checked = false
+  $('#print-grading-hint').textContent = paper ? '(not on an exam paper)' : hidden ? '(hidden until the exam is submitted)' : ''
+}
+
+async function runPrint() {
+  const scope = printUi.taskId && radioValue('print-scope') !== 'set' ? 'task' : 'set'
+  const paper = radioValue('print-mode') === 'paper'
+  const withGrading = $('#print-grading').checked && !paper
+  const lang = $('#print-lang').value === 'fi' ? 'fi' : 'en'
+  const set = scope === 'set' ? printSetOf() : null
+  closePrintDialog()
+  await flushSave()
+  const ids = set ? set.taskIds || [] : [printUi.taskId]
+  const tasks = (await Promise.all(ids.map((id) => store.get(id).catch(() => null)))).filter(Boolean)
+  if (!tasks.length) return toast(set ? 'This set has no tasks to print.' : 'Could not load the task to print.')
+  const gradingHidden = Sets.gradingWaits(set || setOf(rowOf(tasks[0].id) || tasks[0]))
+  const html = Print.printDocument({ set, tasks }, { paper, withGrading, gradingHidden, lang, safe: safeHtml, rich: richText })
+  const name = set ? set.title || 'Untitled set' : tasks[0].title || 'Untitled task'
+  await printNow(html, paper ? `${name} (exam paper)` : name)
+}
+
+async function printNow(html, title) {
+  const root = $('#print-root')
+  root.innerHTML = html
+  document.body.classList.add('printing')
+  // the formulas must be loaded before the browser takes its snapshot
+  const pending = [...root.querySelectorAll('img')].filter((i) => !i.complete)
+  if (pending.length) {
+    const slow = setTimeout(() => toast(`Preparing ${plural(pending.length, 'formula', 'formulas')} for printing...`), 600)
+    const loaded = Promise.all(pending.map((i) => new Promise((r) => (i.addEventListener('load', r, { once: true }), i.addEventListener('error', r, { once: true })))))
+    await Promise.race([loaded, new Promise((r) => setTimeout(r, 20000))])
+    clearTimeout(slow)
+    if ($('#toast').textContent.startsWith('Preparing')) $('#toast').classList.add('hidden')
+  }
+  // the title is the file name the browser suggests for a PDF
+  printUi.title ||= document.title
+  document.title = title
+  window.print()
+}
+
+function endPrint() {
+  document.body.classList.remove('printing')
+  $('#print-root').innerHTML = ''
+  if (printUi.title) document.title = printUi.title
+  printUi.title = ''
+}
+
+// printing from the browser's menu without the dialog: the open task with its answer, as it is on screen
+function printFallback() {
+  if (document.body.classList.contains('printing') || !state.current || state.setView) return
+  const t = { ...state.current, title: $('#title').value.trim() || 'Untitled task', source: $('#source').value.trim(), promptHtml: state.promptHtml, promptHtmlFi: state.promptHtmlFi, answerHtml: state.answerHtml, parts: state.parts || undefined }
+  $('#print-root').innerHTML = Print.printDocument({ tasks: [t] }, { lang: contentLang(state.lang), safe: safeHtml, rich: richText })
+  document.body.classList.add('printing')
+}
+
+function bindPrint() {
+  $('#print-task').onclick = () => openPrint()
+  $('#print-set').onclick = () => state.setView && openPrint({ setId: state.setView })
+  $('#grade-set').onclick = () => state.setView && gradeSet(state.setView)
+  $('#print-close').onclick = closePrintDialog
+  $('#print-cancel').onclick = closePrintDialog
+  $('#print-go').onclick = runPrint
+  $('#print-dialog').addEventListener('change', updatePrintOptions)
+  $('#print-dialog').addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      e.stopPropagation()
+      closePrintDialog()
+    }
+  })
+  $('#print-dialog').addEventListener('click', (e) => {
+    if (e.target.id === 'print-dialog') closePrintDialog()
+  })
+  window.addEventListener('beforeprint', printFallback)
+  window.addEventListener('afterprint', endPrint)
+}
+
+// the palette's pictures: the first rule that matches an action's label gives its icon (public/icons.js)
+const ACTION_ICONS = [
+  [/^New task/, 'newTask'], [/^New set/, 'newSet'], [/^New document/, 'doc'], [/^(Today|Start)$/, 'home'], [/^Back to/, 'back'],
+  [/^Lobbies/, 'lobbies'], [/^Map/, 'map'], [/exam/i, 'exam'], [/^Connections/, 'plug'], [/^Settings/, 'sliders'],
+  [/^Sign in/, 'signin'], [/^How Desq/, 'info'], [/^Sort/, 'sort'], [/^Add or update/, 'download'], [/^Check steps/, 'steps'],
+  [/^Grade/, 'grade'], [/^Typeset/, 'typeset'], [/^Export as PDF/, 'pdf'], [/Lean/, 'lean'], [/^(Switch to|Open Assembly)/, 'space'],
+  [/^Heading/, 'heading'], [/^Next task/, 'down'], [/^Previous task/, 'up'], [/Google Drive now/, 'sync'], [/Google Drive/, 'drive'],
+  [/sidebar/, 'sidebar'], [/^Versions/, 'history'], [/^Try again/, 'retry'], [/^Duplicate/, 'copy'], [/^Review/, 'review'],
+  [/^Progress/, 'progress'], [/two planes/, 'planes'], [/^Visualize/, 'viz'], [/^Iterations/, 'numbers'], [/^Lens/, 'search'], [/trash/, 'trash'], [/^Search/, 'search'],
+  [/^Print/, 'print'], [/arrang/i, 'arrange'], [/^Keyboard/, 'keyboard'], [/formula templates/, 'templates'], [/^Insert a table/, 'table'],
+  [/^Insert a figure/, 'figure'], [/LaTeX source/, 'code'], [/scrolling/, 'scroll'], [/^Dark/, 'moon'], [/^Light/, 'sun'], [/system/, 'system'],
+]
+const actionIcon = (label) => ICONS[(ACTION_ICONS.find(([re]) => re.test(label)) || [])[1]] || ''
+// a lobby's tile in the palette: its area's colour and symbol
+const lobbyTile = (l) => ({ cls: `a-${areaOf(l.id)}${l.kind === 'purple' ? ' uni' : ''}`, glyph: glyphHtml(l.id) })
+
+function paletteCommands() {
+  const cmds = []
+  const act = (label, run, extra = {}) => cmds.push({ group: 'Actions', label, run, svg: actionIcon(label), ...extra })
+  const t = state.current
+  const viewSet = state.setView ? state.sets.find((s) => s.id === state.setView) : null
+  const set = viewSet || setOfCurrent()
+  act('New task', () => newTask(), { words: 'add create write' })
+  if (viewSet) act(`New task in “${viewSet.title || 'Untitled set'}”`, () => newTask({ setId: viewSet.id }), { words: 'add create set' })
+  act('New set', () => newSet(), { words: 'add create group sheet exam' })
+  act(showToday() ? 'Today' : 'Start', () => goHome(), { words: 'home start today plan map goal' })
+  act('Lobbies', () => openLobbies(), { words: 'lobby areas packs catalog' })
+  act('Map of the lobbies', () => palette.open({ mapMode: true }), { keys: 'Tab', words: 'map areas lobbies overview subject world' })
+  if (state.member) {
+    act('Exams', () => openExams(), { words: 'exam mock timer sitting' })
+    act('Connections: Google Drive, your Claude, GitHub', () => openConnections(), { words: 'drive google claude import export api github source' })
+    act('Settings page', () => openSettings(), { words: 'settings page theme language goal account sign out preferences' })
+  } else act('Sign in', () => openSignIn(), { words: 'sign in account google log login register create' })
+  act('Settings', () => palette.open({ settingsMode: true }), { words: 'settings preferences options theme language dark light suomi finnish layout writing account' })
+  act('How Desq works', () => openAbout(), { words: 'about help how it works privacy' })
+  if (state.tasks.some((t) => !t.packRef)) act('Sort my tasks into lobbies', () => openSort(), { words: 'sort match move lobby topic level organise' })
+  if (state.lobbyView) act('Add or update this lobby', () => addFromLobby(state.lobbyView), { words: 'add update pack lobby tasks' })
+  for (const l of [...(catalog || []), ...(ownerView() ? planned : [])]) {
+    cmds.push({ group: 'Lobbies', label: l.title, hint: [...l.courses, l.planned ? 'in the making' : ''].filter(Boolean).join(' · '), tile: lobbyTile(l), run: () => openLobby(l.id), words: `lobby ${l.courses.join(' ')} ${l.id}` })
+  }
+  if (t && !$('#check-btn').disabled) act('Check steps', () => runCheck(), { words: 'sympy verify step check' })
+  if (t && !$('#grade-btn').disabled) act('Grade answer', () => runGrade(), { words: 'grade score points claude' })
+  if (t && state.config?.canTypeset !== false) act('Typeset: LaTeX and PDF', () => TypesetUi.openTypeset(), { words: 'typeset latex tex pdf export compile layout print' })
+  if (t && state.config?.canLean) {
+    // a plain task with an approved statement starts the check; otherwise the Lean tab opens at its next step
+    const ready = !state.parts?.length && t.lean?.approvedAt && !checksHeld()
+    act(ready ? 'Verify with Lean' : 'Open the Lean tab', () => {
+      setTab('lean')
+      if (ready) leanDo(null, 'run')
+    }, { words: 'lean mathlib proof formal verify theorem' })
+  }
+  for (const otherSpace of Object.keys(SPACES).filter((x) => x !== state.space)) {
+    // "switch" stays the way between Mathematics and Physics; Assembly is opened by its name
+    act(otherSpace === 'assembly' ? 'Open Assembly, the document space' : `Switch to ${SPACE_NAME[otherSpace]}`, () => switchSpace(otherSpace), {
+      tile: { cls: `pal-space sp-${otherSpace}`, glyph: SPACE_GLYPH[otherSpace] }, words: otherSpace === 'assembly' ? 'space world assembly documents document switch' : 'space world subject mathematics physics' })
+  }
+  if (docOpen()) {
+    act('Heading: make this line a section heading', () => ribbonAction('heading'), { words: 'heading section title outline document' })
+    act('Export as PDF', () => TypesetUi.openTypeset(), { words: 'export pdf typeset document' })
+  }
+  if (inAssembly()) for (const tpl of Assembly.TEMPLATES) act(`New document: ${tpl.title}`, () => AssemblyUi.newDoc(tpl.id), { words: 'new document assembly template ' + tpl.sub })
+  const running = runningExam()
+  if (running) act(`Submit the exam “${running.title || 'Untitled set'}”`, () => submitExam(running.id), { words: 'exam submit finish' })
+  else if (set && set.mode === 'exam' && Sets.examPhase(set) === 'ready' && (set.taskIds || []).length) {
+    act(`Start the exam “${set.title || 'Untitled set'}”`, async () => {
+      if (state.setView !== set.id) await openSetAnywhere(set.id)
+      startExam()
+    }, { words: 'exam start timer' })
+  }
+  if (t && setOf(rowOf(t.id) || t)) {
+    act('Next task in the set', () => stepTask(1), { keys: 'J' })
+    act('Previous task in the set', () => stepTask(-1), { keys: 'K' })
+  }
+  if (t || viewSet) act(state.member ? 'Back to Today' : 'Back to Start', () => closeTask(), { words: 'close home empty back to the notebook' })
+  if (!$('#drive-open').classList.contains('hidden')) act('Open from Google Drive', () => openDriveBrowser(), { words: 'google drive import file pdf' })
+  if (drive.sync?.folderId && !drive.sync.disconnected) act('Sync with Google Drive now', () => runPass({ interactive: true }), { words: 'drive sync now' })
+  act(document.body.classList.contains('sidebar-collapsed') ? 'Show sidebar' : 'Hide sidebar', () => setSidebar(document.body.classList.contains('sidebar-collapsed')), { words: 'sidebar task list tasks' })
+  if (t) act('Versions of this task', () => setTab('versions'), { words: 'history undo restore earlier version' })
+  if (t) act('Try again with an empty answer', () => tryAgain(t.id), { words: 'retry practise practice copy fresh review' })
+  if (t) act('Duplicate this task', () => duplicateTask(), { words: 'copy clone' })
+  act('Review: tasks to practise again', () => openReview(), { words: 'review practise practice queue spaced repetition retry' })
+  act('Progress', () => openProgress(), { words: 'progress statistics stats average trend course issues' })
+  act('Visualize a function: two planes', () => openVisualizers('planes'), { words: 'visualizer visualizers complex function plot graph mapping conformal grid map planes transformation picture' })
+  act('Lens: a small visualizer over the page', () => lensNow().toggle(), { words: 'lens floating visualizer small panel phase portrait map iterate overlay complex' })
+  act('Iterations and fractals', () => openVisualizers('iter'), { words: 'visualizer iteration iterate fractal mandelbrot julia newton orbit gpu graphics card recursion sequence dynamics chaos' })
+  act('Sequences: cobweb and bifurcation', () => openVisualizers('seq'), { words: 'visualizer sequence recursion recursive cobweb staircase bifurcation logistic fixed point cycle period chaos x_{n+1}' })
+  act('Power series in their disc', () => openVisualizers('series'), { words: 'visualizer series power taylor maclaurin partial sum radius convergence disc geometric exp' })
+  act('Visualize a function: phase portrait', () => openVisualizers('phase'), { words: 'visualizer visualizers complex function plot graph domain colouring coloring phase portrait zeros poles picture' })
+  act(lookLocked() ? 'Unlock the visualizer look: follow light and dark' : `Lock the visualizer look: ${getLook() === 'night' ? 'Night' : 'Paper'}`, () => setLookLock(!lookLocked()), { words: 'visualizer look paper night lock unlock theme dark light pictures fractal' })
+  act('Open the trash', () => openTrash(), { words: 'deleted restore bin trash undo' })
+  act('Search in content', () => openSearch(''), { keys: '/', words: 'find statement answer guidelines filter course score' })
+  if (t || viewSet) {
+    act(viewSet ? 'Print this set' : 'Print this task', () => openPrint({ setId: viewSet?.id || null }), { keys: `${modKey()}+P`, words: 'print pdf paper save' })
+    act('Print as exam paper', () => openPrint({ setId: viewSet?.id || null, paper: true }), { words: 'print pdf paper exam statements no answers' })
+  }
+  act(Arrange.isArranging() ? 'Done arranging the layout' : 'Arrange the layout', () => Arrange.toggle(), { words: 'arrange layout panels panel sidebar dock docks resize width column widgets move tabs edit look' })
+  act('Keyboard shortcuts', () => palette.openSheet(), { keys: '?', words: 'help keys' })
+  act(mathBarOn() ? 'Hide the formula templates (roots, fractions, matrices)' : 'Show the formula templates (roots, fractions, matrices)', () => setFormulaPart(MATH_BAR_KEY, !mathBarOn()), {
+    words: 'formula toolbar latex commands command bar buttons templates matrix matrices rows cases sqrt frac integral limit symbols math editor view',
+  })
+  if (t) for (const shape of TableGrid.SHAPES) act(`Insert a table: ${shape.name}`, () => insertTable(shape.id), { words: 'table array grid rows columns lines taulukko synthetic division horner sign chart merkkikaavio values matrix' })
+  if (t) act('Insert a figure', () => insertFigure(), { words: 'figure drawing diagram force free-body circuit ray graph wave kuvio piirros voimakuvio kytkentä' })
+  act(latexSourceOn() ? 'Hide the LaTeX source of formulas' : 'Show the LaTeX source of formulas', () => setFormulaPart(LATEX_SOURCE_KEY, !latexSourceOn()), {
+    words: 'formula latex source code column text field raw view commands',
+  })
+  act(freeScrollOn() ? 'Free scrolling off: the task ends at its end' : 'Free scrolling: scroll the task past its end', () => setFreeScroll(!freeScrollOn()), {
+    words: 'scroll scrolling free past end overscroll middle centre center typewriter room space below guidelines',
+  })
+  const theme = themeChoice()
+  if (theme !== 'dark') act('Dark theme', () => setTheme('dark'), { words: 'theme dark night mode colours colors appearance' })
+  if (theme !== 'light') act('Light theme', () => setTheme('light'), { words: 'theme light day mode colours colors appearance' })
+  if (theme !== 'system') act('Theme: follow the system', () => setTheme('system'), { words: 'theme system auto automatic dark light mode appearance' })
+  // the toggles (public/arrange.js): TeX beside, Focus, the formula sheet, the statement's language, two spaces,
+  // the marking guidelines; each can be pinned to the top bar or the Quick actions panel
+  cmds.push(...Arrange.commands())
+
+  const setTitle = (id) => state.sets.find((s) => s.id === id)?.title || ''
+  const tasks = [...state.tasks].sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))
+  for (const x of tasks) {
+    const st = x.setId ? setTitle(x.setId) : ''
+    cmds.push({ group: 'Tasks', svg: ICONS.task, label: x.title || 'Untitled task', hint: [x.subject, st].filter(Boolean).join(' · '), words: [x.source, st, x.subject].filter(Boolean).join(' '), run: () => openTaskAnywhere(x.id) })
+  }
+  for (const s of state.sets) {
+    const n = (s.taskIds || []).length
+    cmds.push({ group: 'Sets', svg: ICONS.set, label: s.title || 'Untitled set', hint: ['Set', s.course, plural(n, 'task', 'tasks'), s.mode === 'exam' ? 'exam' : ''].filter(Boolean).join(' · '), words: [s.course, s.subject, s.description].filter(Boolean).join(' '), run: () => openSetAnywhere(s.id) })
+  }
+  // every topic of every lobby (found by typing; the empty palette shows the lobbies themselves above)
+  for (const l of catalog || []) {
+    for (const tp of l.topics) cmds.push({ group: 'Topics', tile: lobbyTile(l), label: `${l.title} › ${tp.title}`, hint: 'Topic', run: () => enterTopic(l.id, tp.id), words: `topic lobby ${l.id} ${tp.id}` })
+  }
+  return cmds
+}
+
+async function switchSpace(space) {
+  if (space === state.space) return
+  depart()
+  setSpace(space)
+  if (state.current && spaceOf(state.current.subject) !== state.space) closeTask()
+  else if (state.view === 'empty') renderHome()
+  renderList()
+}
+// the spaces' signs, as in the header's switch
+const SPACE_GLYPH = { math: '∂', physics: 'ħ', assembly: '¶' }
+
+// touch screens: no page zoom (touch.css). Safari ignores user-scalable=no, so its pinch gestures are cancelled here;
+// canvases that zoom themselves use pointer events, which this leaves alone.
+for (const t of ['gesturestart', 'gesturechange']) document.addEventListener(t, (e) => e.preventDefault(), { passive: false })
+
+// ---- motion: the system's choice, or calm (almost no movement) for this browser (style: html.dq-still in polish.css)
+const MOTION_KEY = 'desq-motion'
+const stillOn = () => pref(MOTION_KEY) === 'still'
+function applyMotion() {
+  document.documentElement.classList.toggle('dq-still', stillOn())
+}
+
+// ⌘K Settings: every setting of the app, grouped, each with its control (public/palette.js). The same switches as the
+// Settings page, the quick actions and the header, so a change anywhere shows everywhere.
+function paletteSettings(scope = 'palette') {
+  const page = scope === 'page'
+  const q = Object.fromEntries(Arrange.quickStates().map((it) => [it.id, it]))
+  const sw = (on, set) => ({ type: 'switch', on: Boolean(on), set })
+  const quick = (id) => sw(q[id]?.on, () => Arrange.runQuick(id))
+  const inTask = 'Open a task to use this'
+  const member = Boolean(state.member)
+  const who = String(state.config?.user || '')
+  const sections = [
+    {
+      id: 'look', title: 'Look and language', svg: ICONS.sun,
+      rows: [
+        { id: 'theme', label: 'Theme', desc: 'Light, dark, or as the system is set', svg: ICONS.moon, words: 'dark light night mode appearance colours colors',
+          control: { type: 'seg', value: themeChoice(), set: (v) => setTheme(v), options: [['system', 'System', ICONS.system], ['light', 'Light', ICONS.sun], ['dark', 'Dark', ICONS.moon]] } },
+        { id: 'vizlook', label: 'Lock the visualizer look', desc: lookLocked() ? `The pictures stay ${getLook() === 'night' ? 'Night' : 'Paper'} in light and dark` : 'Off: Paper in light, Night in dark. On: the look of now stays', svg: ICONS.moon, words: 'visualizer look paper night lock theme dark light pictures fractals lens',
+          control: sw(lookLocked(), (on) => setLookLock(on)) },
+        { id: 'lang', label: 'Language', desc: 'Menus, task statements and the grader’s feedback', svg: ICONS.lang, words: 'suomi finnish english kieli language translate',
+          // ⌘K shows the two written by hand (and the one of now); its commands and the menu have them all
+          control: page ? { type: 'menu', menu: 'lang-menu', value: langName(state.lang) } : { type: 'seg', value: state.lang, set: (v) => setLang(v), options: langs().filter((l) => !l.auto || l.id === state.lang).map((l) => [l.id, l.name]) } },
+        { id: 'space', label: 'Space', desc: 'Mathematics, Physics, or Assembly for documents', svg: ICONS.space, words: 'mathematics physics assembly world subject switch',
+          control: { type: 'seg', value: state.space, set: (v) => switchSpace(v), options: Object.keys(SPACES).map((k) => [k, SPACE_NAME[k]]) } },
+        { id: 'motion', label: 'Calm motion', desc: 'Turn off the animations of panels, cards and headers', svg: ICONS.motion, words: 'animation animations motion reduce reduced still calm',
+          control: sw(stillOn(), (on) => { setPref(MOTION_KEY, on ? 'still' : ''); applyMotion() }) },
+      ],
+    },
+    {
+      id: 'layout', title: 'Layout', svg: ICONS.layout,
+      rows: [
+        { id: 'sidebar', label: 'Sidebar', desc: 'The views, the notebook and Connected on the left', svg: ICONS.sidebar, words: 'sidebar side panel left task list',
+          control: sw(!document.body.classList.contains('sidebar-collapsed'), (on) => setSidebar(on)) },
+        { id: 'focus', label: 'Focus', desc: 'Hide both side panels while you write', svg: ICONS.focus, words: 'zen full width distraction', control: quick('focus') },
+        { id: 'sheet', label: 'Formula sheet', desc: 'The formulas and tables beside the task (F)', svg: ICONS.sheet, words: 'maol taulukko constants tables', control: quick('sheet') },
+        { id: 'arrange', label: 'Arrange the layout', desc: 'Panel sizes, docks, icons only, quick actions', svg: ICONS.arrange, words: 'panels resize widths docks widgets pin quick actions top bar',
+          control: { type: 'go', label: 'Arrange', run: () => Arrange.toggle() }, off: Arrange.isArranging() ? '' : matchMedia('(min-width: 1281px)').matches ? '' : 'Needs a window wider than 1280 px' },
+        { id: 'perlobby', label: 'Layout per lobby', desc: 'Each lobby keeps its own arrangement. Off: one layout for each of Mathematics, Physics and Assembly', svg: ICONS.layout, words: 'arrange layout lobby own per world space wrench',
+          control: sw(Arrange.perLobby(), (on) => { setPref(Arrange.PER_LOBBY_KEY, on ? '1' : ''); Arrange.rescope() }) },
+      ],
+    },
+    {
+      id: 'writing', title: 'Writing', svg: ICONS.pen,
+      rows: [
+        { id: 'space2', label: 'Two spaces open a formula', desc: 'And two spaces in a formula close it. Ctrl+E works either way', svg: ICONS.twoSpaces, words: 'double space typing shortcut ctrl e', control: quick('space') },
+        { id: 'templates', label: 'Formula templates', desc: 'Roots, fractions, matrices and cases above the editor', svg: ICONS.templates, words: 'toolbar buttons matrix sqrt frac symbols',
+          control: sw(mathBarOn(), (on) => setFormulaPart(MATH_BAR_KEY, on)) },
+        { id: 'latexsrc', label: 'LaTeX source of formulas', desc: 'The code field under an open formula', svg: ICONS.code, words: 'latex source code field raw',
+          control: sw(latexSourceOn(), (on) => setFormulaPart(LATEX_SOURCE_KEY, on)) },
+        { id: 'tex', label: 'TeX beside the answer', desc: 'The answer and its LaTeX side by side', svg: ICONS.code, words: 'latex side by side split mirror', control: quick('tex'), off: q.tex?.avail ? '' : inTask },
+        { id: 'scroll', label: 'Free scrolling', desc: 'Scroll a task past its end, so the line you write sits mid-screen', svg: ICONS.scroll, words: 'scroll overscroll typewriter end',
+          control: sw(freeScrollOn(), (on) => setFreeScroll(on)) },
+      ],
+    },
+    {
+      id: 'tasks', title: 'Tasks and goals', svg: ICONS.target,
+      rows: [
+        { id: 'guide', label: 'Marking guidelines', desc: 'Show them open under the task', svg: ICONS.steps, words: 'rubric points answer key', control: quick('guide'), off: q.guide?.avail ? '' : inTask },
+        ...(member
+          ? [{ id: 'goal', label: 'Weekly goal', desc: 'Graded tasks a week, shown on Today', svg: ICONS.target, words: 'goal week target plan',
+              control: { type: 'step', value: weeklyGoal(), min: 1, max: 200, unit: 'a week', set: (n) => { setPref(GOAL_KEY, String(n)); if (state.view === 'empty') renderHome() } } }]
+          : []),
+        ...(page
+          ? []
+          : [
+              { id: 'review', label: 'Review', desc: 'Tasks to practise again', svg: ICONS.review, control: { type: 'go', run: () => openReview() } },
+              { id: 'progress', label: 'Progress', desc: 'Levels, lobbies and the most frequent issues', svg: ICONS.progress, control: { type: 'go', run: () => openProgress() } },
+            ]),
+      ],
+    },
+    ...(member
+      ? [
+          {
+            id: 'reminders', title: 'Reminders', svg: ICONS.bell,
+            rows: (() => {
+              const p = nudgePrefs()
+              return [
+                { id: 'nudges', label: 'Quiet notes', desc: p.on ? 'A quiet note on Today when something is worth a look. Never a pop-up, never a sound' : 'Off. Turn on for a quiet note on Today when something is worth a look', svg: ICONS.bell, words: 'reminders notes notifications nudges review remind',
+                  control: sw(p.on, (on) => setNudgePrefs({ on })) },
+                ...(p.on
+                  ? [
+                      { id: 'nudge-where', sub: true, label: 'Where', desc: 'A line on Today, or also a notification from the browser', svg: ICONS.bell, words: 'notification browser device system',
+                        control: { type: 'seg', value: p.device ? 'device' : 'desq', set: (v) => setNudgeDevice(v === 'device'), options: [['desq', 'In Desq'], ['device', 'Also this device']] } },
+                      { id: 'nudge-when', sub: true, label: 'When', desc: 'The note waits for this part of the day', svg: ICONS.bell, words: 'morning afternoon evening time',
+                        control: { type: 'seg', value: p.when, set: (v) => setNudgePrefs({ when: v }), options: [['any', 'Any time'], ['morning', 'Morning'], ['afternoon', 'Afternoon'], ['evening', 'Evening']] } },
+                      { id: 'nudge-often', sub: true, label: 'How often', desc: '"Not today" always quiets it until tomorrow', svg: ICONS.bell, words: 'daily weekly often',
+                        control: { type: 'seg', value: p.often, set: (v) => setNudgePrefs({ often: v }), options: [['daily', 'Daily'], ['weekly', 'Weekly']] } },
+                    ]
+                  : []),
+              ]
+            })(),
+          },
+        ]
+      : []),
+    ...(page
+      ? [
+          {
+            id: 'data', title: 'Data and resets', svg: ICONS.download,
+            rows: [
+              { id: 'trash', label: 'Trash', desc: 'Deleted tasks and sets, to restore', svg: ICONS.trash, control: { type: 'go', label: 'Open', run: () => openTrash() }, words: 'deleted restore bin' },
+              ...(member && drive.sync?.folderId && !drive.sync.disconnected ? [{ id: 'sync', label: 'Sync with Google Drive now', desc: 'Desq syncs by itself; this runs a pass at once', svg: ICONS.sync, control: { type: 'go', label: 'Sync', run: () => runPass({ interactive: true }) }, words: 'drive google sync' }] : []),
+              { id: 'layout0', label: 'Reset the layout', desc: 'Panel sizes and places back to the default; pins stay', svg: ICONS.layout, control: { type: 'go', label: 'Reset', run: () => Arrange.resetLayout() }, words: 'arrange layout default panels widths' },
+              { id: 'prefs0', label: 'Reset settings in this browser', desc: 'Theme, language, writing and layout choices back to the defaults', svg: ICONS.retry, words: 'defaults reset clear preferences',
+                control: { type: 'go', label: 'Reset', run: () => resetPrefs() } },
+            ],
+          },
+        ]
+      : [
+          {
+            id: 'more', title: 'Account and app', svg: ICONS.user,
+            rows: [
+              { id: 'page', label: 'Settings', desc: 'Account, data and resets, and about Desq', svg: ICONS.sliders, control: { type: 'go', run: () => openSettings() }, words: 'account sign out preferences about privacy github licences' },
+              { id: 'keys', label: 'Keyboard shortcuts', desc: 'Every key, on one sheet', svg: ICONS.keyboard, control: { type: 'go', keys: '?', run: () => palette.openSheet() } },
+            ],
+          },
+        ]),
+  ]
+  // what needs a wide window is not offered on a phone
+  if (isPhone()) for (const sec of sections) sec.rows = sec.rows.filter((r) => !['sidebar', 'focus', 'arrange', 'perlobby', 'tex'].includes(r.id))
+  return sections
+}
+// every look-and-feel choice of this browser back to the default (not the notebook, not the sign-in)
+const PREF_KEYS = ['desq-theme', 'desq-viz-look', 'desq-viz-look-lock', 'desq-viz-gpu', 'desq-lang', 'desq-motion', 'desq-double-space', 'desq-free-scroll', 'desq-templates', 'desq-latex-source', 'desq-source-side', 'desq-sidebar', 'desq-goal', 'desq-formula-open', 'desq-nudges', 'desq-nudges-quiet']
+function resetPrefs() {
+  if (!confirm('Reset the settings of this browser? Theme, language, writing and layout choices go back to the defaults. Your tasks stay as they are.')) return
+  for (const k of PREF_KEYS) setPref(k, '')
+  Arrange.resetLayout()
+  location.reload()
+}
+// a value in this browser's storage ('' takes it away)
+function setPref(key, v) {
+  try {
+    if (v) localStorage.setItem(key, v)
+    else localStorage.removeItem(key)
+  } catch {}
+}
+
+function shortcutList() {
+  const m = modKey()
+  return [
+    [`${m}+K`, 'Command palette: open a task or set, or run a command'],
+    ['?', 'This list'],
+    ['/', 'Search in statements, answers and guidelines'],
+    ['F', 'Open or close the formula sheet'],
+    [`${m}+P`, 'Print the task or set, or save it as PDF'],
+    ['Space Space', 'While writing: open a formula. In the formula: close it and carry on writing'],
+    ['Ctrl+E', 'New formula in the editor, or close the open one'],
+    ['Tab', 'In the editor: center the line for a key result, or put it back to the left'],
+    [`${m}+S`, 'Save now (Desq also saves by itself)'],
+    ['J / Ctrl+→', 'Next task in the set'],
+    ['K / Ctrl+←', 'Previous task in the set'],
+    ['Alt+↑ / Alt+↓', 'Move a task up or down in its set'],
+    [`${m}+click / Shift+click`, 'Select several tasks in the sidebar'],
+    [`${m}+Z / Ctrl+Z`, 'Undo in the answer, statement or open formula; elsewhere, the last action, right after it'],
+    [`${m}+Shift+Z / Ctrl+Y`, 'Redo in the answer, statement or open formula'],
+    [`${m}+A`, 'In a formula: select the formula. Again: the whole answer'],
+    [`${m}+C`, 'Copy: a formula as LaTeX, text with its formulas as $LaTeX$'],
+    ['Esc', 'Close the palette or a dialog'],
+  ]
+}
+
+// the palette's Map: every area of the space and its lobbies, the one you are in marked
+function paletteMap() {
+  if (!catalog) {
+    loadCatalog().then(() => palette.isOpen() && palette.refreshMap()).catch(() => {})
+    return '<p class="muted pm-wait">Loading the map…</p>'
+  }
+  const areas = spaceAreas()
+  const n = areas.reduce((a, x) => a + x.lobbies.length, 0)
+  if (!n) return `<p class="muted pm-wait">There are no ${SPACE_NAME[state.space].toLowerCase()} lobbies yet.</p>`
+  const set = state.setView ? state.sets.find((s) => s.id === state.setView) : setOfCurrent()
+  const here = state.lobbyView || set?.lobby || null
+  return `<div class="pm-head"><span class="eyebrow">${esc(SPACE_NAME[state.space])} · ${plural(areas.length, 'area', 'areas')} · ${plural(n, 'lobby', 'lobbies')}</span><p class="legend map-legend" aria-hidden="true"><span><i></i>not started</span><span><i class="c2"></i>under way</span><span><i class="c3"></i>done</span></p></div>${mapHtml({ here })}`
+}
+const palette = createPalette({ commands: paletteCommands, shortcuts: shortcutList, map: paletteMap, pickLobby: (id) => openLobby(id), settings: paletteSettings })
+
+function bindPalette() {
+  $('#palette-kbd').textContent = `${modKey()} K`
+  $('#palette-btn').title = `Search tasks, lobbies and commands (${modKey()}+K)`
+  $('#palette-btn').onclick = () => palette.open()
+  // capture: works inside the editors too
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        e.stopPropagation()
+        palette.open()
+      } else if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'p' && (state.current || state.setView) && !palette.isOpen()) {
+        // Ctrl+P: the print dialog of Desq (task or set, answers or exam paper) instead of printing the page
+        e.preventDefault()
+        e.stopPropagation()
+        openPrint({ setId: state.setView || null })
+      } else if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey && !typing(document.activeElement) && !palette.isOpen()) {
+        e.preventDefault()
+        palette.openSheet()
+      } else if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !typing(document.activeElement) && !palette.isOpen()) {
+        e.preventDefault()
+        openSearch(state.query)
+      } else if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey && !typing(document.activeElement) && !palette.isOpen()) {
+        e.preventDefault()
+        toggleFormulas()
+      }
+    },
+    true,
+  )
+}
+
+function bindShell() {
+  // the logo goes home; a modified click opens a new tab as usual
+  $('#home-link').addEventListener('click', (e) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return
+    e.preventDefault()
+    setSpaceMenu(false)
+    goHome()
+  })
+  // the space switch: in the logo's menu, and in the sidebar on phones
+  document.querySelectorAll('.spaces').forEach((g) => g.addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-space]')
+    if (!b || b.dataset.space === state.space) return
+    depart()
+    setSpace(b.dataset.space)
+    // leave a task from the other space so each space only shows its own work
+    if (state.current && spaceOf(state.current.subject) !== state.space) closeTask()
+    else if (state.view === 'empty') renderHome()
+    else if (state.lobbiesView) renderLobbies()
+    else if (state.examsView) renderExams()
+    else if (state.progressView) renderProgress()
+    renderList()
+  }))
+  setupSpaceMenu()
+  // pages that open out of what was pressed (public/morph.js); no browser zoom, no select-all outside writing
+  Morph.init({ where: () => ({ view: state.view === 'empty' ? 'home' : state.view, lobby: state.lobbyView, topic: state.lobbyTopic, set: state.setView }) })
+  Morph.keepStill()
+  // the sidebar's views (links with a hash follow by themselves; the home link is a button)
+  $('#side-nav').addEventListener('click', (e) => {
+    const a = e.target.closest('[data-nav]')
+    if (!a || e.metaKey || e.ctrlKey || e.shiftKey) return
+    if (a.dataset.nav === 'home') {
+      e.preventDefault()
+      goHome()
+    } else if (isPhone() && routeOfLink(a) === here()) setSidebar(false)
+  })
+  $('#sidebar').addEventListener('click', (e) => {
+    // a link in the sidebar to where you are already: the overlay still closes
+    const a = e.target.closest('a[href]')
+    if (a && isPhone() && routeOfLink(a) != null && routeOfLink(a) === here()) setSidebar(false)
+  })
+  $('#side-scrim').onclick = () => setSidebar(false)
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return
+    if (!$('#signin-dialog').classList.contains('hidden')) return closeSignIn()
+    if (isPhone() && !document.body.classList.contains('sidebar-collapsed')) {
+      setSidebar(false)
+      $('#sidebar-toggle').focus()
+    }
+  })
+  // a task on a phone: its own bar leads back to where the task belongs (its set, Review, or the home of the space)
+  $('#task-back').onclick = () => {
+    const t = state.current
+    if (t && state.review && (reviewBlind(t) || state.review.revealed === t.id)) return openReview()
+    const set = t && setOf(rowOf(t.id) || t)
+    set ? openSetView(set.id) : closeTask()
+  }
+  placeSaveState()
+  // Lobbies on a phone: the areas as a row of names, each leading to its place on the page
+  $('#lobby-grid').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-area-jump]')
+    if (!b) return
+    $(`#lobby-grid .asec.a-${CSS.escape(b.dataset.areaJump)}`)?.scrollIntoView({ block: 'start', behavior: motionOk() ? 'smooth' : 'auto' })
+  })
+  // the phone tab bar
+  $('#tabbar').addEventListener('click', (e) => {
+    const a = e.target.closest('[data-tb]')
+    if (!a) return
+    if (a.dataset.tb === 'tasks') return setSidebar(document.body.classList.contains('sidebar-collapsed'))
+    const drawer = !document.body.classList.contains('sidebar-collapsed')
+    // the tab you are on, tapped again: back to its top, as in an app (and the drawer closes)
+    if (a.classList.contains('on') && !state.current && !state.setView && !(a.dataset.tb === 'lobbies' && state.lobbyView)) {
+      e.preventDefault()
+      if (drawer) return setSidebar(false)
+      scroller().scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+      return
+    }
+    if (drawer) setSidebar(false)
+    if (a.dataset.tb === 'home') {
+      e.preventDefault()
+      // Today opens where it was left (the logo still goes to its top)
+      closeTask()
+    }
+  })
+  // the drawer follows the finger, and the bottom bars step aside while the keyboard is up (touchnav.js)
+  TouchNav.init({ phone: isPhone, setSidebar })
+  window.matchMedia(PHONE_Q).addEventListener?.('change', (e) => {
+    // across the breakpoint: the overlay starts closed, the desktop column comes back as it was
+    let open = true
+    try {
+      open = localStorage.getItem('desq-sidebar') !== '0'
+    } catch {}
+    document.body.classList.toggle('sidebar-collapsed', e.matches || !open)
+    syncSidebarToggle()
+    placeSaveState()
+    tintBrowserBar()
+  })
+  // sign in: the header, the sidebar note, the grade's note, Settings
+  for (const id of ['#signin-top', '#signin-open', '#signin-settings']) $(id).onclick = () => openSignIn()
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('[data-signin]')) openSignIn()
+  })
+  $('#signin-close').onclick = closeSignIn
+  $('#signin-later').onclick = closeSignIn
+  $('#signin-dialog').addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) closeSignIn()
+  })
+  // the task: phone tabs, the ribbon
+  $('#phone-tabs').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ptab]')
+    if (b) setPhoneTab(b.dataset.ptab)
+  })
+  $('#phone-tabs').addEventListener('keydown', (e) => {
+    const order = ['answer', 'steps', 'grade']
+    const i = order.indexOf(document.body.dataset.ptab)
+    const j = e.key === 'ArrowRight' ? (i + 1) % 3 : e.key === 'ArrowLeft' ? (i + 2) % 3 : -1
+    if (j < 0) return
+    e.preventDefault()
+    setPhoneTab(order[j])
+    $(`#phone-tabs [data-ptab="${order[j]}"]`).focus()
+  })
+  $('#ribbon').addEventListener('mousedown', (e) => {
+    // the editor keeps its caret while a ribbon button is pressed
+    if (e.target.closest('[data-rb]')) e.preventDefault()
+  })
+  $('#ribbon').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-rb]')
+    if (b) ribbonAction(b.dataset.rb)
+  })
+  // on a phone the same formula button stands beside Check and Grade, under the thumb
+  $('#act-formula').addEventListener('mousedown', (e) => e.preventDefault())
+  $('#act-formula').onclick = () => ribbonAction('formula')
+  // the Grade tab's bar follows what the tab shows
+  new MutationObserver(renderGradeBar).observe($('#tab-grade'), { childList: true })
+  $('#gb-try').onclick = () => state.current && tryAgain(state.current.id)
+  $('#gb-next').onclick = (e) => (e.currentTarget.dataset.next ? moveOn() : runGrade())
+  $('#score-line').addEventListener('click', (e) => e.target.closest('#move-on') && moveOn())
+  $('#copy-link').onclick = copyTaskLink
+  $('#save-image').onclick = saveAsImage
+  $('#rb-print').onclick = () => openPrint()
+  $('#rb-typeset').onclick = () => TypesetUi.openTypeset()
+  TypesetUi.init({
+    store: () => store,
+    task: () => state.current,
+    flushSave,
+    lang: () => contentLang(state.lang),
+    toast,
+    confirm: (title, text, yes) => askConfirm({ title, text, no: 'Cancel', yes }),
+    // a visitor's free typesets: what the server said last, else the day's allowance
+    quota: () => (store.kind === 'browser' ? `${state.freeTypesetsLeft ?? state.config?.freeTypesetsPerDay ?? 3} free typesets left today · sign in for more` : ''),
+    onTypeset: (id, typeset) => {
+      if (state.current?.id === id) state.current.typeset = typeset
+    },
+  })
+  AssemblyUi.init({
+    store: () => store,
+    tasks: () => state.tasks,
+    current: () => (docOpen() ? state.current : null),
+    answerHtml: () => state.answerHtml,
+    editor: () => $('#answer-host').querySelector('.rich-text-editor'),
+    history: (el) => EditHistory.historyFor(el),
+    openTask,
+    loadTasks,
+    flushSave,
+    scheduleSave,
+    driveChanged: () => driveChanged(),
+    toast,
+    renderHead: () => renderTaskHead(),
+    lang: () => contentLang(state.lang),
+    formulaSrc: (tex) => `${BASE}/math.svg?latex=${encodeURIComponent(tex)}`,
+    openTypeset: () => TypesetUi.openTypeset(),
+    safeHtml: (html) => safeHtml(html),
+    fmtDate,
+    isPhone: () => tabsLayout(),
+    showAnswer: () => tabsLayout() && setPhoneTab('answer'),
+    lockMain: (on) => ($('#main').inert = on),
+    examSet: (id) => state.sets.find((x) => x.id === id && x.mode === 'exam') || null,
+    openSet: (id) => openSetView(id),
+    makeExam: (doc, tasks) => examFromPaper(doc, tasks),
+  })
+  $('#rb-dup').onclick = () => duplicateTask()
+  badgeSize?.observe($('#answer-host'))
+  // a locked line does not open, whatever asks (a click, the keyboard, find-in-page)
+  $('#guidelines-block > summary').addEventListener('click', (e) => {
+    if ($('#guidelines-block').classList.contains('locked')) e.preventDefault()
+  })
+  $('#guidelines-block').addEventListener('toggle', (e) => {
+    if (e.target.open && e.target.classList.contains('locked')) e.target.open = false
+    else if (e.target.open) markGuidelinesSeen()
+    Arrange.refresh()
+  })
+  $('#task-details').addEventListener('toggle', (e) => {
+    try {
+      localStorage.setItem('desq-details', e.target.open ? '1' : '0')
+    } catch {}
+  })
+  // the head follows its fields
+  for (const id of ['max-points', 'source', 'subject']) $('#' + id).addEventListener('input', () => renderTaskHead())
+  $('#title').addEventListener('input', () => renderCrumb())
+  // the home: Start's buttons and ready tasks, Today's plan and map
+  $('#home-body').addEventListener('click', (e) => {
+    const me = e.target.closest('[data-me]')
+    if (me) return toggleMe(me.dataset.me === 'open')
+    const nb = e.target.closest('[data-nudge]')
+    if (nb) return onNudge(nb.dataset.nudge)
+    // the Visualizers window: a tile opens its visualizer
+    const vz = e.target.closest('[data-viz-open]')
+    if (vz) return openVisualizers(vz.dataset.vizOpen)
+    if (e.target.id === 'me-sheet') return toggleMe(false)
+    const el = e.target.closest('[data-home-act],[data-ready],[data-open-task],[data-review],[data-try],[data-open-set],[data-open-lobby],[data-add-set]')
+    if (!el || e.metaKey || e.ctrlKey || e.shiftKey) return
+    e.preventDefault()
+    const d = el.dataset
+    if (d.homeAct === 'blank') return newTask()
+    if (d.homeAct === 'sample') {
+      const r = startUi.ready[0]
+      return r ? openPackTask(r.lobby.id, r.t.packRef) : newTask()
+    }
+    if (d.ready != null) {
+      const r = startUi.ready[Number(d.ready)]
+      if (!r) return
+      el.setAttribute('aria-busy', 'true')
+      return openPackTask(r.lobby.id, r.t.packRef).finally(() => el.removeAttribute('aria-busy'))
+    }
+    if (d.openTask) return enterTask(d.openTask)
+    if (d.review) return startReview(d.review)
+    if (d.try) return tryAgain(d.try)
+    if (d.openSet) return enterSet(d.openSet)
+    if (d.openLobby) {
+      const [lid, tid] = d.openLobby.split('/')
+      return enterTopic(lid, tid)
+    }
+    if (d.addSet) {
+      const [lid, tid, level, setNo] = d.addSet.split('|')
+      return addFromLobby(lid, { topic: tid, level, setNo: Number(setNo) || 1 })
+    }
+  })
+  $('#home-body').addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && $('#me-sheet') && !$('#me-sheet').hidden) {
+      e.stopPropagation()
+      toggleMe(false)
+    }
+  })
+  bindPages()
+}
+
+function bind() {
+  bindShell()
+  bindExam()
+  bindPalette()
+  bindTheme()
+  applyMotion()
+  bindFormulas()
+  bindPrint()
+  bindSaving()
+  // touch screens have no Ctrl+E and no hover: the hints name the editor's formula button and taps instead
+  bindDoubleSpace()
+  bindFreeScroll()
+  if (touchOnly()) $('.fs-help').textContent = 'Tap a formula to copy it, then paste it into an answer.'
+  $('#prompt-hint').textContent = `Paste or write the task statement. ${formulaKeyHint()}`
+  $('#sidebar-toggle').onclick = () => setSidebar(document.body.classList.contains('sidebar-collapsed'))
+  $('#new-task').onclick = () => newTask()
+  $('#new-task-2').onclick = () => newTask()
+  $('#sort-open').onclick = () => openSort()
+  $('#sort-go').onclick = () => runSort()
+  $('#sort-cancel').onclick = closeSort
+  $('#sort-close').onclick = closeSort
+  $('#sort-dialog').addEventListener('keydown', (e) => e.key === 'Escape' && closeSort())
+  // a card or a map lobby opens its lobby; "Continue" opens its set
+  $('#lobby-grid').onclick = (e) => {
+    if (e.metaKey || e.ctrlKey) return
+    const next = e.target.closest('[data-set]')
+    if (next) {
+      e.preventDefault()
+      return enterSet(next.dataset.set)
+    }
+    // a lobby card is a still panel: only the links inside it open things
+    const tp = e.target.closest('[data-lobby-topic]')
+    if (tp) {
+      e.preventDefault()
+      const [lid, tid] = tp.dataset.lobbyTopic.split('/')
+      return enterTopic(lid, tid)
+    }
+    const a = e.target.closest('[data-lobby-open],[data-map-lobby]')
+    if (!a) return
+    e.preventDefault()
+    openLobby(a.dataset.lobbyOpen || a.dataset.mapLobby)
+  }
+  for (const b of document.querySelectorAll('#lobbies-mode [data-mode]')) {
+    b.onclick = () => {
+      try {
+        localStorage.setItem('desq-lobbies-view', b.dataset.mode)
+      } catch {}
+      renderLobbies()
+    }
+  }
+  $('#lobby-view').onclick = (e) => {
+    if (e.target.closest('[data-lintro]') && state.lobbyView) {
+      loadLobby(state.lobbyView).then((l) => lobbyIntro(l, Lit.toneOf(l.id, { space: state.space, uni: l.kind === 'purple' })))
+      return
+    }
+    const more = e.target.closest('[data-intro-more]')
+    if (more) {
+      const open = $('#lobby-intro').classList.toggle('open')
+      more.setAttribute('aria-expanded', String(open))
+      more.textContent = open ? 'Less about this lobby' : 'About this lobby'
+      return
+    }
+    const el = e.target.closest('[data-home],[data-lopen],[data-ladd],[data-ladd-topic],[data-yo-exam]')
+    if (!el) return
+    e.preventDefault()
+    if (el.dataset.yoExam) return yoExam(el.dataset.yoExam)
+    if (el.dataset.home != null) return openLobbies()
+    if (el.dataset.lopen) return openSetView(el.dataset.lopen)
+    const opts = {}
+    if (el.dataset.laddTopic) opts.topic = el.dataset.laddTopic
+    if (el.dataset.laddLevel) Object.assign(opts, { level: el.dataset.laddLevel, setNo: Number(el.dataset.laddSetno) || 1 })
+    addFromLobby(state.lobbyView, opts)
+  }
+  for (const id of ['#set-crumbs', '#set-nav-crumbs']) {
+    $(id).onclick = (e) => {
+      const a = e.target.closest('[data-lobby-link]')
+      if (!a) return
+      e.preventDefault()
+      const [lid, tid] = a.dataset.lobbyLink.split('/')
+      lid ? openLobby(lid, tid || null) : openLobbies()
+    }
+  }
+  $('#new-set').onclick = newSet
+  $('#task-list').onclick = (e) => {
+    const empty = e.target.closest('[data-empty]')?.dataset.empty
+    if (empty === 'courses') {
+      state.course = ''
+      return renderList()
+    }
+    if (empty === 'clear') {
+      state.query = ''
+      $('#search').value = ''
+      renderList()
+      return $('#search').focus()
+    }
+    const tog = e.target.closest('[data-toggle]')
+    if (tog) return toggleCollapse(tog.dataset.toggle)
+    const tt = e.target.closest('[data-tree-toggle]')
+    if (tt) return toggleTree(tt.dataset.treeToggle, tt.dataset.open === '1')
+    const row = e.target.closest('li:is(.tree-head, .set-head)')
+    if (row) return e.target.closest('.s-go') ? goRow(row) : pressRow(row)
+    const li = e.target.closest('li[data-id]')
+    if (!li) return
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return pickTask(li.dataset.id, e.shiftKey)
+    if (state.selected.size) state.selected.clear()
+    openTask(li.dataset.id)
+  }
+  $('#task-list').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return
+    if (e.target.closest('button')) return // the caret and the symbol are buttons of their own
+    const row = e.target.closest('li:is(.tree-head, .set-head)')
+    const li = e.target.closest('li[data-id]')
+    if (row) {
+      e.preventDefault()
+      pressRow(row)
+    } else if (li) {
+      e.preventDefault()
+      if (e.key === ' ') pickTask(li.dataset.id, e.shiftKey)
+      else openTask(li.dataset.id)
+    }
+  })
+  $('#task-list').addEventListener('pointermove', () => $('#task-list .hov')?.classList.remove('hov'), { passive: true })
+  $('#task-list').addEventListener('pointerleave', () => $('#task-list .hov')?.classList.remove('hov'))
+  bindDrag()
+  $('#select-bar').onclick = async (e) => {
+    const act = e.target.closest('[data-act]')?.dataset.act
+    if (act === 'clear') {
+      state.selected.clear()
+      renderList()
+    } else if (act === 'make-set') await makeSetFrom(orderedSelection())
+    else if (act === 'ungroup') {
+      const ids = movable(orderedSelection())
+      state.selected.clear()
+      if (!ids.length) return renderList()
+      await changeMembership(`Took ${plural(ids.length, 'task', 'tasks')} out of their set.`, () => ungroup(ids))
+    }
+  }
+  for (const id of ['set-title', 'set-course', 'set-description', 'set-time']) $('#' + id).addEventListener('input', scheduleSetSave)
+  for (const id of ['set-subject', 'set-mode', 'set-purple']) $('#' + id).addEventListener('change', saveSet)
+  $('#delete-set').onclick = deleteSet
+  $('#set-add-task').onclick = () => newTask({ setId: state.setView })
+  $('#set-copy').onclick = copySet
+  $('#confirm-no').onclick = () => confirmDone?.(false)
+  $('#confirm-yes').onclick = () => confirmDone?.(true)
+  $('#confirm-dialog').addEventListener('keydown', (e) => e.key === 'Escape' && confirmDone?.(false))
+  $('#confirm-dialog').addEventListener('click', (e) => e.target === e.currentTarget && confirmDone?.(false))
+  $('#set-rows').onclick = (e) => {
+    const tr = e.target.closest('tr[data-id]')
+    if (tr) openTask(tr.dataset.id)
+  }
+  $('#set-rows').addEventListener('keydown', (e) => {
+    const tr = e.target.closest('tr[data-id]')
+    if (tr && e.key === 'Enter') openTask(tr.dataset.id)
+  })
+  $('#set-nav-title').onclick = (e) => {
+    e.preventDefault()
+    const set = setOf(rowOf(state.current?.id) || state.current)
+    if (set) openSetView(set.id)
+  }
+  $('#prev-task').onclick = () => stepTask(-1)
+  $('#next-task').onclick = () => stepTask(1)
+  $('#task-set').onchange = (e) => moveCurrentToSet(e.target.value)
+  $('#add-part').onclick = addPart
+  $('#edit-task').onclick = askEditMode
+  // Done sits on the chips line, which stays clear of the editor's symbol toolbar
+  $('#task-chips').addEventListener('click', (e) => e.target.closest('#edit-done') && setEditMode(false))
+  $('#edit-no').onclick = () => closeEditDialog(false)
+  $('#edit-yes').onclick = () => closeEditDialog(true)
+  $('#edit-dialog').addEventListener('keydown', (e) => e.key === 'Escape' && closeEditDialog(false))
+  $('#edit-dialog').addEventListener('click', (e) => e.target === e.currentTarget && closeEditDialog(false))
+  $('#prompt-copy').onclick = copyStatement
+  $('#parts').addEventListener('click', (e) => {
+    const sec = e.target.closest('.part')
+    const p = sec && state.parts?.find((x) => x.id === sec.dataset.part)
+    if (!p) return
+    if (e.target.closest('.part-remove')) removePart(p.id)
+    else if (e.target.closest('.part-check')) checkTask(checkJob([p]))
+  })
+  $('#parts').addEventListener('input', (e) => {
+    if (!e.target.classList.contains('part-max')) return
+    const p = state.parts?.find((x) => x.id === e.target.closest('.part')?.dataset.part)
+    if (!p) return
+    p.maxPoints = Math.max(0, Math.min(60, Math.round(Number(e.target.value)) || 0))
+    $('#max-points').value = Sets.partsTotal(state.parts)
+    scheduleSave()
+  })
+  document.addEventListener('keydown', (e) => {
+    const editing = typing(document.activeElement)
+    // Alt+↑/↓: move the focused (or open) task within its set
+    if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && !editing) {
+      const id = document.activeElement?.closest?.('[data-id]')?.dataset.id || state.current?.id
+      if (!id || !setOf(rowOf(id))) return
+      e.preventDefault()
+      if (readyMade(setOf(rowOf(id)))) return toast(READY_STAYS)
+      moveInSet(id, e.key === 'ArrowUp' ? -1 : 1).then(() => {
+        const el = document.querySelector(`#task-list li[data-id="${id}"]`) || document.querySelector(`#set-rows tr[data-id="${id}"]`)
+        if (document.activeElement === document.body || !document.activeElement) el?.focus()
+      })
+      return
+    }
+    // Ctrl+Z right after an action with an Undo button
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && toastUndo && !editing) {
+      e.preventDefault()
+      runToastUndo()
+      return
+    }
+    // J/K or Ctrl+→/←: next and previous task of the set
+    if (!state.current || editing || e.altKey || e.metaKey) return
+    const next = (!e.ctrlKey && e.key === 'j') || (e.ctrlKey && e.key === 'ArrowRight')
+    const prev = (!e.ctrlKey && e.key === 'k') || (e.ctrlKey && e.key === 'ArrowLeft')
+    if (next || prev) {
+      e.preventDefault()
+      stepTask(next ? 1 : -1)
+    }
+  })
+  // moving a task to Physics (or back) moves it to that space
+  $('#subject').addEventListener('change', () => {
+    const sp = spaceOf($('#subject').value)
+    if (sp !== state.space) setSpace(sp)
+  })
+  $('#search').oninput = (e) => {
+    state.query = e.target.value
+    renderList()
+    // content matches join the list as soon as the index is loaded
+    if (state.query.trim() && !searchUi.docs) searchIndex().then(() => renderList(), () => {})
+  }
+  $('#search').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      openSearch(state.query)
+    }
+  })
+  $('#search-all').onclick = (e) => {
+    e.preventDefault()
+    openSearch(state.query)
+  }
+  $('#content-search').addEventListener('input', () => scheduleSearch())
+  $('#content-search').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      runSearch()
+    }
+  })
+  for (const id of ['sf-course', 'sf-set', 'sf-status', 'sf-min', 'sf-max']) $('#' + id).addEventListener(id.startsWith('sf-m') ? 'input' : 'change', () => scheduleSearch(150))
+  $('#sf-clear').onclick = () => {
+    for (const id of ['sf-course', 'sf-set', 'sf-status', 'sf-min', 'sf-max']) $('#' + id).value = ''
+    runSearch()
+  }
+  $('#search-results').addEventListener('click', (e) => {
+    const a = e.target.closest('a[data-id]')
+    if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return
+    e.preventDefault()
+    openFromSearch(a.dataset.id)
+  })
+  $('#editor-view').addEventListener('input', clearHighlights)
+  for (const id of ['title', 'subject', 'source', 'skills', 'max-points', 'guidelines']) {
+    $('#' + id).addEventListener('input', scheduleSave)
+  }
+  initLangMenu({ current: () => state.lang, pick: setLang })
+  $('#check-btn').onclick = () => runCheck()
+  $('#grade-btn').onclick = runGrade
+  bindLean()
+  document.querySelectorAll('.tabs button').forEach((b) => (b.onclick = () => setTab(b.dataset.tab)))
+  // the tabs as a tab list: arrow keys move between them, Home and End go to the ends
+  $('.tabs').addEventListener('keydown', (e) => {
+    const tabs = [...document.querySelectorAll('.tabs button')].filter((b) => !b.classList.contains('hidden'))
+    const i = tabs.indexOf(document.activeElement)
+    if (i < 0) return
+    const j = e.key === 'ArrowRight' ? (i + 1) % tabs.length : e.key === 'ArrowLeft' ? (i - 1 + tabs.length) % tabs.length : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : -1
+    if (j < 0) return
+    e.preventDefault()
+    setTab(tabs[j].dataset.tab)
+    tabs[j].focus()
+  })
+  $('#tab-history').onclick = (e) => {
+    const h = e.target.closest('.hist, .hc-col')
+    if (!h) return
+    renderGrade(state.current.gradings[Number(h.dataset.i)])
+    setTab('grade')
+  }
+  // a column and its row in the list light up together
+  const histLink = (on) => (e) => {
+    const h = e.target.closest?.('.hist, .hc-col')
+    if (!h) return
+    for (const el of $('#tab-history').querySelectorAll(`.hist[data-i="${h.dataset.i}"], .hc-col[data-i="${h.dataset.i}"]`)) el.classList.toggle('linked', on)
+  }
+  $('#tab-history').addEventListener('pointerover', histLink(true))
+  $('#tab-history').addEventListener('pointerout', histLink(false))
+  $('#tab-history').addEventListener('focusin', histLink(true))
+  $('#tab-history').addEventListener('focusout', histLink(false))
+  $('#delete-task').onclick = async () => {
+    if (!state.current) return
+    await flushSave()
+    const { id, title } = state.current
+    await store.remove(id)
+    // leave the list at once, before the reload answers
+    state.tasks = state.tasks.filter((t) => t.id !== id)
+    closeTask()
+    loadTasks()
+    driveChanged()
+    toast(`Moved “${title || 'Untitled task'}” to the trash.`, async () => {
+      if (await restoreFromTrash('task', id, { quiet: true })) await openTask(id)
+    })
+  }
+  $('#duplicate-task').onclick = () => duplicateTask()
+  // "More" on Progress stays open while you come and go
+  $('#progress-body').addEventListener('toggle', (e) => {
+    if (e.target.classList?.contains('pg-more')) progressUi.more = e.target.open
+  }, true)
+  $('#progress-body').addEventListener('click', (e) => {
+    const a = e.target.closest('a[data-task], a[data-set]')
+    if (!a || e.metaKey || e.ctrlKey || e.shiftKey) return
+    e.preventDefault()
+    if (a.dataset.task) openTaskAnywhere(a.dataset.task)
+    else openSetAnywhere(a.dataset.set)
+  })
+  $('#review-list').onclick = (e) => {
+    const b = e.target.closest('[data-review]')
+    if (!b || e.metaKey || e.ctrlKey || e.shiftKey) return
+    e.preventDefault()
+    startReview(b.dataset.review)
+  }
+  $('#review-note').onclick = (e) => {
+    const b = e.target.closest('button[data-review]')
+    if (b) startReview(b.dataset.review)
+  }
+  $('#tab-history').addEventListener('click', (e) => {
+    const a = e.target.closest('a[data-attempt]')
+    if (!a || e.metaKey || e.ctrlKey || e.shiftKey) return
+    e.preventDefault()
+    openTaskAnywhere(a.dataset.attempt)
+  })
+  $('#trash-body').onclick = (e) => {
+    const b = e.target.closest('button[data-restore]')
+    if (!b) return
+    b.disabled = true
+    restoreFromTrash(b.dataset.restore, b.dataset.id)
+  }
+  $('#tab-versions').addEventListener('click', (e) => {
+    const b = e.target.closest('button.version')
+    if (b) showVersion(b.dataset.key)
+  })
+  document.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault()
+      state.dirty = true
+      flushSave()
+    }
+  })
+}
+
+// the words that follow the space and who is here: Assembly holds documents, the others tasks (a visitor's: pages)
+function applySpaceLabels() {
+  const m = state.member
+  const a = inAssembly()
+  $('#new-task-label').textContent = a ? 'New document' : m ? 'New task' : 'New page'
+  $('#nav-home-label').textContent = a ? 'Shelf' : showToday() ? 'Today' : 'Start'
+  $('#tb-home-label').textContent = a ? 'Shelf' : showToday() ? 'Today' : 'Start'
+  $('#tb-tasks-label').textContent = a ? 'Documents' : m ? 'Tasks' : 'Pages'
+  $('#list-title').textContent = a ? 'Documents' : m ? 'My notebook' : 'In this browser'
+  $('#search').placeholder = a ? 'Filter documents' : m ? 'Filter tasks' : 'Filter pages'
+}
+// the labels and buttons that differ between a visitor (pages in this browser) and a notebook on the server
+function applyMember() {
+  const m = state.member
+  document.body.classList.remove('guest-boot', 'member', 'guest')
+  document.body.classList.add(m ? 'member' : 'guest')
+  applySpaceLabels()
+  $('#terms-link').classList.toggle('hidden', !TERMS_URL)
+  if (TERMS_URL) $('#terms-link').href = TERMS_URL
+  const who = String(state.config?.user || '')
+  const name = firstName()
+  $('#account-btn').textContent = (name || who || 'D').trim().charAt(0) || 'D'
+  $('#account-btn').title = who ? `${who}: account and settings` : 'Settings'
+  if (m && !who) $('#account-sub').textContent = 'This computer: the notebook is in the data folder'
+  try {
+    if (m && state.config?.user) localStorage.setItem('desq-was-signed-in', '1')
+  } catch {}
+}
+
+// ---------------------------------------------------------------- Arrange (public/arrange.js)
+// The layout mode behind the icon left of the moon, and the quick actions pinned from ⌘K. The layout is applied
+// before the notebook loads (from this browser), then the account's copy is fetched once we know who is here.
+function bindArrange() {
+  const guide = () => $('#guidelines-block')
+  Arrange.init({
+    api,
+    member: () => Boolean(state.member),
+    // the lobby you are in (a lobby, one of its sets, or a task of one): with "Layout per lobby" it has its own layout
+    lobby: () => {
+      const v = state.view
+      if (v === 'lobby') return state.lobbyView || null
+      const set = v === 'set' ? state.sets.find((x) => x.id === state.setView) : v === 'task' && state.current ? setOf(rowOf(state.current.id) || state.current) : null
+      return set?.lobby || null
+    },
+    toast: (m) => toast(m),
+    quick: {
+      tex: { on: sourceSideOn, run: () => setSourceSide(!sourceSideOn()) },
+      // shortcuts for the top bar's slot (Arrange): a place or an action, not a switch
+      new: { run: () => $('#new-task')?.click() },
+      review: { run: () => openReview() },
+      progress: { run: () => openProgress() },
+      viz: { run: () => openVisualizers() },
+      sheet: { on: formulasOpen, run: () => toggleFormulas() },
+      fi: { now: () => state.lang, set: setLang },
+      space: {
+        on: doubleSpaceOn,
+        run: () => {
+          const on = !doubleSpaceOn()
+          try {
+            localStorage.setItem(DOUBLE_SPACE_KEY, on ? '1' : '0')
+          } catch {}
+          showDoubleSpace()
+          toast(on ? 'Two spaces open and close a formula.' : `Two spaces type two spaces. ${modKey()}+E still opens a formula.`)
+        },
+      },
+      guide: {
+        on: () => Boolean(guide()?.open),
+        avail: () => state.view === 'task' && Boolean(state.current) && !guide().classList.contains('hidden') && !guide().classList.contains('locked'),
+        run: () => {
+          const b = guide()
+          b.open = !b.open
+          if (b.open) b.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+        },
+      },
+    },
+    formulasShown: () => {
+      renderFormulas()
+      loadFormulaSvgs()
+      renderNav()
+    },
+    formulasHidden: () => {
+      $('#formula-btn')?.setAttribute('aria-expanded', 'false')
+      renderNav()
+    },
+    closeFormulasDrawer: () => {
+      if (formulasOpen() && !Arrange.formulasDocked()) toggleFormulas(false)
+    },
+    layoutChanged: () => renderNav(),
+  })
+}
+
+// the start of the app: a server that does not answer is asked again, with a word about it, instead of leaving a page
+// where nothing works until it is reloaded
+async function patiently(fn) {
+  for (let n = 0; ; n++) {
+    try {
+      const out = await fn()
+      if (n > 1) toast('Connected again.')
+      return out
+    } catch (e) {
+      if (!isPassing(e)) throw e
+      if (n === 1) toast(navigator.onLine === false ? 'No connection. Desq starts as soon as it is back.' : 'Desq is not answering. Trying again…')
+      await new Promise((r) => setTimeout(r, Math.min(10000, 600 * 2 ** n)))
+    }
+  }
+}
+async function init() {
+  // the app's language first: Finnish loads while the rest starts (the page waits for it, html.i18n-wait)
+  // the formula sheet knows its own Finnish names
+  I18n.add(Formulas.SECTIONS.flatMap((sec) => [[sec.en, sec.fi], ...sec.items.flatMap((it) => [[it.en, it.fi], ...(it.note ? [it.note] : [])])]))
+  I18n.setUiLang(savedLang()).then((ok) => {
+    // a language the browser translates and cannot get now: English, and the choice is kept for the next visit
+    if (!ok && langOf(state.lang).auto) (state.lang = 'en'), renderLang(), Arrange.refresh()
+    showTitles()
+  })
+  bind()
+  bindArrange()
+  setSpace(initialSpace())
+  try {
+    state.collapsed = new Set(JSON.parse(localStorage.getItem('desq-collapsed') || '[]'))
+  } catch {}
+  state.lang = savedLang()
+  auth.forgetOldToken()
+  state.config = await patiently(() => api('GET', '/api/config'))
+  $('#tabbtn-lean').classList.toggle('hidden', !state.config.canLean)
+  const cloud = Boolean(state.config.googleClientId)
+  state.signedIn = Boolean(state.config.user)
+  // cloud version without a sign-in: the notebook lives in this browser
+  store = cloud && !state.signedIn ? browserStore : remoteStore
+  // who is here: a visitor gets the math-editor software, a notebook on the server (signed in, or this computer's
+  // own Desq) gets the same shell plus the restrained game layer (Today, the map, milestones, exams)
+  state.member = store !== browserStore
+  applyMember()
+  Arrange.afterSignIn() // a notebook on a server: the layout saved with the account
+  if (cloud && !state.signedIn) {
+    showSignIn()
+    let was = false
+    try {
+      was = localStorage.getItem('desq-was-signed-in') === '1'
+    } catch {}
+    // signed in here before: Google can sign in again by itself (auto_select)
+    if (was) auth.init().then(() => google.accounts.id.prompt()).catch(() => {})
+  }
+  if (cloud && state.signedIn) auth.init().catch(() => {})
+  if (state.config.user && state.config.user !== 'public') {
+    $('#who').innerHTML =
+      `<span title="Your tasks are only visible to you">${esc(state.config.user)}</span>` +
+      (state.config.signedInWith === 'session' ? ' <a href="#" id="sign-out" class="btn small">Sign out</a> <a href="#" id="sign-out-all" class="btn small">Sign out everywhere</a>' : '')
+    $('#who').classList.remove('hidden')
+    $('#account-sub').textContent = 'Signed in with Google: your notebook is only visible to you'
+    $('#sign-out')?.addEventListener('click', (e) => {
+      e.preventDefault()
+      auth.signOut()
+    })
+    $('#sign-out-all')?.addEventListener('click', (e) => {
+      e.preventDefault()
+      if (!confirm('Sign out on every phone and computer where this account is signed in? Your notebook stays as it is.')) return
+      auth.signOut({ everywhere: true }).catch(() => toast('Could not sign out everywhere. Try again.'))
+    })
+  }
+  if (cloud && state.signedIn) {
+    driveInit()
+    offerMove()
+    bindDriveBrowser()
+  }
+  $('#model-line').textContent = !state.config.hasApiKey
+    ? 'Grading off: no API key in .env'
+    : store === browserStore
+      ? `${state.config.freeGradesPerDay} free gradings a day · step checks are unlimited`
+      : `Grading with ${modelName(state.config.model)}`
+  state.view = 'empty'
+  renderNav()
+  await patiently(loadTasks)
+  await restoreUnsaved()
+  setupLinks()
+  followHash()
+  lobbyFromUrl()
+  // once the catalog is here, lobby and topic titles replace their ids in the sidebar and the breadcrumbs
+  loadCatalog().then(() => {
+    renderList()
+    if (state.setView) renderSetView()
+    if (state.current) renderSetNav()
+    repairDrills().catch((e) => console.error('drill repair', e)).then(ownerPreload)
+  }).catch(() => {})
+  // Back/Forward open what the address names; an old # link typed or pasted in too
+  window.addEventListener('popstate', followHash)
+  // (an emptied # is home, as it was when every place was a # code)
+  window.addEventListener('hashchange', () => (location.href.endsWith('#') ? navTo('') : followHash()))
+  healFormulaImages()
+}
+
+// ---------------------------------------------------------------- addresses (public/paths.js)
+// Every place has a clean path (/alg1/01/m2/3, /review, /t/6254cb); inside the app it is named by its route id.
+const routeCtx = () => ({ sets: state.sets, tasks: state.tasks, topics: (id) => knownLobbies().find((l) => l.id === id)?.topics?.map((t) => t.id) || null })
+// an old # code in the address (#lobby=algebra-1, #2026-…), or null
+const legacyHash = () => {
+  const h = decodeURIComponent(location.hash.slice(1))
+  return h && Paths.isRouteId(h) ? h : null
+}
+const appPath = () => (location.pathname.startsWith(BASE + '/') || location.pathname === BASE ? location.pathname.slice(BASE.length) || '/' : location.pathname)
+// the route id of where the address points, or null when it names something not loaded (yet)
+function here() {
+  const h = legacyHash()
+  if (h != null) return h
+  return Paths.idOf(appPath(), routeCtx())
+}
+const urlOf = (id) => BASE + Paths.pathOf(id, routeCtx())
+// for the browser tests: the route id of where the address points ('' at home)
+window.desqRoute = () => here() ?? ''
+window.desqGo = (id) => navTo(String(id).replace(/^#/, ''))
+// show a place's address (what is open already: nothing else happens). replace: no new step in the history
+function setRoute(id, { replace = false } = {}) {
+  const url = urlOf(id)
+  if (location.pathname + location.search + location.hash === url) return
+  history[replace || legacyHash() != null ? 'replaceState' : 'pushState'](null, '', url)
+}
+// go somewhere: the address, then the place
+function navTo(id) {
+  setRoute(id)
+  followHash()
+}
+// a link or a button that leads into a lobby for the first time shows the lobby itself first
+function goLink(id) {
+  const set = id.startsWith('set=') && state.sets.find((s) => s.id === id.slice(4))
+  const [lid, tid] = id.startsWith('lobby=') ? id.slice(6).split('/') : []
+  return enterLobby(set ? set.lobby : tid ? lid : null, () => navTo(id))
+}
+// the route id a link leads to: an old href="#…" or a clean path on this site; null for anything else
+function routeOfLink(a) {
+  const href = a.getAttribute('href') || ''
+  if (href.startsWith('#')) {
+    // href="#" is a link a script handles (it leads nowhere by itself)
+    if (href === '#') return null
+    const h = decodeURIComponent(href.slice(1))
+    return Paths.isRouteId(h) ? h : null
+  }
+  if (a.dataset.route != null) return a.dataset.route
+  try {
+    const u = new URL(href, document.baseURI)
+    if (u.origin !== location.origin || !(u.pathname === BASE || u.pathname.startsWith(BASE + '/'))) return null
+    return Paths.idOf(u.pathname.slice(BASE.length) || '/', routeCtx())
+  } catch {
+    return null
+  }
+}
+// The app's links are written as href="#…": pointing at one, or tabbing to it, shows its clean address (so the status
+// bar, a new tab and "copy link" all get it), and a plain click goes there inside the page
+function setupLinks() {
+  const clean = (e) => {
+    const a = e.target.closest?.('a[href^="#"]')
+    if (!a) return
+    const id = routeOfLink(a)
+    if (id == null) return
+    a.dataset.route = id
+    a.setAttribute('href', urlOf(id))
+  }
+  // Desq's own links never show their address at the bottom of the window, and no browser title box opens (quiet.js)
+  quietLinks((a) => {
+    const id = routeOfLink(a)
+    return id == null ? null : { id, href: urlOf(id) }
+  })
+  quietTitles()
+  document.addEventListener('focusin', clean)
+  document.addEventListener('click', (e) => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+    const a = e.target.closest?.('a[href]')
+    if (!a || a.target || a.hasAttribute('download')) return
+    const id = routeOfLink(a)
+    if (id == null) return
+    e.preventDefault()
+    goLink(id)
+  })
+}
+
+const PAGES = { lobbies: ['lobbies', () => openLobbies()], exams: ['exams', () => openExams()], connections: ['connect', () => openConnections()], settings: ['settings', () => openSettings()], about: ['about', () => openAbout()] }
+async function followHash() {
+  goingTo++ // whatever was still loading is no longer where the reader is going
+  let id = here()
+  // a task or set made elsewhere (another tab, the Drive sync) since the list was loaded
+  if (id == null) {
+    await Promise.all([loadTasks(), loadCatalog().catch(() => {})])
+    id = here()
+  }
+  if (id == null) id = ''
+  // an old # link: the clean address takes its place
+  if (legacyHash() != null) setRoute(id, { replace: true })
+  if (PAGES[id]) {
+    if (state.view !== PAGES[id][0]) PAGES[id][1]()
+    return
+  }
+  if (id === 'visualizers' || id.startsWith('visualizers=')) {
+    const tab = { 'visualizers=planes': 'planes', 'visualizers=phase': 'phase', 'visualizers=iter': 'iter', 'visualizers=seq': 'seq', 'visualizers=series': 'series' }[id] || null
+    if (state.view !== 'viz' || (tab && visualizers?.tab() !== tab)) openVisualizers(tab)
+    return
+  }
+  if (id === 'trash') {
+    if (!state.trashView) openTrash()
+    return
+  }
+  if (id === 'search') {
+    if (!state.searchView) openSearch(state.query)
+    return
+  }
+  if (id === 'review') {
+    if (!state.reviewView) openReview()
+    return
+  }
+  if (id === 'progress') {
+    if (!state.progressView) openProgress()
+    return
+  }
+  if (id.startsWith('lobby=')) {
+    // opened straight from its address: the catalog says whether it is a planned lobby (the owner's own)
+    if (!catalog) await loadCatalog().catch(() => {})
+    if (id !== here()) return
+    const [lid, tid] = id.slice(6).split('/')
+    if (state.lobbyView !== lid || (state.lobbyTopic || null) !== (tid || null)) openLobby(lid, tid || null)
+    return
+  }
+  const known = () => (id.startsWith('set=') ? state.sets.some((s) => s.id === id.slice(4)) : state.tasks.some((t) => t.id === id))
+  // a task or set made elsewhere (another tab, the Drive sync) since the list was loaded
+  if (id && !known()) await loadTasks()
+  if (id !== (here() ?? '')) return
+  if (id.startsWith('set=')) {
+    if (state.setView !== id.slice(4) && known()) openSetView(id.slice(4))
+  } else if (id) {
+    if (state.current?.id !== id && known()) openTask(id)
+  } else if (state.view && state.view !== 'empty') closeTask()
+}
+
+// ---------------------------------------------------------------- Google Drive sync (cloud version)
+// Two-way sync with a "Desq" folder in the user's own Drive (docs/drive-two-way-sync.md): one Markdown file per
+// task, edited on either side; new files in Desq/Inbox become tasks. It runs here in the open tab, 20 s after a
+// save, every 5 minutes while the Google permission lasts (about an hour) and on "Sync now". The pass itself is in
+// drivesync.js. Uses the drive.file scope (Desq sees only what it made) and, for the Inbox, drive.readonly.
+const drive = {
+  token: null, tokenUntil: 0, client: null,
+  // phase 2: the Worker keeps a lasting Drive permission (config.driveOffline: set up on the server;
+  // connected: this user gave it) and hands out access tokens, so there is no "sign in again"
+  connected: false,
+  holder: 'tab-' + TAB_ID, // this tab, for the sync lock shared with the server; the same after a reload, so a pass cut short by it does not hold up the next one
+  sync: null, // meta/drive-sync.json
+  syncing: false, again: false, timer: null, report: null, error: null, needSignIn: false, notices: [],
+}
+const DRIVE_API = 'https://www.googleapis.com/drive/v3'
+
+let gsiLoading = null
+function loadGsi() {
+  if (window.google?.accounts?.oauth2 && window.google?.accounts?.id) return Promise.resolve()
+  if (gsiLoading) return gsiLoading
+  return (gsiLoading = new Promise((resolve, reject) => {
+    const sc = document.createElement('script')
+    sc.src = 'https://accounts.google.com/gsi/client?hl=en'
+    sc.onload = resolve
+    sc.onerror = () => {
+      gsiLoading = null
+      reject(new Error('Could not load Google sign-in'))
+    }
+    document.head.appendChild(sc)
+  }))
+}
+
+// Desq asks for drive.file only: the files and folders it made, and the files the user picks in Google's own file
+// window (pickFromDrive). It never asks to read the rest of the Drive.
+async function driveToken(interactive) {
+  if (drive.token && Date.now() < drive.tokenUntil) return drive.token
+  if (state.config.driveOffline) return driveTokenFromServer(interactive)
+  if (!interactive && (!drive.token || Date.now() >= drive.tokenUntil)) throw new Error('sign in to Google Drive again')
+  await loadGsi()
+  const scopes = [DRIVE_FILE]
+  return new Promise((resolve, reject) => {
+    drive.client = google.accounts.oauth2.initTokenClient({
+      client_id: state.config.googleClientId,
+      scope: scopes.join(' '),
+      hint: state.config.user || undefined,
+      callback: (r) => {
+        if (r.error) return reject(new Error(r.error))
+        drive.token = r.access_token
+        drive.tokenUntil = Date.now() + (Number(r.expires_in || 3600) - 60) * 1000
+        drive.needSignIn = false
+        resolve(drive.token)
+      },
+      error_callback: (e) => reject(new Error(e.type || 'popup closed')),
+    })
+    drive.client.requestAccessToken({ prompt: interactive && !drive.token ? 'consent' : '' })
+  })
+}
+
+const driveTokenValid = () => Boolean(drive.token && Date.now() < drive.tokenUntil)
+// a pass can start without a click: the token is valid, or the Worker makes a new one
+const driveCanPass = () => driveTokenValid() || drive.connected
+
+const DRIVE_FILE = 'https://www.googleapis.com/auth/drive.file'
+function useServerToken(t) {
+  drive.token = t.access_token
+  drive.tokenUntil = Date.now() + (Number(t.expires_in || 3600) - 60) * 1000
+  drive.connected = true
+  drive.needSignIn = false
+  state.config.driveConnected = true
+  return drive.token
+}
+
+// phase 2: access tokens come from the Worker, made from the lasting permission given once. Without it (never given,
+// or withdrawn in the Google Account) the Google window asks for it, after a click.
+async function driveTokenFromServer(interactive, fresh = false) {
+  if (drive.connected) {
+    try {
+      const t = useServerToken(await api('GET', '/api/drive/token' + (fresh ? '?fresh=1' : '')))
+      return t
+    } catch (e) {
+      if (!['not_connected', 'reconnect', 'unreadable'].includes(e.code)) throw e
+      drive.connected = false
+      state.config.driveConnected = false
+      drive.token = null
+    }
+  }
+  if (!interactive) throw new Error('sign in to Google Drive again')
+  return driveConnect()
+}
+
+// the Google window for the lasting permission: a one-time code that the Worker trades for it
+async function driveConnect() {
+  await loadGsi()
+  const code = await new Promise((resolve, reject) => {
+    google.accounts.oauth2
+      .initCodeClient({
+        client_id: state.config.googleClientId,
+        scope: DRIVE_FILE,
+        ux_mode: 'popup',
+        // a wider permission given to an earlier version of Desq is not carried into the new one
+        include_granted_scopes: false,
+        login_hint: state.config.user || undefined,
+        callback: (r) => (r.error ? reject(new Error(r.error)) : resolve(r.code)),
+        error_callback: (e) => reject(new Error(e.type || 'popup closed')),
+      })
+      .requestCode()
+  })
+  const t = useServerToken(await api('POST', '/api/drive/connect', { code }))
+  if (drive.sync?.disconnected) {
+    delete drive.sync.disconnected
+    await api('PUT', '/api/drive/sync-state', drive.sync).catch(() => {})
+  }
+  return t
+}
+
+const q = (s) => s.replace(/\\/g, '\\\\').replace(/'/g, "\\'")
+
+// the sync code is loaded only when it is used
+let syncModule = null
+const loadSync = () => (syncModule ||= import('./drivesync.js').catch((e) => {
+  syncModule = null
+  throw e
+}))
+
+const driveClientNow = (sync) => sync.driveClient((...a) => fetch(...a), () => drive.token)
+
+// the open task, updated from a Drive edit: the editors show the new text before it is saved,
+// so whatever is typed next already includes it
+function applyToEditor(fields) {
+  const t = state.current
+  Object.assign(t, fields)
+  if ('title' in fields) {
+    $('#title').value = t.title
+    showTitles()
+  }
+  if ('subject' in fields) {
+    $('#subject').value = t.subject
+    if (spaceOf(t.subject) !== state.space) setSpace(spaceOf(t.subject))
+  }
+  if ('source' in fields) $('#source').value = t.source
+  if ('skills' in fields) $('#skills').value = (t.skills || []).join(', ')
+  if ('maxPoints' in fields) $('#max-points').value = t.maxPoints
+  if ('guidelines' in fields) {
+    $('#guidelines').value = t.guidelines
+    $('#guidelines-view').textContent = (t.guidelines || '').trim()
+  }
+  if ('promptHtml' in fields) {
+    state.promptHtml = state.saved.en = t.promptHtml
+    mountPrompt('en')
+  }
+  if ('promptHtmlFi' in fields) {
+    state.promptHtmlFi = state.saved.fi = t.promptHtmlFi
+    mountPrompt('fi')
+  }
+  if ('answerHtml' in fields) {
+    state.answerHtml = t.answerHtml
+    state.answerText = t.answerText || ''
+    mountAnswer()
+  }
+  if ('parts' in fields) {
+    state.parts = t.parts?.length ? t.parts.map((p) => ({ ...p })) : null
+    state.partSaved = Object.fromEntries((state.parts || []).map((p) => [p.id, { en: p.promptHtml || '', fi: p.promptHtmlFi || '' }]))
+    renderParts()
+    renderSteps(t.lastCheck)
+  }
+  if ('promptHtml' in fields || 'promptHtmlFi' in fields) scheduleTranslate(1000)
+}
+
+// Desq as the sync pass sees it (drivesync.js)
+function desqForSync() {
+  return {
+    exportAll: () => api('GET', '/api/export'),
+    async updateTask(id, fields) {
+      const open = state.current?.id === id
+      if (unsavedTask(id)) return { skipped: true } // being typed in or not saved yet: the next pass treats it as a conflict
+      if (open) applyToEditor(fields)
+      const r = await api('PUT', `/api/tasks/${id}?via=drive`, fields)
+      if (state.current?.id === id) {
+        state.current.updatedAt = r.updatedAt
+        $('#save-state').textContent = `Updated from Drive ${fmtDate(r.updatedAt)}`
+      }
+      return r
+    },
+    async deleteTask(id) {
+      if (unsavedTask(id)) return { skipped: true }
+      const r = await api('DELETE', `/api/tasks/${id}`)
+      if (state.current?.id === id) closeTask()
+      return r
+    },
+    async setConflict(id, conflict) {
+      const r = await api('PUT', `/api/tasks/${id}/drive-conflict`, conflict)
+      if (state.current?.id === id) {
+        state.current.driveConflict = r.driveConflict
+        renderConflict()
+      }
+      return r
+    },
+    async createTask(body) {
+      const { answerHtml, answerText, ...rest } = body
+      const t = await api('POST', '/api/tasks', rest)
+      if (t.duplicate) return t // already in the notebook (origin and source): left as it is
+      if (answerHtml) await api('PUT', `/api/tasks/${t.id}?via=drive`, { answerHtml, answerText })
+      return t
+    },
+    driveImport: (body) => api('POST', '/api/drive-import', body),
+    async uploadImage(bytes, type) {
+      const headers = { 'Content-Type': type }
+      if (auth.token()) headers.Authorization = 'Bearer ' + auth.token()
+      const res = await fetch(BASE + '/api/images', { method: 'POST', headers, body: bytes })
+      if (!res.ok) throw new Error(`image upload ${res.status}`)
+      return res.json()
+    },
+    async image(name) {
+      const res = await fetch(`${BASE}/images/${name}`, { headers: auth.token() ? { Authorization: 'Bearer ' + auth.token() } : {} })
+      if (!res.ok) throw new Error(`image ${name}: ${res.status}`)
+      return res.blob()
+    },
+    saveState: (s) => api('PUT', `/api/drive/sync-state?lock=${drive.holder}`, s), // also renews this tab's lock
+    setTasks: (id, ops) => api('POST', `/api/sets/${id}/tasks`, ops),
+    listSets: () => api('GET', '/api/sets'),
+    createSet: (body) => api('POST', '/api/sets', body),
+    lobbyCatalog: async () => [...(await loadCatalog()), ...planned],
+  }
+}
+
+// a pass a little later (after a save: 20 s, so a burst of edits is one pass)
+function schedulePass(delay = 20_000) {
+  if (!drive.sync?.folderId) return
+  clearTimeout(drive.timer)
+  drive.timer = setTimeout(() => runPass(), delay)
+}
+// something changed in this notebook: Drive follows
+const driveChanged = () => schedulePass()
+
+async function runPass({ interactive = false, retried = false } = {}) {
+  if (!drive.sync?.folderId) return
+  if (drive.sync.disconnected && !interactive) return
+  if (drive.syncing) {
+    drive.again = true
+    return
+  }
+  if (!interactive && !driveCanPass()) {
+    // the browser opens the Google window only after a click
+    drive.needSignIn = true
+    renderDrive()
+    return
+  }
+  drive.syncing = true
+  renderDrive()
+  let retryNow = false
+  try {
+    await driveToken(interactive) // first, while the click still counts for the Google window
+    await flushSave()
+    const sync = await loadSync()
+    const pass = async () => {
+      // one pass at a time across tabs, devices and the scheduled pass on the server
+      const lock = await api('POST', '/api/drive/lock', { holder: drive.holder }).catch((e) => (e.status === 409 ? null : Promise.reject(e)))
+      if (!lock) return { busy: true }
+      try {
+        // the latest state: another tab, device or the server may have synced since
+        const saved = await api('GET', '/api/drive/sync-state')
+        if (!saved.folderId) return { state: saved, report: null }
+        if (saved.disconnected) delete saved.disconnected
+        // the server leaves the syncing to an open tab while it keeps passing
+        saved.lastPassBy = 'browser'
+        saved.serverError = null
+        return await sync.syncPass({ drive: driveClientNow(sync), desq: desqForSync(), state: saved, canRead: true })
+      } finally {
+        api('POST', '/api/drive/lock', { holder: drive.holder, release: true }).catch(() => {})
+      }
+    }
+    // one pass at a time across this browser's tabs
+    const r = navigator.locks ? await navigator.locks.request('desq-drive-sync', pass) : await pass()
+    if (r.busy) {
+      // another device or the server is syncing: try again in half a minute
+      clearTimeout(drive.timer)
+      drive.timer = setTimeout(() => runPass(), 30_000)
+      return
+    }
+    drive.sync = r.state
+    drive.report = r.report
+    drive.error = null
+    if (r.report) await afterPass(r.report)
+  } catch (e) {
+    if (/Drive 401/.test(e.message) && drive.connected && !retried) {
+      // the access token died early: one new one from the Worker, then the pass again
+      drive.token = null
+      try {
+        useServerToken(await api('GET', '/api/drive/token?fresh=1'))
+        retryNow = true
+      } catch {
+        drive.connected = false
+        drive.needSignIn = true
+      }
+    } else if (/sign in to Google Drive again|Drive 401|popup|access_denied/.test(e.message)) {
+      drive.needSignIn = true
+      if (/Drive 401/.test(e.message)) drive.token = null
+    } else drive.error = e.message
+  } finally {
+    drive.syncing = false
+    renderDrive()
+    if (retryNow) setTimeout(() => runPass({ interactive, retried: true }))
+    else if (drive.again) {
+      drive.again = false
+      schedulePass(2000)
+    }
+  }
+}
+
+async function afterPass(report) {
+  if (report.changedTasks.length || report.inbox.created || report.conflicts.length) await loadTasks()
+  // tasks made from Inbox files get their own file in Drive
+  if (report.inbox.created) schedulePass(3000)
+}
+
+// "Sync with Google Drive" asks only for drive.file. Desq cannot list the user's folders with it, so the Desq folder
+// goes into My Drive; the user may move it anywhere afterwards.
+async function driveSetup() {
+  try {
+    await driveToken(true)
+  } catch (e) {
+    drive.error = /access_denied|popup/.test(e.message) ? 'Google Drive permission not given' : e.message
+    renderDrive()
+    return
+  }
+  // where the Desq folder goes: the person picks a place in Google's own window and Desq makes its folder inside
+  // it, so their files and Desq's never mix. Nothing picked (or no picker here): My Drive.
+  let place = null
+  if (canPick()) {
+    try {
+      place = (await pickFromDrive({ folders: true, title: 'Choose where the Desq folder goes (Cancel puts it in My Drive)' }))[0] || null
+    } catch {
+      place = null
+    }
+  }
+  if (place) await createSyncFolder(place.id, place.name)
+  else await createSyncFolder(null, 'My Drive', { picked: false })
+}
+
+async function createSyncFolder(parentId, parentName, { picked = true } = {}) {
+  drive.syncing = true
+  drive.error = null
+  renderDrive('Setting up the Desq folder…')
+  try {
+    const sync = await loadSync()
+    const { state: s, fellBack } = await sync.setupFolder({ drive: driveClientNow(sync), parentId })
+    s.parentName = fellBack ? 'My Drive' : parentName || 'My Drive'
+    await api('PUT', '/api/drive/sync-state', s)
+    drive.sync = s
+    if (fellBack) {
+      drive.notices.push(`Google Drive did not let Desq make a folder in “${parentName}”, so the Desq folder is in My Drive. You can move it anywhere in Drive; syncing keeps working.`)
+    } else if (!picked) {
+      drive.notices.push('The Desq folder is in My Drive. You can move it anywhere in Drive; syncing keeps working.')
+    }
+  } catch (e) {
+    drive.error = e.message
+    return
+  } finally {
+    drive.syncing = false
+    renderDrive()
+  }
+  await runPass()
+}
+
+const timeShort = (iso) => {
+  const d = new Date(iso)
+  const today = new Date().toDateString() === d.toDateString()
+  return today
+    ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+    : d.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+}
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
+
+// the official Google Drive logo, unchanged (only resized), before the sync line: Google's branding guidelines
+const GDRIVE_LOGO = '<svg class="gdrive-logo" viewBox="0 0 87.3 78" width="16" height="16" aria-hidden="true"><path d="m6.6 66.85 3.85 6.65c.8 1.4 1.95 2.5 3.3 3.3l13.75-23.8h-27.5c0 1.55.4 3.1 1.2 4.5z" fill="#0066da"/><path d="m43.65 25-13.75-23.8c-1.35.8-2.5 1.9-3.3 3.3l-25.4 44a9.06 9.06 0 0 0 -1.2 4.5h27.5z" fill="#00ac47"/><path d="m73.55 76.8c1.35-.8 2.5-1.9 3.3-3.3l1.6-2.75 7.65-13.25c.8-1.4 1.2-2.95 1.2-4.5h-27.502l5.852 11.5z" fill="#ea4335"/><path d="m43.65 25 13.75-23.8c-1.35-.8-2.9-1.2-4.5-1.2h-18.5c-1.6 0-3.15.45-4.5 1.2z" fill="#00832d"/><path d="m59.8 53h-32.3l-13.75 23.8c1.35.8 2.9 1.2 4.5 1.2h50.8c1.6 0 3.15-.45 4.5-1.2z" fill="#2684fc"/><path d="m73.4 26.5-12.7-22c-.8-1.4-1.95-2.5-3.3-3.3l-13.75 23.8 16.15 28h27.45c0-1.55-.4-3.1-1.2-4.5z" fill="#ffba00"/></svg>'
+// the Drive state in short: the pill on Connections and the row in the sidebar
+function renderDriveState(text, kind) {
+  $('#drive-pill').className = `pill${kind ? ' ' + kind : ''}`
+  $('#drive-pill').textContent = text
+  $('#drive-mini').classList.remove('hidden')
+  const m = $('#drive-mini-state')
+  m.textContent = text.replace(/^Synced /, '')
+  m.className = `m cst${kind === 'ok' ? ' ok' : kind === 'warn' ? ' warn' : ''}`
+}
+function renderDrive(msg) {
+  const el = $('#drive')
+  el.classList.remove('hidden')
+  if (msg || drive.syncing) {
+    el.innerHTML = `<div>${GDRIVE_LOGO}${esc(msg || 'Syncing…')}</div>`
+    renderDriveState('Syncing…', '')
+    return
+  }
+  {
+    const s0 = drive.sync || {}
+    const trouble = drive.error || drive.needSignIn || (s0.problems || []).length || state.tasks.some((t) => t.driveConflict) || s0.serverError
+    if (!s0.folderId) renderDriveState('Not set up', '')
+    else if (s0.disconnected) renderDriveState('Disconnected', 'warn')
+    else if (trouble) renderDriveState('Needs a look', 'warn')
+    else renderDriveState(s0.lastSync ? `Synced ${timeShort(s0.lastSync)}` : 'Not synced yet', s0.lastSync ? 'ok' : '')
+  }
+  const s = drive.sync || {}
+  const lines = []
+  if (!s.folderId) {
+    lines.push(`${GDRIVE_LOGO}<a href="#" data-drive="setup">Sync with Google Drive</a>`)
+  } else {
+    const rootProblem = (s.problems || []).find((p) => p.kind === 'root')
+    if (s.disconnected) {
+      lines.push(`${GDRIVE_LOGO}Google Drive · disconnected · <a href="#" data-drive="sync">Connect again</a> · <a href="${esc(folderUrl(s.folderId))}" target="_blank" rel="noopener">Open folder</a>`)
+    } else if (rootProblem) {
+      lines.push(`${GDRIVE_LOGO}Google Drive: <a href="${esc(rootProblem.link || folderUrl(s.folderId))}" target="_blank" rel="noopener">${esc(rootProblem.message)}</a> · <a href="#" data-drive="sync">Sync now</a> · <a href="#" data-drive="restart">Start again</a>`)
+    } else {
+      const off = drive.connected ? ' · <a href="#" data-drive="disconnect" title="Desq forgets its Drive permission; the Desq folder stays in your Drive">Disconnect</a>' : ''
+      lines.push(`${GDRIVE_LOGO}Google Drive · ${s.lastSync ? `synced ${esc(timeShort(s.lastSync))}` : 'not synced yet'} · <a href="#" data-drive="sync">Sync now</a> · <a href="${esc(folderUrl(s.folderId))}" target="_blank" rel="noopener">Open folder</a>${off}`)
+    }
+    const problems = []
+    const offline = state.config.driveOffline
+    if (s.disconnected) {
+      // nothing more to show until it is connected again
+    } else if (drive.needSignIn) {
+      // with lasting access set up on the server, one click gives it, and this does not come back
+      problems.push(offline
+        ? '<a href="#" data-drive="sync" title="Give Desq lasting Drive access once: it then also syncs every 10 minutes with no tab open">Drive: connect again</a>'
+        : '<a href="#" data-drive="sync">Drive: sign in again</a>')
+    }
+    if (s.serverError && !s.disconnected) problems.push(`<span title="${esc(timeShort(s.serverError.at))}">Sync with no tab open failed: ${esc(s.serverError.message)}</span>`)
+    const conflicts = state.tasks.filter((t) => t.driveConflict)
+    if (conflicts.length) problems.push(`<a href="#" data-drive="conflict" title="${esc(conflicts.map((t) => t.title).join(', '))}">${plural(conflicts.length, 'conflict', 'conflicts')}</a>`)
+    const unreadable = s.unreadable || []
+    if (unreadable.length) {
+      problems.push(`<a href="${esc(unreadable[0].link)}" target="_blank" rel="noopener" title="${esc(unreadable.map((u) => `${u.name}: ${u.error}`).join('\n'))}">${plural(unreadable.length, 'file', 'files')} unreadable</a>`)
+    }
+    const inboxErrors = s.inboxErrors || []
+    if (inboxErrors.length) {
+      problems.push(`<a href="${esc(inboxErrors[0].link)}" target="_blank" rel="noopener" title="${esc(inboxErrors.map((u) => `${u.name}: ${u.error}`).join('\n'))}">${plural(inboxErrors.length, 'Inbox file', 'Inbox files')} not read</a>`)
+    }
+    for (const p of (s.problems || []).filter((p) => p.kind !== 'root')) {
+      problems.push(`<a href="${esc(p.link || folderUrl(s.folderId))}" target="_blank" rel="noopener">${esc(p.message)}</a>`)
+    }
+    if (canPick() && s.subfolders?.Inbox) problems.push('<a href="#" data-drive="pick-inbox" title="Desq reads only the Drive files it made or you picked. Pick the files you put in Desq/Inbox and they become tasks.">Inbox: pick files</a>')
+    if (problems.length) lines.push(problems.join(' · '))
+  }
+  if (drive.error) lines.push(`Drive: ${esc(drive.error)}`)
+  drive.notices.forEach((n, i) => lines.push(`${esc(n)} <a href="#" data-drive="notice-ok" data-i="${i}">OK</a>`))
+  el.innerHTML = lines.map((l) => `<div>${l}</div>`).join('')
+}
+
+const folderUrl = (id) => `https://drive.google.com/drive/folders/${id}`
+
+// the banner on a task that was edited in Drive and in Desq between two passes
+function renderConflict() {
+  const el = $('#drive-conflict')
+  const c = state.current?.driveConflict
+  el.classList.toggle('hidden', !c)
+  if (!c) return
+  el.innerHTML = `Edited in Drive and in Desq at the same time; the Drive version was saved as a copy <a href="https://drive.google.com/file/d/${esc(c.fileId)}/view" target="_blank" rel="noopener">Open the Drive copy</a> <button class="btn small" id="conflict-dismiss">Dismiss</button>`
+  $('#conflict-dismiss').onclick = async () => {
+    const t = state.current
+    try {
+      await api('PUT', `/api/tasks/${t.id}/drive-conflict`, null)
+      delete t.driveConflict
+      const row = state.tasks.find((x) => x.id === t.id)
+      if (row) delete row.driveConflict
+      renderConflict()
+      renderDrive()
+    } catch (e) {
+      el.insertAdjacentText('beforeend', ' ' + e.message)
+    }
+  }
+}
+
+async function driveInit() {
+  const s = await api('GET', '/api/drive/sync-state').catch(() => ({}))
+  drive.sync = s
+  drive.connected = Boolean(state.config.driveOffline && state.config.driveConnected)
+  renderDrive()
+  // ready before the first click: the browser lets the Google window open only right after a click
+  loadGsi().catch(() => {})
+  // set up: a first pass (without a valid Google permission it only shows "Drive: sign in again")
+  if (s.folderId) runPass()
+  $('#drive').addEventListener('click', async (e) => {
+    const a = e.target.closest('a[data-drive]')
+    if (!a) return
+    e.preventDefault()
+    const what = a.dataset.drive
+    if (what === 'setup') driveSetup()
+    else if (what === 'sync') runPass({ interactive: true })
+    else if (what === 'disconnect') {
+      if (!confirm('Disconnect Google Drive? Desq stops syncing and forgets its Drive permission. The Desq folder and its files stay in your Drive, and your tasks stay in Desq.')) return
+      try {
+        await api('POST', '/api/drive/disconnect')
+        drive.connected = false
+        drive.token = null
+        drive.tokenUntil = 0
+        state.config.driveConnected = false
+        drive.sync = { ...(await api('GET', '/api/drive/sync-state')), disconnected: true }
+        await api('PUT', '/api/drive/sync-state', drive.sync)
+      } catch (err) {
+        drive.error = err.message
+      }
+      renderDrive()
+    }
+    else if (what === 'pick-inbox') {
+      try {
+        const picked = await pickFromDrive({ parent: drive.sync?.subfolders?.Inbox, title: 'Pick the Inbox files to make tasks from' })
+        if (picked.length) runPass()
+      } catch (err) {
+        drive.error = err.message
+        renderDrive()
+      }
+    } else if (what === 'conflict') {
+      const t = state.tasks.find((x) => x.driveConflict)
+      if (t) openTask(t.id)
+    } else if (what === 'restart') {
+      if (!confirm('Make a new Desq folder in Google Drive and fill it again? The old folder is left as it is.')) return
+      const keep = { inboxDone: drive.sync?.inboxDone || {} }
+      await api('PUT', '/api/drive/sync-state', keep)
+      drive.sync = keep
+      driveSetup()
+    } else if (what === 'notice-ok') {
+      drive.notices.splice(Number(a.dataset.i), 1)
+      renderDrive()
+    }
+  })
+  // keep syncing quietly every 5 minutes: while the Google permission is valid (about an hour), or always when the
+  // Worker keeps a lasting one (then it also syncs every 10 minutes with no tab open)
+  setInterval(() => {
+    if (drive.sync?.folderId && driveCanPass()) runPass()
+  }, 5 * 60 * 1000)
+  // back to a tab that slept (a closed laptop): the server may have synced meanwhile, so the open task is refreshed
+  // before it is typed in, and a pass follows
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState !== 'visible') return
+    const t = state.current
+    if (t && !unsavedTask(t.id)) {
+      const fresh = await api('GET', `/api/tasks/${t.id}`).catch(() => null)
+      if (fresh && fresh.updatedAt !== t.updatedAt && state.current === t && !unsavedTask(t.id)) {
+        const fields = {}
+        for (const k of ['title', 'subject', 'source', 'maxPoints', 'guidelines', 'promptHtml', 'promptHtmlFi', 'answerHtml', 'answerText', 'parts']) {
+          if (JSON.stringify(fresh[k] ?? null) !== JSON.stringify(t[k] ?? null)) fields[k] = fresh[k] ?? (k === 'parts' ? [] : '')
+        }
+        if (Object.keys(fields).length) applyToEditor(fields)
+        t.updatedAt = fresh.updatedAt
+      }
+    }
+    const last = drive.sync?.lastSync ? Date.parse(drive.sync.lastSync) : 0
+    if (drive.sync?.folderId && driveCanPass() && Date.now() - last > 2 * 60 * 1000) runPass()
+  })
+  // the tab closes: the server's next scheduled pass need not wait for this tab's 7 quiet minutes
+  window.addEventListener('pagehide', () => {
+    if (!drive.connected || !drive.sync?.folderId) return
+    const headers = auth.token() ? { Authorization: 'Bearer ' + auth.token() } : {}
+    fetch(BASE + '/api/drive/tab-closed', { method: 'POST', keepalive: true, headers }).catch(() => {})
+  })
+}
+
+// ---------------------------------------------------------------- Open from Drive (signed in, cloud version)
+// "Open from Google Drive": the user picks study files in Google's own file window (the Google Picker), which gives
+// Desq access to those files only. The browser reads each file, the Worker asks Claude to split it into tasks, and
+// the tasks link back to the file. Needs the Picker key of the Google Cloud project (config.pickerKey).
+const READABLE = {
+  'application/pdf': 'pdf',
+  'application/vnd.google-apps.document': 'gdoc',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'image/png': 'image',
+  'image/jpeg': 'image',
+  'image/gif': 'image',
+  'image/webp': 'image',
+}
+const FOLDER = 'application/vnd.google-apps.folder'
+const isTextFile = (f) => /^text\//.test(f.mimeType) || /\.(txt|md|tex|csv)$/i.test(f.name)
+const fileKind = (f) => (f.mimeType === FOLDER ? 'folder' : READABLE[f.mimeType] || (isTextFile(f) ? 'text' : null))
+const browser = { files: {}, busy: false }
+const canPick = () => Boolean(state.config?.pickerKey && state.config?.googleClientId)
+
+let pickerLoading = null
+function loadPicker() {
+  if (window.google?.picker) return Promise.resolve()
+  if (pickerLoading) return pickerLoading
+  return (pickerLoading = new Promise((resolve, reject) => {
+    const fail = () => {
+      pickerLoading = null
+      reject(new Error('Could not load Google\'s file window'))
+    }
+    const sc = document.createElement('script')
+    sc.src = 'https://apis.google.com/js/api.js'
+    sc.onload = () => window.gapi.load('picker', { callback: resolve, onerror: fail, timeout: 15000, ontimeout: fail })
+    sc.onerror = fail
+    document.head.appendChild(sc)
+  }))
+}
+
+// Google's file window. Resolves with the files picked ([] when it is closed): { id, name, mimeType, webViewLink, size }.
+// parent: a folder to open in (the Desq Inbox).
+async function pickFromDrive({ parent = null, title = '', folders = false } = {}) {
+  if (!canPick()) throw new Error('picking files from Google Drive is not set up on this server')
+  await driveToken(true)
+  await loadPicker()
+  return new Promise((resolve) => {
+    const P = window.google.picker
+    // folders: one folder is chosen (a place to put things in); otherwise files
+    const view = folders
+      ? new P.DocsView(P.ViewId.FOLDERS).setIncludeFolders(true).setSelectFolderEnabled(true).setMimeTypes('application/vnd.google-apps.folder').setMode(P.DocsViewMode.LIST)
+      : new P.DocsView(P.ViewId.DOCS).setIncludeFolders(true).setMode(P.DocsViewMode.LIST)
+    if (parent) view.setParent(parent)
+    const b = new P.PickerBuilder()
+      .setAppId(String(state.config.googleClientId).split('-')[0]) // the project number: the picked files open for this app
+      .setDeveloperKey(state.config.pickerKey)
+      .setOAuthToken(drive.token)
+      .setOrigin(location.origin)
+      .addView(view)
+    if (!folders) b.enableFeature(P.Feature.MULTISELECT_ENABLED).setMaxItems(20)
+    if (title) b.setTitle(title)
+    b.setCallback((d) => {
+      if (d.action === P.Action.PICKED) resolve((d.docs || []).map((x) => ({ id: String(x.id), name: String(x.name || 'Untitled'), mimeType: String(x.mimeType || ''), webViewLink: String(x.url || ''), size: x.sizeBytes })))
+      else if (d.action === P.Action.CANCEL) resolve([])
+    })
+      .build()
+      .setVisible(true)
+  })
+}
+
+async function openDriveBrowser() {
+  let picked
+  try {
+    picked = await pickFromDrive({ title: 'Pick study files to make tasks from' })
+  } catch (e) {
+    $('#drive-browser').classList.remove('hidden')
+    renderBrowser()
+    setBrowserStatus(`Google Drive: ${esc(e.message)}`)
+    return
+  }
+  if (!picked.length && !Object.keys(browser.files).length) return
+  for (const f of picked) browser.files[f.id] = f
+  $('#drive-browser').classList.remove('hidden')
+  renderBrowser()
+  setBrowserStatus('')
+}
+
+function closeDriveBrowser() {
+  $('#drive-browser').classList.add('hidden')
+}
+
+function setBrowserStatus(msg) {
+  $('#drive-status').innerHTML = msg || ''
+}
+
+// the files picked so far, each with its button
+function renderBrowser() {
+  const imported = {}
+  for (const t of state.tasks) if (t.driveFileId) imported[t.driveFileId] = (imported[t.driveFileId] || 0) + 1
+  const pending = pendingDriveFiles()
+  $('#drive-list').innerHTML =
+    Object.values(browser.files)
+      .filter((f) => fileKind(f) !== 'folder')
+      .map((f) => {
+        const kind = fileKind(f)
+        const n = imported[f.id]
+        return `<li class="d-file ${kind ? '' : 'd-off'}" data-file="${esc(f.id)}">
+          <span class="d-icon">${{ pdf: 'PDF', image: 'IMG', gdoc: 'DOC', docx: 'DOC', text: 'TXT' }[kind] || ''}</span>
+          <span class="d-name">${esc(f.name)}</span>
+          ${n ? `<span class="d-done">${n} ${n === 1 ? 'task' : 'tasks'} in Desq</span>` : ''}
+          ${kind ? `<button class="btn small" data-import="${esc(f.id)}">${n ? 'Check for new tasks' : 'Make tasks'}</button>` : '<span class="muted small">not readable</span>'}
+        </li>`
+      })
+      .join('') +
+    `<li class="d-more">${pending.length > 1 ? `<button type="button" class="btn small primary" data-import-all>Make tasks from all ${pending.length} files</button>` : ''}<button type="button" class="btn small" data-pick-more>Pick more files…</button></li>`
+  $('#drive-newset-label').textContent = pending.length > 1 ? 'Put the new tasks in a new set (one set for all the files when you make them all at once)' : 'Put the new tasks in a new set, named after the file'
+}
+
+const toBase64 = (buf) => {
+  const u8 = new Uint8Array(buf)
+  let s = ''
+  for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000))
+  return btoa(s)
+}
+
+// the text of word/document.xml inside a .docx (a zip file), without any library
+async function docxText(buf) {
+  const dv = new DataView(buf)
+  const u8 = new Uint8Array(buf)
+  let eocd = -1
+  for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) {
+    if (dv.getUint32(i, true) === 0x06054b50) {
+      eocd = i
+      break
+    }
+  }
+  if (eocd < 0) throw new Error('not a .docx file')
+  let p = dv.getUint32(eocd + 16, true)
+  const n = dv.getUint16(eocd + 10, true)
+  for (let k = 0; k < n; k++) {
+    const method = dv.getUint16(p + 10, true)
+    const csize = dv.getUint32(p + 20, true)
+    const nameLen = dv.getUint16(p + 28, true)
+    const extraLen = dv.getUint16(p + 30, true)
+    const commentLen = dv.getUint16(p + 32, true)
+    const local = dv.getUint32(p + 42, true)
+    const name = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nameLen))
+    if (name === 'word/document.xml') {
+      const start = local + 30 + dv.getUint16(local + 26, true) + dv.getUint16(local + 28, true)
+      const data = u8.subarray(start, start + csize)
+      const xml = method === 0
+        ? new TextDecoder().decode(data)
+        : await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text()
+      return xml
+        .replace(/<\/w:p>/g, '\n')
+        .replace(/<w:tab\/>/g, '\t')
+        .replace(/<w:br\/>/g, '\n')
+        .replace(/<[^>]+>/g, '')
+        .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&')
+    }
+    p += 46 + nameLen + extraLen + commentLen
+  }
+  throw new Error('no text found in the .docx')
+}
+
+// the request body for one picked file: its content read from Drive
+async function driveImportBody(f) {
+  const kind = fileKind(f)
+  await driveToken(false)
+  const body = { file: { id: f.id, name: f.name, mimeType: f.mimeType, link: f.webViewLink } }
+  if (kind === 'gdoc') {
+    const res = await fetch(`${DRIVE_API}/files/${f.id}/export?mimeType=text/plain`, { headers: { Authorization: `Bearer ${drive.token}` } })
+    if (!res.ok) throw new Error(`Drive ${res.status}`)
+    body.text = await res.text()
+  } else {
+    const res = await fetch(`${DRIVE_API}/files/${f.id}?alt=media`, { headers: { Authorization: `Bearer ${drive.token}` } })
+    if (!res.ok) throw new Error(`Drive ${res.status}`)
+    const buf = await res.arrayBuffer()
+    if (kind === 'pdf') body.pdf = toBase64(buf)
+    else if (kind === 'image') body.image = { mediaType: f.mimeType, data: toBase64(buf) }
+    else if (kind === 'docx') body.text = await docxText(buf)
+    else body.text = new TextDecoder().decode(buf)
+  }
+  return body
+}
+
+const lockBrowser = (on) => document.querySelectorAll('#drive-list button, #drive-newset').forEach((b) => (b.disabled = on))
+
+async function importDriveFile(id) {
+  const f = browser.files?.[id]
+  if (!f || browser.busy) return
+  if (Number(f.size) > 30 * 1024 * 1024) return setBrowserStatus('This file is too large (over 30 MB).')
+  browser.busy = true
+  lockBrowser(true)
+  setBrowserStatus(`Reading “${esc(f.name)}”…`)
+  try {
+    const body = { ...(await driveImportBody(f)), newSet: $('#drive-newset').checked }
+    setBrowserStatus(`Finding the tasks in “${esc(f.name)}”… (this can take a minute)`)
+    const r = await api('POST', '/api/drive-import', body)
+    await loadTasks()
+    driveChanged()
+    if (!r.found) setBrowserStatus(`No tasks found in “${esc(f.name)}”.`)
+    else if (!r.created.length) setBrowserStatus(`All ${r.found} tasks of “${esc(f.name)}” are already in Desq.`)
+    const made = () =>
+      `Made ${r.created.length} ${r.created.length === 1 ? 'task' : 'tasks'} from “${esc(f.name)}”${r.set ? ` in the new set “${esc(r.set.title)}”` : ''}${r.skipped ? ` (${r.skipped} already in Desq)` : ''}. ` +
+      (r.set ? `<a href="#" data-open-set="${esc(r.set.id)}">Open the set</a>` : `<a href="#" data-open="${esc(r.created[0].id)}">Open the first one</a>`)
+    if (r.created.length) setBrowserStatus(made())
+    renderBrowser()
+  } catch (e) {
+    setBrowserStatus(`Could not make tasks from “${esc(f.name)}”: ${esc(e.message)}`)
+    lockBrowser(false)
+  } finally {
+    browser.busy = false
+  }
+}
+
+// the files of the dialog that have no tasks in Desq yet and can be read
+function pendingDriveFiles() {
+  const imported = new Set(state.tasks.map((t) => t.driveFileId).filter(Boolean))
+  return Object.values(browser.files).filter((f) => fileKind(f) && fileKind(f) !== 'folder' && !imported.has(f.id) && !(Number(f.size) > 30 * 1024 * 1024))
+}
+
+// "Make tasks from all": every pending file in turn, in one set when the box is ticked
+async function importAllDriveFiles() {
+  const files = pendingDriveFiles()
+  if (!files.length || browser.busy) return
+  browser.busy = true
+  lockBrowser(true)
+  const inSet = $('#drive-newset').checked
+  const setTitle = Sets.batchSetTitle(files.map((f) => f.name))
+  let set = null
+  let made = 0
+  let skipped = 0
+  const failed = []
+  try {
+    for (const [i, f] of files.entries()) {
+      setBrowserStatus(`Finding the tasks in file ${i + 1} of ${files.length}, “${esc(f.name)}”… (this can take a minute a file)`)
+      try {
+        const body = { ...(await driveImportBody(f)), ...(inSet ? (set ? { addToSet: set.id } : { newSet: true, setTitle }) : {}) }
+        const r = await api('POST', '/api/drive-import', body)
+        made += r.created.length
+        skipped += r.skipped || 0
+        if (r.set) set = r.set
+      } catch (e) {
+        failed.push(`“${esc(f.name)}”: ${esc(e.message)}`)
+        if (/limit/i.test(e.message)) break // the daily limit: the rest would fail the same way
+      }
+    }
+    await loadTasks()
+    driveChanged()
+    renderBrowser()
+    const open = set ? ` <a href="#" data-open-set="${esc(set.id)}">Open the set</a>` : ''
+    const head = made
+      ? `Made ${plural(made, 'task', 'tasks')} from ${plural(files.length - failed.length, 'file', 'files')}${set ? ` in the new set “${esc(set.title)}”` : ''}${skipped ? ` (${skipped} already in Desq)` : ''}.${open}`
+      : failed.length ? '' : 'No new tasks found in these files.'
+    setBrowserStatus([head, failed.length ? `Could not read ${failed.join('; ')}.` : ''].filter(Boolean).join(' '))
+  } finally {
+    browser.busy = false
+    lockBrowser(false)
+  }
+}
+
+function bindDriveBrowser() {
+  // without the Picker key there is no way to open a file the user chooses: the button stays away
+  $('#drive-open').classList.toggle('hidden', !canPick())
+  $('#drive-open').onclick = () => openDriveBrowser()
+  // Claude as a connector: only where the server offers it to this account. The first press opens Claude's own
+  // "Add custom connector" window with Desq's address filled in (nothing is added until it is confirmed there);
+  // once connected it leads to Connections.
+  $('#claude-connect').classList.toggle('hidden', !state.config?.connector)
+  $('#claude-connect').onclick = () => {
+    if (state.connector?.connections?.length) return openConnections()
+    const q = new URLSearchParams({ modal: 'add-custom-connector', connectorName: 'Desq', connectorUrl: location.origin + '/mcp' })
+    window.open('https://claude.ai/customize/connectors?' + q, '_blank', 'noopener')
+  }
+  $('#drive-close').onclick = closeDriveBrowser
+  $('#drive-browser').addEventListener('click', async (e) => {
+    if (e.target.id === 'drive-browser') return closeDriveBrowser()
+    const imp = e.target.closest('[data-import]')
+    const open = e.target.closest('[data-open]')
+    if (e.target.closest('[data-pick-more]')) {
+      closeDriveBrowser() // Google's window opens on top of the page, not of this dialog
+      openDriveBrowser()
+    } else if (e.target.closest('[data-import-all]')) {
+      importAllDriveFiles()
+    } else if (imp) {
+      importDriveFile(imp.dataset.import)
+    } else if (open) {
+      e.preventDefault()
+      closeDriveBrowser()
+      openTask(open.dataset.open)
+    } else if (e.target.closest('[data-open-set]')) {
+      e.preventDefault()
+      closeDriveBrowser()
+      openSetView(e.target.closest('[data-open-set]').dataset.openSet)
+    }
+  })
+}
+
+init()

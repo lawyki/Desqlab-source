@@ -1,0 +1,48 @@
+{
+  "id": "waves",
+  "status": "planned",
+  "title": "Oscillations and waves",
+  "courses": [
+    "FY5"
+  ],
+  "kind": "school",
+  "subject": "Physics",
+  "blurb": "Periodic motion, waves and their interference, and sound.",
+  "topics": [
+    {
+      "id": "oscillations",
+      "title": "Oscillations",
+      "blurb": "Periodic motion, harmonic force, spring and pendulum."
+    },
+    {
+      "id": "wave-motion",
+      "title": "Wave motion",
+      "blurb": "v = fλ, reflection, diffraction, interference, standing waves."
+    },
+    {
+      "id": "sound",
+      "title": "Sound",
+      "blurb": "Sound, intensity, decibels."
+    }
+  ],
+  "covers": [
+    {
+      "item": "FY5 5, 6 · Oscillations",
+      "topics": [
+        "oscillations"
+      ]
+    },
+    {
+      "item": "FY5 7 · Wave motion",
+      "topics": [
+        "wave-motion"
+      ]
+    },
+    {
+      "item": "FY5 8 · Sound",
+      "topics": [
+        "sound"
+      ]
+    }
+  ]
+}

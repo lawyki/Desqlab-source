@@ -1,0 +1,71 @@
+// Cloud version of Desq (optional): a Worker + container on Cloudflare.
+// See "Run it in the cloud" in README.md. Local use does not need this file.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "desq",
+  "main": "cloud/worker.js",
+  "compatibility_date": "2026-11-01",
+  // global_fetch_strictly_public: the connector checks who made an AI app by a file on the maker's site, and such a
+  // fetch must never reach anything private
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  // only reachable on your own domain
+  "workers_dev": false,
+  "preview_urls": false,
+  // OWNER_EMAIL, GOOGLE_CLIENT_ID, GOOGLE_PICKER_KEY, GOOGLE_EXTRA_AUDS and the secrets
+  // ANTHROPIC_API_KEY, GOOGLE_CLIENT_SECRET and DRIVE_TOKEN_KEY are set in the dashboard and kept across deploys
+  "keep_vars": true,
+  // the model that grades (also file import, topic grouping and translation). Set here, not in the dashboard: each
+  // deploy writes this value. Before changing it, compare the points: tests/grading/compare.mjs
+  "vars": { "CLAUDE_MODEL": "claude-opus-5-6" },
+  // page, styles and editor bundle are served by the Worker itself (built by cloud/build-assets.js)
+  "build": { "command": "node cloud/build-assets.js" },
+  "assets": { "directory": "./.cloud-assets", "binding": "ASSETS", "run_worker_first": true },
+  // the deployment's id: caches of derived data (cloud/derived.mjs) are dropped when the code changes
+  "version_metadata": { "binding": "CF_VERSION" },
+  "containers": [
+    {
+      "class_name": "DesqCompute",
+      "image": "./Dockerfile",
+      "instance_type": "basic",
+      "max_instances": 2
+    },
+    // The Lean checker (part C): Lean 4 + Mathlib, built by hand from checker/lean/Dockerfile and pushed under a fixed
+    // tag (checker/lean/README.md), so normal deploys do not rebuild its 8 GB image. The largest instance type
+    // (4 vCPU, 12 GiB, 20 GB disk): Mathlib needs about 7 GB of memory. One instance, asleep after 10 minutes.
+    {
+      "class_name": "LeanCompute",
+      "image": "registry.cloudflare.com/1ae05809e015cd076b0e28c3b2e1d08b/desq-lean:v4.36.0-2",
+      "instance_type": "standard-4",
+      "max_instances": 1
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "DESQ_COMPUTE", "class_name": "DesqCompute" },
+      { "name": "LEAN_COMPUTE", "class_name": "LeanCompute" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["DesqCompute"] },
+    { "tag": "v2", "new_sqlite_classes": ["LeanCompute"] }
+  ],
+  "r2_buckets": [{ "binding": "DATA", "bucket_name": "desq-data" }],
+  // the connector for Claude (cloud/connector.mjs): its connections and keys, the keys only as hashes. For your own
+  // copy make a namespace (npx wrangler kv namespace create desq-oauth) and put its id here. Only the owner can
+  // connect until the variable CONNECTOR is "all"; "off" turns the connector off.
+  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "5689c90aaaca441eb4b3aa9212cfe995" }],
+  // signed-out visitors: 120 requests a minute for each address to the step check, the free gradings and the
+  // notebook handover (cloud/worker.js underRateLimit; a grading counts as 12). Counted per Cloudflare location.
+  // formula images not drawn before (/math.svg on a cache miss, open to everyone): 600 a minute for each address;
+  // past that the page gets the formula as text until the next minute (cloud/worker.js underMathLimit)
+  // saves of one signed-in guest: 900 a minute (cloud/worker.js underWriteLimit); the owner is not counted
+  "ratelimits": [
+    { "name": "ANON_LIMIT", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } },
+    { "name": "MATH_LIMIT", "namespace_id": "1002", "simple": { "limit": 600, "period": 60 } },
+    { "name": "WRITE_LIMIT", "namespace_id": "1003", "simple": { "limit": 900, "period": 60 } }
+  ],
+  // Drive sync with no tab open (docs/drive-two-way-sync.md, phase 2): a pass every 10 minutes for each user who
+  // connected Drive; it does nothing until the secrets GOOGLE_CLIENT_SECRET and DRIVE_TOKEN_KEY are set
+  "triggers": { "crons": ["*/10 * * * *"] },
+  "observability": { "enabled": true }
+}

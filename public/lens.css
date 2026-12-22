@@ -1,0 +1,85 @@
+/* Lens: the small floating visualizer (public/lens.js). Its own mark (a ring of eight dots in the phase colours) and
+   its own frame: a frosted panel that floats above the page with a soft shadow, no outlines, a quiet top bar to move
+   it by, and a corner to widen it. Inside, the Visualizers' parts at a smaller size. Loaded after viz.css. */
+.lens { position: fixed; z-index: 45; display: flex; flex-direction: column; width: 380px; max-height: calc(100dvh - 16px); overflow: hidden; color: var(--ink); background: color-mix(in srgb, var(--panel) 90%, transparent); -webkit-backdrop-filter: blur(20px) saturate(1.2); backdrop-filter: blur(20px) saturate(1.2); border-radius: 18px; box-shadow: 0 1px 0 color-mix(in srgb, #fff 60%, transparent) inset, 0 24px 60px -18px rgba(13, 23, 33, 0.38), 0 6px 18px -8px rgba(13, 23, 33, 0.22); transition: opacity 0.18s var(--ease), translate 0.22s var(--ease), scale 0.22s var(--ease), visibility 0s; }
+:root[data-theme='dark'] .lens { background: color-mix(in srgb, #0b1018 88%, transparent); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06) inset, 0 24px 60px -18px #000, 0 6px 18px -8px #000; }
+.lens.hidden { display: flex !important; visibility: hidden; pointer-events: none; opacity: 0; translate: 0 10px; scale: 0.985; transition: opacity 0.16s var(--ease), translate 0.2s var(--ease), scale 0.2s var(--ease), visibility 0s 0.2s; }
+@starting-style { .lens:not(.hidden) { opacity: 0; translate: 0 10px; scale: 0.985; } }
+.lens.moving { transition: none; user-select: none; }
+
+/* the top bar: the mark and name on the left, the three looks, open in full, close */
+.lens-head { display: flex; align-items: center; gap: 6px; padding: 8px 8px 8px 12px; cursor: grab; touch-action: none; background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 7%, transparent), transparent); }
+.lens.moving .lens-head { cursor: grabbing; }
+.lens-brand { display: flex; align-items: center; gap: 7px; margin-right: auto; font-family: var(--disp); font-size: 15px; letter-spacing: -0.01em; color: var(--ink); }
+.lens-brand b { font-weight: 650; }
+.lens-mark { width: 20px; height: 20px; flex: none; color: var(--accent); }
+/* opening: the dots under the lens grow into place, from the middle out */
+.lens:not(.hidden) .lens-mark circle:not([opacity]) { transform-box: fill-box; transform-origin: center; animation: lens-dot 0.7s var(--ease) both; }
+.lens-mark circle:nth-child(7), .lens-mark circle:nth-child(9), .lens-mark circle:nth-child(17), .lens-mark circle:nth-child(19) { animation-delay: 0.08s; }
+@keyframes lens-dot { 0% { scale: 0.45; } }
+.lens-modes { padding: 2px; }
+.lens-modes button { min-height: 26px; padding: 0 10px; font-size: var(--fs-sm); }
+.lens-head .ibtn { width: 28px; height: 28px; color: var(--muted); }
+.lens-head .ibtn:hover { color: var(--ink); }
+
+.lens-body { display: flex; flex-direction: column; gap: 8px; padding: 4px 12px 12px; overflow-y: auto; min-height: 0; }
+.lens-body[hidden] { display: none; }
+.lens .viz-field { height: 38px; padding: 0 12px; }
+.lens .viz-fz { font-size: 16px; }
+.lens .viz-field input { font-size: 14px; }
+.lens .viz-mode button { min-height: 28px; padding: 0 8px; font-size: 12px; }
+.lens .viz-say { min-height: 26px; }
+.lens .viz-tex { max-height: 34px; }
+.lens .viz-chip { min-height: 26px; }
+.lens .viz-chips .viz-chip { font-size: 13.5px; }
+
+.lens-fig { position: relative; aspect-ratio: 1; border-radius: 12px; overflow: hidden; background: var(--hover); }
+.lens-fig canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; }
+.lens-over { cursor: crosshair; }
+.lens-over.grabbing { cursor: grabbing; }
+.lens-over:focus-visible, .lens-z:focus-visible { box-shadow: var(--ring) inset; }
+.lens-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.lens-plane { position: relative; aspect-ratio: 1; border-radius: 12px; overflow: hidden; background: var(--panel); box-shadow: var(--sh-1); }
+.lens-plane canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; }
+.lens-z { cursor: crosshair; }
+.lens-ptag { position: absolute; left: 10px; top: 7px; font-family: var(--mth); font-style: italic; font-size: 14px; color: var(--ink-2); pointer-events: none; }
+.lens-read { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 6px; margin: 0; font-size: 13px; font-weight: 550; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.lens-read i { font-family: var(--mth); font-size: 14.5px; font-weight: 400; }
+.lens-sep { width: 4px; height: 4px; margin: 0 6px; align-self: center; border-radius: 50%; background: var(--muted); opacity: 0.5; }
+
+/* Iterate, kept small: the picture, the templates and the rule; the rest of the form is on the full page */
+.lens-it { gap: 8px; }
+.lens-it .viz-fig { order: 2; width: 100%; aspect-ratio: 1; border-radius: 12px; box-shadow: none; background: var(--hover); }
+.lens-it .viz-fig canvas { left: 0; top: 0; width: 100%; height: 100%; border-radius: 12px; }
+.lens-it .it-busy { left: 0; right: 0; top: 0; }
+.lens-it .viz-zoom { right: 8px; bottom: 8px; }
+.lens-it .viz-zoom button { min-width: 28px; height: 28px; }
+.lens-it .it-side { display: contents; }
+.lens-it .it-tpls { order: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -12px; padding: 0 12px; }
+.lens-it .it-tpls .viz-chip { flex: none; }
+.lens-it .it-steps { order: 1; }
+.lens-it .it-step:not(:first-child), .lens-it .it-n, .lens-it .it-q, .lens-it .viz-fhint, .lens-it .viz-actions { display: none; }
+.lens-it .it-step { display: block; }
+.lens-it .it-read { order: 3; padding: 8px 12px; grid-template-columns: 40px minmax(0, 1fr); box-shadow: none; background: var(--hover); }
+.lens-it .viz-read dd { font-size: 13px; }
+.lens-it .viz-reading { order: 3; }
+
+.lens-grip { position: absolute; right: 2px; bottom: 2px; width: 16px; height: 16px; cursor: nwse-resize; touch-action: none; background: radial-gradient(circle, var(--muted) 1.1px, transparent 1.4px) 0 0 / 5px 5px; -webkit-mask: linear-gradient(135deg, transparent 50%, #000 50%); mask: linear-gradient(135deg, transparent 50%, #000 50%); opacity: 0.55; }
+.lens-grip:hover { opacity: 0.9; }
+
+/* the Lens button in a task's ribbon and on a lobby page */
+.lens-btn .lens-mark, .lens-open .lens-mark { width: 16px; height: 16px; margin-right: 2px; }
+
+@media (max-width: 640px) {
+  .lens { left: 8px !important; right: 8px; width: auto !important; top: auto !important; bottom: 8px; max-height: 78dvh; }
+  .lens-grip { display: none; }
+  .lens-head { cursor: default; }
+}
+@media (pointer: coarse) {
+  .lens-modes button { min-height: 40px; }
+  .lens-head .ibtn { width: 40px; height: 40px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lens, .lens.hidden { transition: none; translate: none; scale: none; }
+  .lens:not(.hidden) .lens-mark circle:not([opacity]) { animation: none; }
+}

@@ -1,0 +1,74 @@
+/* Figures (public/figure.js) in task HTML, and the Figure editor (public/figureui.js). */
+
+/* a figure in a statement, an answer or an editor: a picture on its own line, white like paper in both themes */
+img[src*="/figure.svg?f="] { display: block; max-width: 100%; height: auto; margin: 6px 0; border-radius: 6px; background: #fff; box-shadow: 0 0 0 1px var(--line); }
+.editor-host img[src*="/figure.svg?f="] { cursor: pointer; }
+.editor-host img[src*="/figure.svg?f="]:hover { box-shadow: 0 0 0 2px var(--accent-line); }
+
+/* the editor, over the page */
+.fig-modal { position: fixed; inset: 0; z-index: 400; display: grid; place-items: center; padding: 16px; background: var(--overlay); animation: fig-in 160ms var(--ease, ease) both; }
+.fig-modal.closing { animation: fig-out 150ms var(--ease, ease) both; }
+@keyframes fig-in { from { opacity: 0; } }
+@keyframes fig-out { to { opacity: 0; } }
+html.fig-open { overflow: hidden; }
+.fig-dialog { display: grid; grid-template-rows: auto 1fr; width: min(1280px, 100%); height: min(820px, 100%); background: var(--panel); color: var(--ink); border-radius: 14px; box-shadow: 0 18px 60px var(--shadow); overflow: hidden; }
+.fig-head { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.fig-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.fig-head .grow { flex: 1; }
+.fig-keys { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; }
+.fig-keys i { width: 10px; }
+.fig-dialog kbd { display: inline-block; min-width: 1.4em; padding: 0 4px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; background: var(--panel-2); font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink-2); text-align: center; }
+.fig-body { display: grid; grid-template-columns: 188px 1fr 290px; min-height: 0; }
+
+.fig-tools { overflow: auto; padding: 8px 6px; border-right: 1px solid var(--line); background: var(--panel-2); }
+.fig-group + .fig-group { margin-top: 8px; }
+.fg-name { display: block; padding: 4px 8px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.fig-tool { display: grid; grid-template-columns: 18px 1fr auto; align-items: center; gap: 8px; width: 100%; padding: 4px 8px; border: 0; border-radius: 7px; background: transparent; color: var(--ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.fig-tool:hover { background: var(--hover); }
+.fig-tool[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-text); }
+.fig-tool svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.fig-tool kbd { opacity: 0.8; }
+
+.fig-stage { position: relative; display: grid; grid-template-rows: 1fr auto; min-width: 0; min-height: 0; background: var(--bg); }
+.fig-canvas { display: grid; place-items: center; min-height: 0; padding: 18px; overflow: auto; outline: none; touch-action: none; }
+.fig-canvas:focus-visible svg { box-shadow: 0 0 0 2px var(--accent-line); }
+.fig-canvas svg { max-width: 100%; max-height: 100%; height: auto; background: #fff; border-radius: 8px; box-shadow: 0 0 0 1px var(--line); user-select: none; }
+.fig-canvas [data-id] { cursor: pointer; }
+.fig-canvas [data-id]:hover { filter: drop-shadow(0 0 2px rgba(11, 95, 158, 0.45)); }
+.fig-canvas [data-id].sel { filter: drop-shadow(0 0 3px rgba(11, 95, 158, 0.85)); }
+.fig-canvas .fig-h { fill: #fff; stroke: #0b5f9e; stroke-width: 2; cursor: grab; }
+.fig-canvas .fig-ghost { fill: none; stroke: #0b5f9e; stroke-width: 1.6; stroke-dasharray: 5 4; }
+.fig-hint { margin: 0; padding: 7px 14px; min-height: 30px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12.5px; background: var(--panel); }
+.fig-starters { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; max-width: calc(100% - 28px); padding: 8px 10px; border-radius: 10px; background: var(--panel); box-shadow: 0 4px 18px var(--shadow); }
+.fig-starters[hidden] { display: none; }
+.fig-starters p { margin: 0 4px 0 0; font-size: 12px; color: var(--muted); }
+
+.fig-side { display: grid; grid-template-rows: auto 1fr; min-height: 0; border-left: 1px solid var(--line); }
+.fig-insp { padding: 12px 14px; border-bottom: 1px solid var(--line); overflow: auto; max-height: 52vh; }
+.fig-side h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
+.fi-row { display: grid; grid-template-columns: 1fr 120px; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 13px; }
+.fi-row > span { color: var(--ink-2); }
+.fi-row input, .fi-row select, .fi-row textarea { width: 100%; min-height: 28px; padding: 3px 7px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--panel); color: var(--ink); font: inherit; font-size: 13px; }
+.fi-row.fi-col { grid-template-columns: 1fr; }
+.fi-row.fi-col textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.fi-check { grid-template-columns: auto 1fr; }
+.fi-check input { width: auto; min-height: 0; }
+.fi-val { font-size: 13px; line-height: 1.6; }
+.fi-del { margin-top: 6px; color: var(--err); }
+.fig-reads { padding: 12px 14px; overflow: auto; }
+.fig-reads ol { margin: 0; padding-left: 18px; font-size: 12.5px; line-height: 1.45; color: var(--ink-2); }
+.fig-reads li + li { margin-top: 4px; }
+.fig-side .muted { color: var(--muted); }
+.fig-side .small { font-size: 12px; }
+
+.fig-steps .crit .c-comment { grid-column: 2 / -1; }
+
+@media (max-width: 900px) {
+  .fig-body { grid-template-columns: 1fr; grid-template-rows: auto 1fr auto; }
+  .fig-tools { display: flex; gap: 4px; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+  .fig-group { display: flex; gap: 2px; margin: 0 !important; }
+  .fg-name, .fig-tool .tn, .fig-tool kbd, .fig-keys { display: none; }
+  .fig-tool { grid-template-columns: 18px; padding: 8px; }
+  .fig-side { border-left: 0; border-top: 1px solid var(--line); max-height: 34vh; overflow: auto; }
+  .fig-insp { max-height: none; }
+}

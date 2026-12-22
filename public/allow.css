@@ -1,0 +1,21 @@
+/* The page that asks before an AI app is connected to a notebook (cloud/connector.mjs), on the public pages' tokens. */
+.allow { max-width: 480px; margin: 0 auto; padding: clamp(28px, 9vh, 88px) 20px 40px; }
+.allow-brand { display: inline-block; margin-bottom: 26px; font-weight: 650; text-decoration: none; }
+.allow-brand i { font-style: normal; font-weight: 400; color: var(--muted); }
+.allow h1 { font-size: 24px; line-height: 1.25; }
+.allow p { margin: 0 0 16px; }
+.allow-warn { padding: 10px 14px; background: var(--accent-soft); border-radius: var(--r-ctl); }
+.allow-list { list-style: none; margin: 20px 0 16px; padding: 4px 16px; background: var(--panel); border-radius: var(--r-card); box-shadow: var(--sh-1); }
+.allow-list li, .allow-list label { display: flex; gap: 12px; align-items: flex-start; }
+.allow-list li { padding: 12px 0; }
+.allow-list li + li { border-top: 1px solid var(--line); }
+.allow-list label { cursor: pointer; }
+.allow-list b { display: block; font-weight: 600; }
+.allow-list small { display: block; font-size: 13.5px; color: var(--muted); }
+.allow-list input, .allow-tick { flex: none; width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--accent-fill); }
+.allow-tick { color: var(--accent-text); font-weight: 650; line-height: 18px; text-align: center; }
+.allow-small { font-size: 13.5px; }
+.allow-acts { display: flex; gap: 10px; margin: 20px 0 24px; }
+.allow-acts .btn { min-width: 110px; }
+.allow-link { padding: 0; background: none; border: 0; color: var(--accent-text); cursor: pointer; }
+.allow-problem:empty { display: none; }

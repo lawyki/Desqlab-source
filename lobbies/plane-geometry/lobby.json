@@ -1,0 +1,69 @@
+{
+  "id": "plane-geometry",
+  "status": "planned",
+  "title": "Plane geometry",
+  "courses": [
+    "MAA03"
+  ],
+  "kind": "school",
+  "blurb": "Polygons, similarity and circles, then the classical theorems and synthetic proof.",
+  "topics": [
+    {
+      "id": "polygons-area",
+      "title": "Polygons and area",
+      "blurb": "Angle sums, special quadrilaterals, ½ab sin θ, Heron."
+    },
+    {
+      "id": "similarity",
+      "title": "Similarity",
+      "blurb": "Scale k, k², k³, AA, the angle bisector theorem."
+    },
+    {
+      "id": "circles",
+      "title": "Circles",
+      "blurb": "Arcs, sectors, chords, inscribed and tangent angles."
+    },
+    {
+      "id": "classical-theorems",
+      "title": "Classical theorems",
+      "blurb": "Power of a point, Ceva, Menelaus, Stewart, Ptolemy."
+    },
+    {
+      "id": "geometric-proof",
+      "title": "Geometric proof",
+      "blurb": "Synthetic, coordinate and vector proofs."
+    }
+  ],
+  "covers": [
+    {
+      "item": "MAA03 §2 · polygons, ½ab sin θ",
+      "topics": [
+        "polygons-area"
+      ]
+    },
+    {
+      "item": "MAA03 §4 · similarity",
+      "topics": [
+        "similarity"
+      ]
+    },
+    {
+      "item": "MAA03 §5 · circle, inscribed and tangent angle theorems",
+      "topics": [
+        "circles"
+      ]
+    },
+    {
+      "item": "Beyond MAA03 · power of a point, Ceva, Menelaus, Ptolemy",
+      "topics": [
+        "classical-theorems"
+      ]
+    },
+    {
+      "item": "MAA03 YO B · geometric proof",
+      "topics": [
+        "geometric-proof"
+      ]
+    }
+  ]
+}

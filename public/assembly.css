@@ -1,0 +1,229 @@
+/* ================================================================ Assembly: the third space, for documents
+   (public/assembly.js, public/assemblyui.js). Loaded after round2.css and before corners.css.
+   Ink and paper: the accent is ink, and yellow is the one spark (the band, a placed part, the section you are in).
+   No brown anywhere: the neutrals stay grey, and in the dark yellow becomes the accent on graphite.
+   The lattice: the same 24px dots, some of them joined into the lines of a page. */
+
+/* ---------------------------------------------------------------- tokens */
+:root { --asm-amber: #f5c02a; --asm-join: #eab308; --asm-part: #fff5cf; --asm-part-ink: #3c3e45; --paper: #ffffff; --paper-ink: #15161a; }
+:root[data-theme='dark'] { --asm-amber: #f6c844; --asm-join: #f6c844; --asm-part: #fff1c2; --paper: #f4f4f0; }
+body[data-space='assembly'] {
+  --shc: 30 30 26;
+  --frame: #ededea; --bg: #f6f6f3; --panel: #ffffff; --panel-2: #f6f6f3; --field: #eeeeea; --hover: #e4e4df; --track: #d9d9d3;
+  --ink: #15161a; --ink-2: #3c3e45; --muted: #5d5f67; --line-strong: #c9c9c3;
+  --accent: #17181c; --accent-fill: #17181c; --accent-on: #ffffff; --accent-text: #17181c; --accent-soft: #ffeeb0; --accent-line: #f2d675;
+  --pbg: #fff5cf; --glow: rgba(245, 192, 42, 0.16);
+  --purple: #036961; --purple-soft: #d2f3ee; --purple-fill: #036961;
+  --glass: rgba(246, 246, 243, 0.6); --overlay: rgba(20, 20, 18, 0.36);
+  --dots: #c79600; --logo-ink: var(--asm-amber);
+}
+:root[data-theme='dark'] body[data-space='assembly'] {
+  --frame: #141517; --bg: #0d0e0f; --panel: #1b1c1f; --panel-2: #17181a; --field: #08090a; --hover: #26272b; --track: #34353a;
+  --ink: #f1f1ee; --ink-2: #cdced2; --muted: #9c9da4; --line-strong: #45464c;
+  --accent: #f6c844; --accent-fill: #f6c844; --accent-on: #1a1400; --accent-text: #f8d264; --accent-soft: rgba(246, 200, 68, 0.16); --accent-line: rgba(246, 200, 68, 0.3);
+  --pbg: #1d1e21; --glow: rgba(246, 200, 68, 0.2);
+  --purple: #44d0c1; --purple-soft: rgba(68, 208, 193, 0.16); --purple-fill: #44d0c1;
+  --glass: rgba(13, 14, 15, 0.6); --overlay: rgba(1, 1, 1, 0.64);
+  --dots: #8a7422; --logo-ink: var(--accent-on);
+}
+
+/* ---------------------------------------------------------------- the mark, the switch, the sidebar */
+.logo .ga { display: none; }
+body[data-space='assembly'] .logo .gm, body[data-space='assembly'] .logo .gp { display: none; }
+body[data-space='assembly'] .logo .ga { display: block; }
+body[data-space='assembly'] .logo { color: var(--logo-ink); background-image: linear-gradient(rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0) 60%); }
+/* Assembly holds documents: no sets, lobbies, review or progress there */
+body[data-space='assembly'] :is(#new-set, #sets-progress, #course-filter, #side-links, #search-all),
+body[data-space='assembly'] #side-nav :is([data-nav='lobbies'], [data-nav='review'], [data-nav='progress'], [data-nav='exams'], [data-nav='about']),
+body[data-space='assembly'] #tabbar :is([data-tb='lobbies'], [data-tb='review'], [data-tb='progress']) { display: none !important; }
+body[data-space='assembly'] .new-row .btn.primary { flex: 1; }
+.only-doc { display: none !important; }
+body.doc-open .only-doc { display: inline-flex !important; }
+.task-list li.doc-row { cursor: pointer; }
+
+/* the outline of the open document, and the documents being assembled */
+.doc-outline, .doc-progress { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.doc-outline.hidden, .doc-progress.hidden { display: none; }
+.do-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.do-list button { width: 100%; min-height: 32px; display: flex; align-items: center; gap: 10px; padding: 4px 10px; border: 0; border-radius: var(--r-ctl); background: none; color: var(--ink-2); font: inherit; font-weight: 500; text-align: left; cursor: pointer; transition: background-color 0.18s var(--press), color 0.18s var(--press), box-shadow 0.18s; }
+.do-list button:hover { background: var(--hover); }
+.do-list button.on { background: var(--panel); color: var(--ink); font-weight: 600; box-shadow: var(--sh-1); }
+.do-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.do-list .m, .do-sum .m, .dp-row .m { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; flex: none; }
+.do-dot, .do-dots i { width: 8px; height: 8px; border-radius: var(--r-pill); corner-shape: round; background: var(--track); flex: none; transition: background-color 0.3s var(--out), transform 0.3s var(--out); }
+.do-dot.done, .do-dots i.done { background: var(--ok); }
+.do-dot.now, .do-dots i.now { background: var(--asm-join); transform: scale(1.25); }
+.do-sum { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--r-card); background: var(--bg); }
+.do-sum-top, .dp-top { display: flex; align-items: baseline; gap: 8px; }
+.do-sum-top b, .dp-title { flex: 1; min-width: 0; font-weight: 600; }
+.do-dots { display: flex; flex-wrap: wrap; gap: 6px; }
+.do-empty { margin: 0; padding: 0 2px; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.dp-row { display: flex; flex-direction: column; gap: 6px; padding: 6px 10px; border-radius: var(--r-ctl); color: var(--ink); text-decoration: none; transition: background-color 0.18s var(--press); }
+.dp-row:hover { background: var(--hover); }
+.dp-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.dp-bar { height: 4px; border-radius: var(--r-pill); background: var(--track); overflow: hidden; }
+.dp-bar i { display: block; height: 100%; border-radius: inherit; background: var(--asm-join); transition: width 0.5s var(--out); }
+
+/* ---------------------------------------------------------------- the home */
+.asm-home { display: flex; flex-direction: column; gap: 24px; }
+.asm-home h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.asm-home { container-type: inline-size; }
+.asm-band { position: relative; overflow: hidden; min-height: 216px; box-sizing: border-box; padding: 32px; border-radius: var(--r-band); background: var(--pbg); }
+.asm-lattice { position: absolute; top: 0; right: 0; pointer-events: none; }
+.asm-dots { fill: url(#asm-dots); }
+#asm-dots circle { fill: var(--dots); }
+.asm-join { fill: none; stroke: var(--asm-join); stroke-width: 3.5; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 0; animation: asm-join 0.7s var(--out) both; animation-delay: calc(0.15s + var(--i) * 0.07s); }
+.asm-join.t { stroke-width: 5; }
+/* a line grows out of its first dot */
+@keyframes asm-join { from { stroke-dashoffset: 1; opacity: 0.2; } }
+.asm-band-text { position: relative; max-width: 520px; display: flex; flex-direction: column; gap: 12px; animation: asm-up 0.5s var(--out) both; }
+.asm-band-text > * { margin: 0; }
+.asm-band h1 { font-size: 32px; line-height: 1.15; font-weight: 600; letter-spacing: -0.015em; }
+.asm-band .lead { font-size: 15px; line-height: 1.6; color: var(--ink-2); }
+.asm-band .eyebrow { color: var(--ink-2); }
+.asm-band .row { padding-top: 4px; }
+.asm-cols { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+.asm-main { flex: 999 1 480px; min-width: 0; display: flex; flex-direction: column; gap: 24px; }
+.asm-main > section, .asm-parts { display: flex; flex-direction: column; gap: 12px; }
+.asm-h { display: flex; align-items: baseline; gap: 12px; }
+.asm-h h2 { flex: none; }
+.asm-templates { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 12px; }
+.asm-tpl { min-height: 72px; display: flex; flex-direction: column; gap: 4px; padding: 12px; border: 0; border-radius: var(--r-card); background: var(--panel); box-shadow: var(--sh-1); color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: transform 0.25s var(--out), box-shadow 0.25s var(--out); animation: asm-up 0.45s var(--out) both; animation-delay: calc(0.08s + var(--i) * 0.04s); }
+.asm-tpl b { font-weight: 600; }
+.asm-tpl:hover, .asm-doc:hover { transform: translateY(-2px); box-shadow: var(--sh-2); }
+.asm-tpl:active, .asm-doc:active, .asm-part:active { transform: translateY(0) scale(0.99); }
+.asm-shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 12px; }
+.asm-doc { display: flex; flex-direction: column; gap: 12px; padding: 12px; border-radius: var(--r-card); background: var(--panel); box-shadow: var(--sh-1); color: var(--ink); text-decoration: none; transition: transform 0.25s var(--out), box-shadow 0.25s var(--out); animation: asm-up 0.45s var(--out) both; }
+.asm-thumb { display: flex; justify-content: center; padding: 12px 0; border-radius: var(--r-sm); background: var(--field); }
+/* a sheet of A4: 1 to the square root of 2 */
+.asm-page { width: 96px; aspect-ratio: 1 / 1.4142; box-sizing: border-box; padding: 10px 9px; display: flex; flex-direction: column; gap: 5px; border-radius: 2px; background: var(--paper); box-shadow: var(--sh-1); overflow: hidden; }
+.asm-page i { flex: none; height: 2px; border-radius: 1px; background: #c9cace; }
+.asm-page i.h { height: 4px; border-radius: 2px; background: #15161a; margin-top: 2px; }
+.asm-page i.p { background: var(--asm-amber); }
+.asm-page i.c { align-self: center; }
+.asm-page.wait { background: linear-gradient(100deg, var(--paper) 30%, color-mix(in srgb, var(--paper) 88%, #888) 50%, var(--paper) 70%) 0 0 / 300% 100%; animation: asm-wait 1.4s linear infinite; }
+@keyframes asm-wait { to { background-position: -300% 0; } }
+.asm-doc-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.asm-doc-text b { font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.asm-state { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.asm-state i { width: 6px; height: 6px; border-radius: var(--r-pill); corner-shape: round; background: currentColor; }
+.asm-state.ok { color: var(--ok); }
+.asm-parts { flex: 1 1 280px; min-width: 0; padding: 16px; border-radius: var(--r-card); background: var(--panel); box-shadow: var(--sh-1); animation: asm-up 0.45s var(--out) 0.12s both; }
+.asm-part { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px; border: 0; border-radius: var(--r-ctl); background: var(--bg); color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: background-color 0.18s var(--press), transform 0.2s var(--out); }
+.asm-part:hover { background: var(--hover); }
+.asm-part-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.asm-part-text b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asm-part-go { width: 24px; height: 24px; display: grid; place-items: center; border-radius: var(--r-sm); color: var(--muted); font-size: 16px; transition: background-color 0.18s, color 0.18s; }
+.asm-part:hover .asm-part-go { background: var(--accent-soft); color: var(--ink); }
+.asm-empty { margin: 0; padding: 16px; border-radius: var(--r-card); background: var(--panel-2); color: var(--muted); font-size: 13px; line-height: 1.5; }
+.asm-parts .asm-empty { background: var(--bg); }
+.asm-note { margin: 0; }
+@keyframes asm-up { from { opacity: 0; transform: translateY(8px); } }
+/* a narrow band keeps the dots and lets the lines go: they would run under the words */
+@container (max-width: 880px) {
+  .asm-join { display: none; }
+  .asm-lattice { opacity: 0.7; }
+}
+/* the space tiles of a part: where it came from */
+.tile.s { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: var(--r-sm); font-size: 16px; color: #fff; background: #3c3e45; }
+.tile.s.sp-math { background: #025da1; }
+.tile.s.sp-physics { background: #692fc1; }
+:root[data-theme='dark'] .tile.s.sp-math { background: #2f7fc4; }
+:root[data-theme='dark'] .tile.s.sp-physics { background: #8456d6; }
+
+/* ---------------------------------------------------------------- a document: the paper */
+body.doc-open :is(#prompt-block, #parts, .part-add, #guidelines-block, #task-points, #edit-task, #lang-btn, #rb-print, #save-image, #copy-link, .set-nav, #answer-block .block-head h2, #step-badges),
+body.doc-open #task-details .meta-row > label, body.doc-open #origin-link { display: none !important; }
+body.doc-open #lang-btn + .grow, body.doc-open .ribbon .sep:has(+ #lang-btn) { display: none; }
+body.doc-open #phone-tabs [data-ptab='grade'] { display: none; }
+body.doc-open #answer-block { background: var(--paper); color: var(--paper-ink); box-shadow: var(--sh-2); border-radius: var(--r-sm); --pp-t: clamp(20px, 5vw, 56px); --pp-x: clamp(16px, 6vw, 64px); --pp-b: clamp(24px, 5vw, 56px); padding: var(--pp-t) var(--pp-x) var(--pp-b); max-width: 720px; width: 100%; box-sizing: border-box; margin: 0 auto; min-height: 60vh; animation: asm-in 0.4s var(--out); }
+body.doc-open #answer-block .block-head { margin: 0 0 12px; padding: 0; min-height: 0; }
+body.doc-open #answer-block .hint { color: #5d5f67; }
+/* opacity only: a transform on the paper would become the containing block of the editor's pinned symbol bar */
+@keyframes asm-in { from { opacity: 0; } }
+body.doc-open #answer-host { font-family: var(--mth); background: transparent; box-shadow: none; }
+body.doc-open #answer-host .rich-text-editor { color: var(--paper-ink); background: transparent !important; box-shadow: none !important; padding: 0 !important; }
+body.doc-open #answer-host [contenteditable] { font-size: 17px; line-height: 1.6; min-height: 40vh; }
+body.doc-open #answer-host .dq-line { background: rgba(245, 192, 42, 0.14); }
+body.doc-open .title-input { font-family: var(--disp); }
+/* the paper stays paper in the dark: formulas are drawn in ink on it, and so are the words on a placed part */
+:root[data-theme='dark'] body.doc-open #answer-block img[src*="/math.svg"], :root[data-theme='dark'] :is(.dq-part, .dq-cap) img[src*="/math.svg"] { filter: none; }
+/* and so is the box a formula is written in, and its LaTeX: paper white with ink on it, in either theme */
+:root[data-theme='dark'] body.doc-open #answer-host .math-editor-equation-field { color: var(--paper-ink); }
+/* the paper's ink, in either theme */
+body.doc-open #answer-host { --formula-mark: var(--paper-ink); }
+:root[data-theme='dark'] body.doc-open #answer-host .math-editor-equation-field :is(.mq-selection, .mq-selection *) { background: #cfe3f5 !important; color: var(--paper-ink) !important; }
+:root[data-theme='dark'] body.doc-open #answer-host .math-editor-latex-field { background: #eeeeea !important; color: #3c3e45; }
+body.doc-open #answer-block .hint kbd { background: #eeeeea; color: #3c3e45; box-shadow: none; }
+body.doc-open #answer-block .source-toggle { color: #5d5f67; }
+body.doc-open #answer-block { position: relative; }
+/* a document with its LaTeX beside it: the paper keeps its width, and the LaTeX lies on the desk next to it, each
+   line level with its line on the paper. The block becomes a grid of the paper and the desk column; the paper is
+   drawn behind the first column, and the editor's two columns follow the same grid. When the page's column is too
+   narrow for both (writing.js: .dq-stack), the LaTeX stays on the paper, under the text. */
+:root.dq-source-side body.doc-open #answer-block:has(> .editor-host.has-source:not(.dq-stack)) { display: grid; grid-template-columns: minmax(0, 720px) minmax(240px, 1fr); grid-template-rows: auto 1fr; column-gap: 16px; max-width: 1216px; padding: 0; background: none; box-shadow: none; isolation: isolate; }
+:root.dq-source-side body.doc-open #answer-block:has(> .editor-host.has-source:not(.dq-stack))::before { content: ''; grid-column: 1; grid-row: 1 / 3; z-index: -1; border-radius: var(--r-sm); background: var(--paper); box-shadow: var(--sh-2); }
+:root.dq-source-side body.doc-open #answer-block:has(> .editor-host.has-source:not(.dq-stack)) > .block-head { grid-column: 1; grid-row: 1; padding: var(--pp-t) var(--pp-x) 0; }
+:root.dq-source-side body.doc-open #answer-host.has-source:not(.dq-stack) { grid-column: 1 / -1; grid-row: 2; grid-template-columns: subgrid; }
+:root.dq-source-side body.doc-open #answer-host.has-source:not(.dq-stack) > :not(.dq-source, .dq-line) { grid-column: 1; padding: 0 var(--pp-x) var(--pp-b); }
+:root.dq-source-side body.doc-open #answer-host.has-source:not(.dq-stack) > .dq-source { grid-column: 2; margin: 0; padding: 0 0 var(--pp-b); background-image: none; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+/* under the text it is on the paper, in the paper's ink whatever the theme */
+body.doc-open #answer-host.dq-stack > .dq-source { --ink: var(--paper-ink); --ink-2: #3c3e45; --muted: #6b6d75; --accent-text: #025da1; --warn: #9a5b00; --line-strong: #c4c4be; --line-band: rgba(245, 192, 42, 0.14); --hover: rgba(0, 0, 0, 0.05); }
+
+/* the lines of a document, in the editor and wherever it is shown */
+.dq-heading { font-family: var(--disp); font-size: 1.25em; font-weight: 600; line-height: 1.3; letter-spacing: -0.01em; margin: 1.1em 0 0.3em; }
+.dq-heading:first-child { margin-top: 0; }
+.dq-part, .dq-cap { background: var(--asm-part); color: var(--paper-ink); padding: 2px 16px; margin: 0; }
+.dq-cap { margin-top: 12px; padding-top: 10px; border-radius: var(--r-ctl) var(--r-ctl) 0 0; font-family: var(--font); font-size: 12px; font-weight: 600; line-height: 1.5; color: var(--asm-part-ink); letter-spacing: 0.01em; }
+.dq-part:not(.dq-cap + .dq-part, .dq-part + .dq-part) { margin-top: 12px; padding-top: 10px; border-top-left-radius: var(--r-ctl); border-top-right-radius: var(--r-ctl); }
+.dq-part:not(:has(+ .dq-part)) { margin-bottom: 12px; padding-bottom: 12px; border-bottom-left-radius: var(--r-ctl); border-bottom-right-radius: var(--r-ctl); }
+.dq-cap:not(:has(+ .dq-part)) { margin-bottom: 12px; padding-bottom: 10px; border-radius: var(--r-ctl); }
+.dq-part.dq-display { text-align: center; padding-top: 6px; padding-bottom: 6px; }
+.doc-src { position: absolute; z-index: 2; height: 24px; padding: 0 10px; border: 0; border-radius: var(--r-pill); background: #17181c; color: #fff; font: 600 12px var(--font); cursor: pointer; box-shadow: var(--sh-1); animation: asm-pop 0.18s var(--out) both; }
+.doc-src:hover { background: #2b2d33; }
+@keyframes asm-pop { from { opacity: 0; transform: scale(0.92); } }
+
+/* ---------------------------------------------------------------- a document: the parts rail (in the results column) */
+.doc-rail { display: none; }
+body.doc-open #results > :not(#doc-rail) { display: none !important; }
+body.doc-open .doc-rail { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 16px; overflow-y: auto; }
+.dr-head { display: flex; align-items: center; gap: 12px; }
+.dr-head h2 { flex: 1; margin: 0; font-size: 15px; font-weight: 600; }
+.dr-tabs { display: flex; }
+.dr-tabs button { flex: 1; min-height: 28px; justify-content: center; }
+.dr-hint { margin: 0; }
+.dr-list { display: flex; flex-direction: column; gap: 12px; }
+.dr-card { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--r-card); background: var(--bg); animation: asm-up 0.35s var(--out) both; }
+.dr-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.dr-top b { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dr-top .tile.s { width: 24px; height: 24px; font-size: 14px; }
+.dr-prev { min-height: 24px; max-height: 96px; overflow: hidden; padding: 8px 10px; border-radius: var(--r-sm); background: var(--panel); font-family: var(--mth); font-size: 14px; line-height: 1.5; color: var(--ink); }
+.dr-prev img { max-width: 100%; vertical-align: middle; }
+.dr-prev.wait { background: linear-gradient(100deg, var(--panel) 30%, var(--hover) 50%, var(--panel) 70%) 0 0 / 300% 100%; animation: asm-wait 1.4s linear infinite; }
+.dr-prev :is(.dq-part, .dq-cap, .dq-heading, .dq-display) { all: unset; display: block; }
+.dr-foot { display: flex; align-items: center; gap: 8px; }
+.dr-foot .muted { flex: 1; min-width: 0; }
+.dr-open { color: var(--muted); font-size: 12.5px; }
+.dr-place { background: var(--accent-soft); color: var(--ink); font-weight: 600; box-shadow: none; transition: background-color 0.2s var(--press), color 0.2s var(--press), transform 0.15s var(--out); }
+.dr-place:hover { background: var(--asm-amber); color: #15161a; }
+.dr-place:active { transform: scale(0.96); }
+.dr-place.placed { background: var(--ok-soft); color: var(--ok); }
+.dr-place[aria-busy='true'] { opacity: 0.6; pointer-events: none; }
+
+/* ---------------------------------------------------------------- small screens, and less motion */
+@media (max-width: 700px) {
+  .asm-band { padding: 24px 20px; min-height: 0; }
+  .asm-band h1 { font-size: 26px; }
+  .asm-lattice { opacity: 0.5; }
+  .asm-templates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .asm-shelf { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .asm-page { width: 72px; }
+  .side-spaces { grid-template-columns: 1fr 1fr 1fr !important; }
+  body.doc-open #answer-block { border-radius: var(--r-sm); min-height: 50vh; }
+  .dr-place, .asm-tpl, .do-list button { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .asm-join, .asm-band-text, .asm-tpl, .asm-doc, .asm-parts, .dr-card, .doc-src, body.doc-open #answer-block { animation: none; }
+  .asm-page.wait, .dr-prev.wait { animation: none; }
+  .asm-tpl, .asm-doc, .asm-part, .dr-place, .do-dot, .do-dots i, .dp-bar i { transition: none; }
+}

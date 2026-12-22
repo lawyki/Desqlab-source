@@ -1,0 +1,59 @@
+{
+  "id": "electromagnetism",
+  "status": "planned",
+  "title": "Magnetism and induction",
+  "courses": [
+    "FY7"
+  ],
+  "kind": "school",
+  "subject": "Physics",
+  "blurb": "Magnetic fields, charges and currents in fields, induction, AC and the transformer.",
+  "topics": [
+    {
+      "id": "magnetic-fields",
+      "title": "Magnetic fields",
+      "blurb": "Fields of wires and coils, magnetisation."
+    },
+    {
+      "id": "charges-in-fields",
+      "title": "Charges in fields",
+      "blurb": "Charged particles in E and B fields, forces on wires, applications."
+    },
+    {
+      "id": "induction",
+      "title": "Induction",
+      "blurb": "Faraday’s law, Lenz, eddy currents."
+    },
+    {
+      "id": "ac",
+      "title": "Alternating current",
+      "blurb": "Generator, rms values, transformer, power transmission."
+    }
+  ],
+  "covers": [
+    {
+      "item": "FY7 2.1, 2.2 · magnetic fields",
+      "topics": [
+        "magnetic-fields"
+      ]
+    },
+    {
+      "item": "FY7 2.3, 2.4, 3, 4 · charges and currents in fields",
+      "topics": [
+        "charges-in-fields"
+      ]
+    },
+    {
+      "item": "FY7 5 · induction",
+      "topics": [
+        "induction"
+      ]
+    },
+    {
+      "item": "FY7 6 · generator, AC, transformer",
+      "topics": [
+        "ac"
+      ]
+    }
+  ]
+}

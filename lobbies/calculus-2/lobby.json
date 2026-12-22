@@ -1,0 +1,114 @@
+{
+  "id": "calculus-2",
+  "status": "planned",
+  "title": "Calculus II",
+  "courses": [
+    "MAA12",
+    "MAA10"
+  ],
+  "kind": "school",
+  "blurb": "Piecewise functions, differentiability, inverses, limits at infinity and improper integrals, then series, Taylor and differential equations.",
+  "topics": [
+    {
+      "id": "piecewise",
+      "title": "Piecewise functions and continuity",
+      "blurb": "Absolute value and piecewise functions, one-sided limits."
+    },
+    {
+      "id": "differentiability",
+      "title": "Differentiability",
+      "blurb": "Differentiable implies continuous; corners and cusps; f″."
+    },
+    {
+      "id": "inverse-functions",
+      "title": "Inverse functions",
+      "blurb": "Bijections, monotonicity, f⁻¹ and its domain."
+    },
+    {
+      "id": "asymptotes",
+      "title": "Limits at infinity",
+      "blurb": "Asymptotes, range, behaviour at ±∞."
+    },
+    {
+      "id": "improper-integrals",
+      "title": "Improper integrals",
+      "blurb": "Infinite intervals and unbounded integrands."
+    },
+    {
+      "id": "applications-3d",
+      "title": "Calculus in 3D",
+      "blurb": "Extremal volumes, two-variable functions, critical points."
+    },
+    {
+      "id": "series",
+      "title": "Sequences and series",
+      "blurb": "Convergence tests, Σ1/nᵖ, power series."
+    },
+    {
+      "id": "taylor",
+      "title": "Taylor polynomials",
+      "blurb": "Taylor polynomials with error bounds."
+    },
+    {
+      "id": "ode",
+      "title": "Differential equations",
+      "blurb": "y′ = ky, separable and first-order linear equations."
+    }
+  ],
+  "covers": [
+    {
+      "item": "MAA12 §1 · piecewise and absolute value functions",
+      "topics": [
+        "piecewise"
+      ]
+    },
+    {
+      "item": "MAA12 §2, §3 · continuity and differentiability, Bolzano, f″",
+      "topics": [
+        "differentiability"
+      ]
+    },
+    {
+      "item": "MAA12 §4 · inverse function",
+      "topics": [
+        "inverse-functions"
+      ]
+    },
+    {
+      "item": "MAA12 §5 · limits at infinity, asymptotes",
+      "topics": [
+        "asymptotes"
+      ]
+    },
+    {
+      "item": "MAA12 §6 · improper integrals",
+      "topics": [
+        "improper-integrals"
+      ]
+    },
+    {
+      "item": "MAA10 §6, §7 · calculus in 3D, functions of two variables",
+      "topics": [
+        "applications-3d"
+      ]
+    },
+    {
+      "item": "Beyond MAA12 · series",
+      "topics": [
+        "series"
+      ]
+    },
+    {
+      "item": "Beyond MAA12 · Taylor",
+      "topics": [
+        "taylor"
+      ]
+    },
+    {
+      "item": "Beyond MAA12 · differential equations",
+      "topics": [
+        "ode"
+      ]
+    }
+  ]
+}

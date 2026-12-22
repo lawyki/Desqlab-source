@@ -1,0 +1,71 @@
+{
+  "id": "vectors",
+  "status": "planned",
+  "title": "Vectors",
+  "courses": [
+    "MAA04",
+    "MAA10"
+  ],
+  "kind": "school",
+  "blurb": "Vectors in the plane and in space: dot and cross product, vector proofs.",
+  "topics": [
+    {
+      "id": "plane-vectors",
+      "title": "Plane vectors",
+      "blurb": "Components, length, unit vectors, parallel vectors."
+    },
+    {
+      "id": "dot-product",
+      "title": "Dot product",
+      "blurb": "Angles, perpendicularity, projections, the angle between lines."
+    },
+    {
+      "id": "space-vectors",
+      "title": "Space vectors",
+      "blurb": "Components and length in ℝ³."
+    },
+    {
+      "id": "cross-product",
+      "title": "Cross product",
+      "blurb": "a × b, areas and volumes."
+    },
+    {
+      "id": "vector-proofs",
+      "title": "Vector proofs",
+      "blurb": "Medians, midpoints and ratios proved with vectors."
+    }
+  ],
+  "covers": [
+    {
+      "item": "MAA04 §8 · vectors",
+      "topics": [
+        "plane-vectors"
+      ]
+    },
+    {
+      "item": "MAA04 §9 · dot product, angle between lines",
+      "topics": [
+        "dot-product"
+      ]
+    },
+    {
+      "item": "MAA10 §1 · space vectors",
+      "topics": [
+        "space-vectors"
+      ]
+    },
+    {
+      "item": "MAA10 §2 · dot and cross product",
+      "topics": [
+        "dot-product",
+        "cross-product"
+      ]
+    },
+    {
+      "item": "MAA04 YO B · vector proofs",
+      "topics": [
+        "vector-proofs"
+      ]
+    }
+  ]
+}

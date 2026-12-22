@@ -1,0 +1,58 @@
+{
+  "id": "algebra-3",
+  "status": "planned",
+  "title": "Algebra III",
+  "courses": [
+    "MAA02+"
+  ],
+  "kind": "school",
+  "blurb": "Beyond school algebra: functional equations, olympiad inequalities, polynomial theory, recursions.",
+  "topics": [
+    {
+      "id": "functional-equations",
+      "title": "Functional equations",
+      "blurb": "Cauchy-type equations, substitutions, injectivity."
+    },
+    {
+      "id": "olympiad-inequalities",
+      "title": "Olympiad inequalities",
+      "blurb": "AM-GM, Cauchy-Schwarz, rearrangement, SOS, Jensen."
+    },
+    {
+      "id": "polynomial-theory",
+      "title": "Polynomial theory",
+      "blurb": "Roots over ℂ, symmetric polynomials, integer roots, identities."
+    },
+    {
+      "id": "recursions",
+      "title": "Recursions and sequences",
+      "blurb": "Linear recurrences, invariants, closed forms."
+    }
+  ],
+  "covers": [
+    {
+      "item": "Beyond MAA02 · functional equations",
+      "topics": [
+        "functional-equations"
+      ]
+    },
+    {
+      "item": "Beyond MAA02 · olympiad inequalities",
+      "topics": [
+        "olympiad-inequalities"
+      ]
+    },
+    {
+      "item": "Beyond MAA02 · polynomials over ℂ and symmetric polynomials",
+      "topics": [
+        "polynomial-theory"
+      ]
+    },
+    {
+      "item": "Beyond MAA09 · recurrences",
+      "topics": [
+        "recursions"
+      ]
+    }
+  ]
+}

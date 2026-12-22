@@ -1,0 +1,69 @@
+{
+  "id": "multivariable",
+  "status": "planned",
+  "title": "Multivariable calculus",
+  "courses": [
+    "MIT 18.02"
+  ],
+  "kind": "purple",
+  "blurb": "Gradients and Jacobians, multiple integrals, vector fields and the integral theorems.",
+  "topics": [
+    {
+      "id": "partials",
+      "title": "Partial derivatives",
+      "blurb": "Gradient, tangent planes, directional derivatives."
+    },
+    {
+      "id": "optimisation",
+      "title": "Optimisation in several variables",
+      "blurb": "Chain rule as Jacobians, Hessian test, Lagrange multipliers."
+    },
+    {
+      "id": "multiple-integrals",
+      "title": "Multiple integrals",
+      "blurb": "Change of variables, polar, cylindrical, spherical; ∫e^{−x²}."
+    },
+    {
+      "id": "vector-fields",
+      "title": "Vector fields",
+      "blurb": "Line integrals, conservative fields, potentials."
+    },
+    {
+      "id": "theorems",
+      "title": "Integral theorems",
+      "blurb": "Green, Stokes, divergence; div and curl."
+    }
+  ],
+  "covers": [
+    {
+      "item": "P5 unit 1 · Partial derivatives",
+      "topics": [
+        "partials"
+      ]
+    },
+    {
+      "item": "P5 unit 2 · Optimisation in several variables",
+      "topics": [
+        "optimisation"
+      ]
+    },
+    {
+      "item": "P5 unit 3 · Multiple integrals",
+      "topics": [
+        "multiple-integrals"
+      ]
+    },
+    {
+      "item": "P5 unit 4 · Vector fields",
+      "topics": [
+        "vector-fields"
+      ]
+    },
+    {
+      "item": "P5 unit 5 · Integral theorems",
+      "topics": [
+        "theorems"
+      ]
+    }
+  ]
+}

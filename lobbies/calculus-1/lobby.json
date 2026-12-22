@@ -1,0 +1,136 @@
+{
+  "id": "calculus-1",
+  "title": "Calculus I",
+  "courses": [
+    "MAA06",
+    "MAA07"
+  ],
+  "kind": "school",
+  "blurb": "Limits, derivatives and their uses, then integrals, areas and volumes.",
+  "intro": "Calculus is the mathematics of change: how fast something changes, and how much it adds up to. Almost every later course, in mathematics, physics or economics, is written in its language.\n\nThe first half is the **derivative**: limits make it precise, the rules make it quick, and **tangents**, **sign charts** and **optimisation** put it to work. The **mean value theorem** and L'Hôpital show why it can be trusted.\n\nThe second half runs the other way. **Antiderivatives** and the **integration techniques** undo derivatives; the **definite integral** turns them into areas, totals and **volumes**.\n\nEach topic starts with mechanical drills, M and M2, for precise technique; the sets I, II and III then test understanding, from the book to deep intuition.",
+  "introFi": "Analyysi on muutoksen matematiikkaa: kuinka nopeasti jokin muuttuu ja kuinka paljon siitä kertyy. Lähes jokainen myöhempi kurssi matematiikassa, fysiikassa tai taloustieteessä on kirjoitettu sen kielellä.\n\nEnsimmäinen puolisko on **derivaatta**: raja-arvot tekevät siitä täsmällisen, laskusäännöt nopean, ja **tangentit**, **merkkikaaviot** ja **optimointi** panevat sen töihin. **Väliarvolause** ja l'Hôpitalin sääntö näyttävät, miksi siihen voi luottaa.\n\nToinen puolisko kulkee päinvastaiseen suuntaan. **Integraalifunktiot** ja **integrointimenetelmät** kumoavat derivoinnin; **määrätty integraali** muuttaa ne pinta-aloiksi, kokonaismääriksi ja **tilavuuksiksi**.\n\nJokainen aihe alkaa mekaanisilla harjoitteilla M ja M2, joilla tekniikasta tulee tarkkaa; sarjat I, II ja III mittaavat sitten ymmärrystä kirjan tasolta syvään intuitioon.",
+  "topics": [
+    {
+      "id": "limits",
+      "title": "Limits and continuity",
+      "blurb": "Limits, continuous extension, continuity on an interval.",
+      "why": "Every idea in calculus is a limit in disguise; here you learn to compute one honestly instead of plugging in."
+    },
+    {
+      "id": "derivative",
+      "title": "The derivative",
+      "blurb": "Difference quotient, rules, chain rule, exp, log and trig.",
+      "why": "The derivative turns \"how fast is it changing?\" into a formula you can work with, and every later topic leans on these rules."
+    },
+    {
+      "id": "tangents",
+      "title": "Tangents and normals",
+      "blurb": "y − f(a) = f′(a)(x − a).",
+      "why": "A tangent is the best straight-line picture of a curve near a point: the simplest model of anything that changes."
+    },
+    {
+      "id": "monotonicity",
+      "title": "Monotonicity and extrema",
+      "blurb": "Sign charts, extrema, Bolzano, number of roots.",
+      "why": "A sign chart of the derivative tells you the whole shape of a function: where it rises, falls and turns, and how many roots it has."
+    },
+    {
+      "id": "optimisation",
+      "title": "Optimisation",
+      "blurb": "Modelling, the domain, the largest and smallest value.",
+      "why": "Most applied questions are \"what is the best choice?\"; here a word problem becomes a function and its largest or smallest value."
+    },
+    {
+      "id": "theorems",
+      "title": "Mean value theorem and L’Hôpital",
+      "blurb": "Rolle, MVT, L’Hôpital, implicit differentiation, related rates.",
+      "why": "The mean value theorem is what makes the derivative trustworthy: it turns local slopes into global facts and inequalities."
+    },
+    {
+      "id": "antiderivatives",
+      "title": "Antiderivatives",
+      "blurb": "Basic integrals and the reverse chain rule.",
+      "why": "Undoing a derivative recovers a quantity from its rate, the step from speed back to distance."
+    },
+    {
+      "id": "techniques",
+      "title": "Integration techniques",
+      "blurb": "Substitution, by parts, partial fractions.",
+      "why": "Substitution, parts and partial fractions turn integrals that look impossible into ones you already know."
+    },
+    {
+      "id": "definite",
+      "title": "Definite integrals and areas",
+      "blurb": "Riemann sums, the fundamental theorem, areas.",
+      "why": "The definite integral adds up infinitely many small pieces; it is how areas, totals and averages are computed exactly."
+    },
+    {
+      "id": "volumes",
+      "title": "Volumes and accumulation",
+      "blurb": "Cross sections, solids of revolution, amounts from rates.",
+      "why": "Slicing a solid into thin discs is the same idea as the area, one dimension up; it measures any amount built from a rate."
+    }
+  ],
+  "covers": [
+    {
+      "item": "MAA06 §1 · limits and continuity",
+      "topics": [
+        "limits"
+      ]
+    },
+    {
+      "item": "MAA06 §2–§5 · derivative and its rules",
+      "topics": [
+        "derivative"
+      ]
+    },
+    {
+      "item": "MAA06 §6 · tangent and normal",
+      "topics": [
+        "tangents"
+      ]
+    },
+    {
+      "item": "MAA06 §7, §8 · monotonicity, extrema, Bolzano",
+      "topics": [
+        "monotonicity"
+      ]
+    },
+    {
+      "item": "MAA06 §9 · largest and smallest value, optimisation",
+      "topics": [
+        "optimisation"
+      ]
+    },
+    {
+      "item": "Beyond MAA06 · MVT, L’Hôpital, implicit differentiation",
+      "topics": [
+        "theorems"
+      ]
+    },
+    {
+      "item": "MAA07 §1, §2 · antiderivatives",
+      "topics": [
+        "antiderivatives"
+      ]
+    },
+    {
+      "item": "Beyond MAA07 · substitution, parts, partial fractions",
+      "topics": [
+        "techniques"
+      ]
+    },
+    {
+      "item": "MAA07 §3, §4 · definite integral, area",
+      "topics": [
+        "definite"
+      ]
+    },
+    {
+      "item": "MAA07 §5, §6 · volume, amount from a rate",
+      "topics": [
+        "volumes"
+      ]
+    }
+  ]
+}

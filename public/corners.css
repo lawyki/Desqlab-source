@@ -1,0 +1,36 @@
+/* ================================================================ corners (shared by every page; load it last)
+   The one place that decides how round Desq is. Every stylesheet takes its radius from these tokens:
+
+     --r-xs  kbd, marks, tiny tags          --r-card  cards, blocks, tables, rows
+     --r-sm  chips, tree rows, thumbs       --r-pop   modals, menus, toasts
+     --r-ctl buttons, inputs, editors       --r-band  the page sheet, tinted bands, big panels
+     --r-sheet phone bottom sheets          --r-hero  the greeting band (the largest surface)
+     --r-pill  pills and capsules
+
+   Where the browser can draw it, a corner is a superellipse (continuous curvature, the "squircle"): the
+   curve eases into the straight edge instead of meeting it as a quarter circle. That shape spends its
+   radius more gently, so the scale is a step larger there (--rk) to read as slightly softer, not sharper.
+   Elsewhere the same tokens give plain rounded corners, a touch softer than before.
+
+   Rules for new CSS:
+   - use a token, never a pixel radius;
+   - a circle or a pill (border-radius: 50% or var(--r-pill)) also sets `corner-shape: round`, so it stays
+     a true circle. Nothing else needs to mention corner-shape. */
+:root {
+  --rk: 1.125;
+  --corner: round;
+  --r-xs: calc(4px * var(--rk));
+  --r-sm: calc(6px * var(--rk));
+  --r-ctl: calc(8px * var(--rk));
+  --r-card: calc(12px * var(--rk));
+  --r-pop: calc(16px * var(--rk));
+  --r-sheet: calc(16px * var(--rk));
+  --r-band: calc(24px * var(--rk));
+  --r-hero: calc(32px * var(--rk));
+  --r-pill: 999px;
+  --radius: var(--r-ctl);
+}
+@supports (corner-shape: superellipse(1.5)) {
+  :root { --rk: 1.375; --corner: superellipse(1.6); }
+  *, *::before, *::after { corner-shape: var(--corner); }
+}

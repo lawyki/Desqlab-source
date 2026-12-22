@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Desq · Privacy</title>
+  <meta name="description" content="What Desq stores, where, and how to remove it." />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="theme-color" content="#f4f7fb" />
+  <link rel="icon" href="favicon.svg?v=8" type="image/svg+xml" />
+  <link rel="icon" href="favicon-32.png?v=8" type="image/png" sizes="32x32" />
+  <link rel="icon" href="favicon-64.png?v=8" type="image/png" sizes="64x64" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=6" sizes="180x180" />
+  <link rel="stylesheet" href="public-pages.css" />
+  <link rel="stylesheet" href="corners.css" />
+  <script>
+    // the same theme as the app: the saved choice (light unless dark or the system's was chosen)
+    try {
+      const t = localStorage.getItem('desq-theme')
+      document.documentElement.dataset.theme = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'
+    } catch (e) {}
+  </script>
+</head>
+<body>
+<header class="pub-top">
+  <a class="pub-brand" href="./" aria-label="Desq: open the app"><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.2 6.4C9.3 4.6 10.9 3.7 12.6 3.7c2.7 0 4.4 2.5 4.4 6.6v4.9"/><circle cx="12.1" cy="15.2" r="4.9"/></svg></span><span class="wm">Desq<i>lab</i></span></a>
+  <span class="grow"></span>
+  <button type="button" class="ibtn" id="theme-btn" aria-label="Switch between light and dark"><svg class="ic i-moon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 9.5A5.5 5.5 0 0 1 6.5 3 5.5 5.5 0 1 0 13 9.5z"/></svg><svg class="ic i-sun" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1"/></svg></button>
+  <a class="btn primary small" href="./">Open Desq</a>
+</header>
+<main class="band">
+<article class="doc">
+  <h1>Desq privacy</h1>
+  <p class="sub">Updated 22 December 2026.</p>
+
+  <h2>Controller</h2>
+  <p>Desq is a personal, non-commercial project of Yki Lähteenmäki, Finland, the controller of the data below. Contact: <a href="mailto:contact@desqlab.com">contact@desqlab.com</a>.</p>
+
+  <h2>What Desq handles, and why</h2>
+  <ul>
+    <li><strong>Without signing in</strong>, your notebook stays in your browser. A task you grade, check, typeset or run in Lean is sent for that request only and not kept.</li>
+    <li><strong>Signed in with Google</strong>, Desq keeps your email address and your notebook (tasks, answers, images, gradings, versions, settings) until you delete it. Deleted tasks go to Desq's trash first. Signing in is needed only to keep a notebook on the server.</li>
+    <li><strong>If you connect an AI app</strong>, such as Claude, Desq keeps that connection (the app's name, its date, what you allowed, and access keys as hashes) until you disconnect it or it goes unused for 60 days, and counts its requests per day.</li>
+    <li><strong>For limits and safety</strong>: daily use counts under a one-way hash of your network address (deleted after a day or two), the person check, and the hosting's request logs (a few days).</li>
+  </ul>
+  <p>Legal bases: providing the service you use (GDPR Art. 6(1)(b)), and the legitimate interest in keeping it secure and free of misuse (Art. 6(1)(f)). No ads, no selling, no profiling. AI gradings are practice feedback and have no legal or similar effect on you.</p>
+
+  <h2>Processors and transfers</h2>
+  <ul>
+    <li><strong>Cloudflare</strong>: hosting, storage and Turnstile, the person check (<a href="https://www.cloudflare.com/privacypolicy/">privacy policy</a>, <a href="https://www.cloudflare.com/turnstile-privacy-policy/">Turnstile addendum</a>).</li>
+    <li><strong>Anthropic</strong> (Claude API): reads what you ask it to grade, typeset, import, group or formalise. It does not train on API data and deletes it within 30 days unless flagged for misuse (<a href="https://privacy.claude.com/en/articles/7996866">retention terms</a>).</li>
+    <li><strong>Google</strong>: sign-in, and Drive if you turn on sync.</li>
+  </ul>
+  <p>An AI app you connect is not Desq's processor: when you use it, it reads what it needs from your notebook at your request, under its provider's own terms with you.</p>
+  <p>They may process data in the United States, under the EU–US Data Privacy Framework and the European Commission's standard contractual clauses.</p>
+
+  <h2>Cookies</h2>
+  <p>Only strictly necessary ones, so there is no banner: <code>desq_session</code> (keeps you signed in, 60 days), <code>desq_human</code> (passed the person check, 6 hours), <code>desq_moved</code> (an old-address notebook was moved) and <code>__Host-oauth-consent-…</code> (the page where you allow an AI app, 10 minutes). Local storage keeps your signed-out notebook and settings. In a language marked “Translated by your browser”, the browser translates the page on your own device, and Desq keeps the result only until you close the tab. A signed-out notebook moved from Desq's old address is kept on the server for 30 days, then deleted.</p>
+
+  <h2>Google Drive</h2>
+  <p>Sync uses only the <code>drive.file</code> permission: Desq sees just the files it creates in its "Desq" folder and the files you pick in Google's file window. To sync while no tab is open, it stores Google's refresh token encrypted and uses it only for that. "Disconnect" in Connections revokes access and deletes the token. Your Drive files stay. Data from Drive is used only to sync your notebook and make tasks from files you pick (a picked file is sent once to the Claude API). It is never shared or used for ads.</p>
+  <p>Desq's use and transfer of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+
+  <h2>Your rights</h2>
+  <p>You can access, correct, delete, export, restrict or object to the use of your data. Much of it works in the app, and email covers the rest. You can complain to Finland's <a href="https://tietosuoja.fi/en/home">Data Protection Ombudsman</a>. Changes to this page are dated above and tracked in the <a href="https://github.com/lawyki/Desqlab-source/commits/main/public/privacy.html">source repository</a>.</p>
+</article>
+</main>
+<script type="module" src="public-theme.js"></script>
+</body>
+</html>

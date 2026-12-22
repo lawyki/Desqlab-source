@@ -1,0 +1,92 @@
+/* Pages that open out of what was pressed (loaded last; public/morph.js).
+
+   A lobby's card grows into the lobby, a topic's row into the topic, a set's row into the set; going back, the page
+   settles into its card again. The browser draws the move (view transitions) from two still pictures. The top bar, the
+   sidebar and the phone's bar stay where they are.
+
+   Motion follows motion.css: --out for what arrives, only transform and opacity move, a thing lands once.
+   No underlines anywhere; no outlines. */
+
+/* ------------------------------------------------------------ no underlines, nothing selectable but writing */
+html.dq-morph a, html.dq-morph a:hover, html.dq-morph a:focus, html.dq-morph .linklike, html.dq-morph .linklike:hover, html.dq-morph button:hover, html.dq-morph summary:hover { text-decoration: none !important; }
+html.dq-morph :is(.note, .lobby-intro, .prose, .set-row, .muted, p, li) > a:not(.btn):hover { color: var(--ink); }
+html.dq-morph ::selection { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+
+/* the parts that stay still while a page moves */
+html.dq-morph .top { view-transition-name: dq-top; }
+html.dq-morph .sidebar { view-transition-name: dq-side; }
+html.dq-morph .tabbar { view-transition-name: dq-bar; }
+
+/* ------------------------------------------------------------ pages open out of what was pressed */
+@keyframes dq-grow { from { opacity: 0; transform: scale(0.965); } }
+@keyframes dq-settle { from { opacity: 0; transform: scale(1.02); } }
+@keyframes dq-vt-out { to { opacity: 0; } }
+@keyframes dq-vt-in { from { opacity: 0; } }
+@keyframes dq-vt-in-deeper { from { opacity: 0; transform: scale(0.975); } }
+@keyframes dq-vt-in-up { from { opacity: 0; transform: scale(1.018); } }
+
+/* a task and Today (no shared element): the page grows from the press, or settles back */
+@property --ox { syntax: '*'; inherits: false; }
+@property --oy { syntax: '*'; inherits: false; }
+html.dq-morph .main > :is(#editor-view, #empty, #search-view, #trash-view):not(.hidden) { animation: dq-grow var(--m-land) var(--out) backwards; transform-origin: var(--ox, 50%) var(--oy, 30%); }
+html.dq-morph[data-go='out'] .main > :is(#editor-view, #empty, #search-view, #trash-view):not(.hidden) { animation-name: dq-settle; }
+/* from page to page nothing travels: the page that comes grows by itself, without the two still pictures (morph.js) */
+html.dq-morph:not(.dq-still) .main.plain > :is(#lobbies-view, #lobby-view, #set-view, #review-view, #progress-view, #exams-view, #connect-view, #settings-view, #about-view):not(.hidden) { animation: dq-grow 0.36s cubic-bezier(0.16, 1, 0.3, 1) backwards; transform-origin: var(--ox, 50%) var(--oy, 30%); }
+html.dq-morph:not(.dq-still)[data-go='out'] .main.plain > :is(#lobbies-view, #lobby-view, #set-view, #review-view, #progress-view, #exams-view, #connect-view, #settings-view, #about-view):not(.hidden) { animation-name: dq-settle; }
+@supports (view-transition-name: none) {
+  /* the browser carries these pages across as pictures: their own landing would be a second move */
+  html.dq-morph:not(.dq-still) .main:not(.plain) > :is(#lobbies-view, #lobby-view, #set-view, #review-view, #progress-view, #exams-view, #connect-view, #settings-view, #about-view):not(.hidden),
+  html.dq-morph:not(.dq-still) :is(#lobbies-view, #lobby-view, #set-view, #review-view, #progress-view, #exams-view, #connect-view, #settings-view, #about-view) > *,
+  html.dq-morph:not(.dq-still) :is(#lobby-view, #lobbies-view) :is(.aband, .lobby-card, .asec, .lit-art *) { animation: none !important; }
+  html.dq-morph .main { view-transition-name: dq-canvas; }
+  /* a card in a section the browser skips (content-visibility in lit.css) cannot travel, so its section is drawn while it
+     does (morph.js). Only that one: with all of them drawn, every move had each card of every lobby styled again */
+  #lobbies-view[data-mode='cards'] .asec.travels { content-visibility: visible; }
+  /* the results column of a task leaves with the page */
+  ::view-transition-group(*) { animation-duration: 0.5s; animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1); }
+  ::view-transition-old(dq-canvas) { animation: dq-vt-out 0.16s cubic-bezier(0.3, 0, 0.2, 1) both; }
+  ::view-transition-new(dq-canvas) { animation: dq-vt-in 0.36s cubic-bezier(0.16, 1, 0.3, 1) 0.05s both; transform-origin: 50% 30%; }
+  html[data-go='in']::view-transition-new(dq-canvas) { animation-name: dq-vt-in-deeper; }
+  html[data-go='out']::view-transition-new(dq-canvas) { animation-name: dq-vt-in-up; }
+  ::view-transition-old(root), ::view-transition-new(root), ::view-transition-old(dq-top), ::view-transition-new(dq-top), ::view-transition-old(dq-side), ::view-transition-new(dq-side), ::view-transition-old(dq-bar), ::view-transition-new(dq-bar) { animation: none; }
+  ::view-transition-old(dq-top), ::view-transition-old(dq-side), ::view-transition-old(dq-bar) { display: none; }
+  /* the shared element: the card, row or head travels and takes its new size; the old face goes early */
+  ::view-transition-group(dq-hero) { animation-duration: 0.6s; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); z-index: 2; overflow: clip; border-radius: var(--vt-r, 27px); background: var(--vt-fill, transparent); box-shadow: 0 18px 40px -14px var(--vt-glow, #0a6ad8); }
+  ::view-transition-old(dq-hero), ::view-transition-new(dq-hero) { width: 100%; height: 100%; object-fit: none; object-position: left top; }
+  ::view-transition-old(dq-hero) { animation: dq-vt-out 0.2s cubic-bezier(0.3, 0, 0.2, 1) both; }
+  ::view-transition-new(dq-hero) { animation: dq-vt-in 0.36s cubic-bezier(0.33, 1, 0.68, 1) 0.05s both; }
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}
+
+/* lawyki (21 Dec 2026, again 22 Dec): the travelling panel's light must not turn cyan and then jump; it lights up with
+   the move. The group carries no paint of its own. Its image pair, the box both pictures sit in, wears the panel's own
+   colour (--g, for a lit panel) under the pictures and the panel's own four-part light (the shadows in lit.css), and
+   that light glides from the card's strength to the lobby's over the move. The old picture stays fully under the new
+   one, so nothing is added up into a paler, bluer mix. When the move ends the panel's real light is the same light. */
+@supports (view-transition-name: none) {
+  html.dq-vt::view-transition-group(dq-hero) { overflow: visible; background: none; box-shadow: none; border-radius: 0; }
+  html.dq-vt::view-transition-image-pair(dq-hero) { overflow: clip; border-radius: var(--vt-r, 27px); background: var(--vt-fill, transparent); box-shadow: 0 16px 36px -18px color-mix(in srgb, var(--vt-glow, #0a6ad8) 50%, transparent); }
+  html.dq-vt-lit::view-transition-image-pair(dq-hero) { animation: dq-vt-light 0.6s cubic-bezier(0.22, 1, 0.36, 1) both; }
+  html.dq-vt::view-transition-old(dq-hero), html.dq-vt::view-transition-new(dq-hero) { mix-blend-mode: normal; }
+  html.dq-vt::view-transition-old(dq-hero) { animation: none; opacity: 1; }
+}
+@keyframes dq-vt-light {
+  from { border-radius: var(--vt-r, 27px); box-shadow:
+    0 14px 22px -16px rgb(var(--vt-deep) / 0.55),
+    -34px 34px 56px -40px color-mix(in srgb, var(--vt-b) calc(var(--vt-glow-n) * 190%), transparent),
+    34px 34px 60px -38px color-mix(in srgb, var(--vt-a2) calc(var(--vt-glow-n) * 200%), transparent),
+    0 40px 64px -44px color-mix(in srgb, var(--vt-a) calc(var(--vt-glow-n) * 150%), transparent); }
+  to { border-radius: var(--vt-r-to, var(--vt-r, 27px)); box-shadow:
+    0 14px 22px -16px rgb(var(--vt-to-deep, var(--vt-deep)) / 0.55),
+    -34px 34px 56px -40px color-mix(in srgb, var(--vt-to-b, var(--vt-b)) calc(var(--vt-to-glow, var(--vt-glow-n)) * 190%), transparent),
+    34px 34px 60px -38px color-mix(in srgb, var(--vt-to-a2, var(--vt-a2)) calc(var(--vt-to-glow, var(--vt-glow-n)) * 200%), transparent),
+    0 40px 64px -44px color-mix(in srgb, var(--vt-to-a, var(--vt-a)) calc(var(--vt-to-glow, var(--vt-glow-n)) * 150%), transparent); }
+}
+/* the size as a scale (morph.js glide): the panel and its pictures scale from their top left corner; the light and
+   the corners are set by glide's own steps, so the radius in dq-vt-light stays out of it */
+html.dq-vt-scale::view-transition-group(dq-hero), html.dq-vt-scale::view-transition-old(dq-hero), html.dq-vt-scale::view-transition-new(dq-hero) { transform-origin: 0 0; }
+/* no panel to grow into yet (morph.js dq-vt-lone): the card's picture, colour and light leave with the old page */
+html.dq-vt-lone::view-transition-old(dq-hero), html.dq-vt-lone::view-transition-image-pair(dq-hero) { animation: dq-vt-out 0.22s cubic-bezier(0.3, 0, 0.2, 1) both; }
+@media (prefers-reduced-motion: reduce) { html.dq-vt-lit::view-transition-image-pair(dq-hero) { animation: none; } }

@@ -1,0 +1,50 @@
+/* ================================================================ a lobby in the making (2026-12-22, lawyki: "planned"
+   read as a promise that the student will do it; and "lead with a tag", not with a paler card).
+
+   In the code this is `planned` (lobby.json "status": "planned"): the lobby is not public yet, some or all of its topics
+   have no tasks. Its card keeps its colours, a step quieter and without the backlight. What says so is a flag that
+   hangs from the card's top edge, cut like the brand's shapes, and a strip above the buttons with a cell per topic,
+   filled once the topic has tasks. */
+.lobby-card.lit.planned { box-shadow: 0 14px 22px -16px rgb(var(--lit-deep) / 0.4); }
+.lobby-card.lit.planned > :not(.awm) { opacity: 1; }
+.lobby-card.lit.planned .lit-in { filter: saturate(0.7); }
+.lobby-card.lit.planned .lit-in > i { opacity: 0.75; }
+
+/* the flag: solid, so it is the first thing read on the card; it hangs clear above the line of course codes. Its cut
+   starts outside its box, so only the slanted foot is cut: a cut along the top edge was not snapped to device pixels
+   like the card's own edge, and at 125 % or 150 % zoom a thread of the card's colour showed above the flag (lawyki,
+   22 Dec 2026). */
+.lobby-card.lit > .lc-state { position: absolute; z-index: 2; top: 0; right: 28px; height: 27px; padding: 0 12px; border-radius: 0; background: #fff; color: rgb(var(--lit-deep)); box-shadow: none; clip-path: polygon(-2px -2px, calc(100% + 2px) -2px, calc(100% + 2px) 100%, 100% 100%, 0 calc(100% - 6px), -2px calc(100% - 6px)); font-size: 12px; font-weight: 700; line-height: 22px; letter-spacing: 0.01em; text-transform: none; white-space: nowrap; }
+:root[data-theme='dark'] .lobby-card.lit > .lc-state { background: #e9eef6; color: rgb(var(--lit-deep)); }
+
+/* how far it is */
+.lc-make { display: grid; gap: 8px; margin-top: auto; font-size: 12.5px; font-weight: 550; line-height: 18px; }
+.lobby-card.lit .lc-make + .lc-foot { margin-top: 0; }
+.lobby-card.lit .lc-make .cells { display: flex; gap: 5px; }
+:root .lobby-card.lit .lc-make .cells i { flex: 1; height: 6px; border-radius: 2px; background: radial-gradient(circle, rgb(255 255 255 / 0.75) 1px, transparent 1.5px) 0 50% / 6px 6px repeat-x; }
+:root .lobby-card.lit .lc-make .cells i.on { background: #fff; }
+.lobby-card.lit.lit-solid .lc-make { padding: 9px 12px; border-radius: var(--r-card); background: rgb(var(--lit-deep) / 0.42); }
+.lobby-card.lit .lit-row .n.none { font-size: 13px; }
+@media (max-width: 720px) { .lobby-card.lit > .lc-state { right: 20px; } }
+
+/* whole pixels: a card whose height ends in a fraction gets a faint second line along its lower edge */
+.lobby-card.lit .lit-row { line-height: 21px; }
+.lobby-card.lit .lc-lv { grid-auto-rows: 27px; }
+/* dark: the blurb had a faint box of its own behind the words */
+:root .lobby-card.lit .lc-blurb { background: none; }
+/* phone: the title's arrow only shows on hover, so there it takes no room and a title that fits stays on one line */
+@media (max-width: 720px) { .lobby-card.lit .lc-title { max-width: calc(100% + 20px); } .lobby-card.lit .lc-title .lit-ch { display: none; } }
+
+/* inside such a lobby: a topic without tasks says so in light, not in grey on the lit panel */
+:root .lobby-hall .lit-table .lt-none { color: rgb(255 255 255 / 0.78); }
+
+/* hovering a card's name and leaving it (lawyki, 22 Dec 2026: "it flashes black, quickly", on some cards and not on
+   others). The arrow beside the name fades and slides, which lifts it onto a layer of its own for the move and drops
+   it again afterwards; a graphics card can show that fresh layer black for a frame before it is drawn. The arrows of a
+   card keep their layer, so there is nothing to make and throw away on each hover. The name's own tint fades from a
+   clear white, never through a clear black. */
+.lobby-card.lit .lit-ch { will-change: transform, opacity; backface-visibility: hidden; }
+.lobby-card.lit .lit-go:not(.on-art) { background-color: rgb(255 255 255 / 0); }
+.lobby-card.lit.lit-ink .lit-go:not(.on-art) { background-color: rgb(21 22 26 / 0); }
+.lobby-card.lit .lit-go:not(.on-art):hover { background-color: var(--lit-tint); }
+.lobby-card.lit .lit-go:not(.on-art):active { background-color: var(--lit-tint2); }

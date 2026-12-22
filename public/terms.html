@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Desq · Terms of use</title>
+  <meta name="description" content="The terms for using Desq." />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="theme-color" content="#f4f7fb" />
+  <link rel="icon" href="favicon.svg?v=8" type="image/svg+xml" />
+  <link rel="icon" href="favicon-32.png?v=8" type="image/png" sizes="32x32" />
+  <link rel="icon" href="favicon-64.png?v=8" type="image/png" sizes="64x64" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=6" sizes="180x180" />
+  <link rel="stylesheet" href="public-pages.css" />
+  <link rel="stylesheet" href="corners.css" />
+  <script>
+    // the same theme as the app: the saved choice (light unless dark or the system's was chosen)
+    try {
+      const t = localStorage.getItem('desq-theme')
+      document.documentElement.dataset.theme = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'
+    } catch (e) {}
+  </script>
+</head>
+<body>
+<header class="pub-top">
+  <a class="pub-brand" href="./" aria-label="Desq: open the app"><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.2 6.4C9.3 4.6 10.9 3.7 12.6 3.7c2.7 0 4.4 2.5 4.4 6.6v4.9"/><circle cx="12.1" cy="15.2" r="4.9"/></svg></span><span class="wm">Desq<i>lab</i></span></a>
+  <span class="grow"></span>
+  <button type="button" class="ibtn" id="theme-btn" aria-label="Switch between light and dark"><svg class="ic i-moon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 9.5A5.5 5.5 0 0 1 6.5 3 5.5 5.5 0 1 0 13 9.5z"/></svg><svg class="ic i-sun" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1"/></svg></button>
+  <a class="btn primary small" href="./">Open Desq</a>
+</header>
+<main class="band">
+<article class="doc">
+  <h1>Desq terms of use</h1>
+  <p class="sub">Updated 20 December 2026.</p>
+
+  <h2>The service</h2>
+  <p>Desq (www.desqlab.com) is a free study notebook, a personal, non-commercial project of Yki Lähteenmäki, Finland. It comes as it is, with no promise of availability. Features and limits can change.</p>
+
+  <h2>AI gradings</h2>
+  <p>Gradings and other help are written by an AI model (Claude, by Anthropic) and can be wrong. They are practice feedback, not official results, and are not made or approved by the Matriculation Examination Board (YTL).</p>
+
+  <h2>Your content and account</h2>
+  <p>What you write stays yours. You let Desq store, check, grade and sync it only to serve you. Upload only what you may use. You can delete your tasks or your whole notebook at any time (<a href="privacy.html">privacy</a>).</p>
+
+  <h2>Fair use</h2>
+  <p>Don't get around the daily limits or the person check, overload the service, reach others' notebooks, or break the law with it. Accounts that do can be closed.</p>
+
+  <h2>Liability</h2>
+  <p>As far as the law allows, the operator is not liable for lost data, lost time or other damage. Keep your own copies of work that matters. Mandatory consumer rights still apply.</p>
+
+  <h2>Source code and law</h2>
+  <p>The <a href="https://github.com/lawyki/Desqlab-source">source code</a> is source-available under the <a href="https://github.com/lawyki/Desqlab-source/blob/main/LICENSE">PolyForm Noncommercial License 1.0.0</a>: free for non-commercial use, and commercial use needs a written licence from Yki Lähteenmäki. Versions before 19 December 2026 were MIT. Finnish law applies.</p>
+
+  <h2>Contact</h2>
+  <p><a href="mailto:contact@desqlab.com">contact@desqlab.com</a></p>
+</article>
+</main>
+<script type="module" src="public-theme.js"></script>
+</body>
+</html>

@@ -1,0 +1,163 @@
+/* Desq motion: one set of curves and timings for the whole app (loaded after lit.css).
+
+   The rules:
+   - One curve for anything that arrives (--out: fast start, long soft landing, so a panel reads as heavy),
+     one for anything pressed (--press). Three durations: --m-touch (a press or hover), --m-move (a small part
+     moving), --m-land (a panel arriving).
+   - A thing lands once. A grid, its sections and its cards used to run three moves on top of each other, which
+     read as a wobble; now only the outermost visible unit moves and the rest is simply there.
+   - Only transform and opacity ever animate. No animated blur, filter, shadow or size: those cost frames.
+   - Heavy things travel less and take longer; small things are quicker. Nothing bounces.
+   - A pressed button gives quickly and comes back slowly.
+   - html.dq-still (Settings, Motion) and prefers-reduced-motion turn all of it off (command.css, round2.css). */
+:root {
+  --out: cubic-bezier(0.16, 1, 0.3, 1);
+  --press: cubic-bezier(0.3, 0, 0.2, 1);
+  --m-touch: 140ms; --m-move: 260ms; --m-land: 620ms;
+}
+
+/* ---- arriving */
+@keyframes dq-land { from { opacity: 0; transform: translateY(14px) scale(0.988); } }
+@keyframes dq-land-s { from { opacity: 0; transform: translateY(8px); } }
+@keyframes dq-fade { from { opacity: 0; } }
+@keyframes dq-facet { from { opacity: 0; transform: translateX(22px); } }
+@keyframes dq-light { from { opacity: 0; } }
+
+/* page parts, in order, the later ones together */
+.home > #home-body > *, .view > * { animation: dq-land-s var(--m-land) var(--out) backwards; }
+.home > #home-body > :nth-child(2), .view > :nth-child(2) { animation-delay: 0.05s; }
+.home > #home-body > :nth-child(3), .view > :nth-child(3) { animation-delay: 0.1s; }
+.home > #home-body > :nth-child(n+4), .view > :nth-child(n+4) { animation-delay: 0.14s; }
+.view > #home-body, .home > #home-body > .hero, .home > #home-body > .hello, .view > .hero, .view > .hello { animation: none; }
+.home > #home-body > .meover { animation: dq-fade 0.25s var(--ease); }
+
+/* cards in a row land one after another; the row itself stays put */
+.plan, .lobby-grid, .qgrid, .stats, #home-body > .plan, .view > .lobby-grid { animation: none; }
+.plan > *, .qgrid > *, .stats > * { animation: dq-land var(--m-land) var(--out) backwards; }
+.plan > :nth-child(1), .qgrid > :nth-child(1), .stats > :nth-child(1) { animation-delay: 0.06s; }
+.plan > :nth-child(2), .qgrid > :nth-child(2), .stats > :nth-child(2) { animation-delay: 0.11s; }
+.plan > :nth-child(3), .qgrid > :nth-child(3), .stats > :nth-child(3) { animation-delay: 0.16s; }
+.qgrid > :nth-child(n+4), .stats > :nth-child(n+4) { animation-delay: 0.2s; }
+.goal, .tgoal { animation: dq-land var(--m-land) var(--out) 0.1s backwards; }
+
+/* Lobbies as cards: the first area's cards land in order, every later area is already in place when it is
+   scrolled to (a card that slides in under the pointer while scrolling feels late, not rich) */
+.lobby-grid > .asec { animation: none; }
+.lobby-grid > .asec .lcards > * { animation: none; }
+.lobby-grid > .asec:first-of-type .asec-h { animation: dq-fade 0.4s var(--ease) backwards; }
+.lobby-grid > .asec:first-of-type .lcards > * { animation: dq-land var(--m-land) var(--out) backwards; }
+.lobby-grid > .asec:first-of-type .lcards > :nth-child(1) { animation-delay: 0.04s; }
+.lobby-grid > .asec:first-of-type .lcards > :nth-child(2) { animation-delay: 0.1s; }
+.lobby-grid > .asec:first-of-type .lcards > :nth-child(n+3) { animation-delay: 0.16s; }
+.lobby-grid > .asec:nth-of-type(2) { animation: dq-fade 0.5s var(--ease) 0.2s backwards; }
+
+/* map rows and ladder rungs: shorter travel, tighter order */
+.amap > .arow, .ltopics > .ltopic, .lvgrid > * { animation: dq-land-s 0.5s var(--out) backwards; }
+.amap > .arow:nth-child(2), .ltopics > .ltopic:nth-child(2), .lvgrid > :nth-child(2) { animation-delay: 0.035s; }
+.amap > .arow:nth-child(3), .ltopics > .ltopic:nth-child(3), .lvgrid > :nth-child(3) { animation-delay: 0.07s; }
+.amap > .arow:nth-child(4), .ltopics > .ltopic:nth-child(4), .lvgrid > :nth-child(4) { animation-delay: 0.105s; }
+.amap > .arow:nth-child(5), .ltopics > .ltopic:nth-child(5), .lvgrid > :nth-child(5) { animation-delay: 0.14s; }
+.amap > .arow:nth-child(n+6), .ltopics > .ltopic:nth-child(n+6), .lvgrid > :nth-child(n+6) { animation-delay: 0.175s; }
+.palette-map .amap > .arow { animation: none; }
+
+/* ---- a leading lit panel: the panel lands, then its light comes up and the cut shapes slide into their places.
+   Only the one leading panel of a page does this (a grid of 27 cards doing it would be noise and layers). */
+:is(#home-body .quest.first.lit, .aband.lit, .exm-band.lit, .asm-band.lit, .rv-lead.lit, .set-next.lit) > .lit-art > .lit-in > .w { animation: dq-light 0.9s var(--ease) 0.12s backwards; }
+:is(#home-body .quest.first.lit, .aband.lit, .exm-band.lit, .asm-band.lit, .rv-lead.lit, .set-next.lit) > .lit-art > .lit-in > :is(.s0, .s1, .s2, .s3, .s4) { animation: dq-facet 0.9s var(--out) backwards; }
+:is(#home-body .quest.first.lit, .aband.lit, .exm-band.lit, .asm-band.lit, .rv-lead.lit, .set-next.lit) > .lit-art > .lit-in > .s0 { animation-delay: 0.1s; }
+:is(#home-body .quest.first.lit, .aband.lit, .exm-band.lit, .asm-band.lit, .rv-lead.lit, .set-next.lit) > .lit-art > .lit-in > .s1 { animation-delay: 0.16s; }
+:is(#home-body .quest.first.lit, .aband.lit, .exm-band.lit, .asm-band.lit, .rv-lead.lit, .set-next.lit) > .lit-art > .lit-in > .s2 { animation-delay: 0.22s; }
+:is(#home-body .quest.first.lit, .aband.lit, .exm-band.lit, .asm-band.lit, .rv-lead.lit, .set-next.lit) > .lit-art > .lit-in > .s3 { animation-delay: 0.28s; }
+:is(#home-body .quest.first.lit, .aband.lit, .exm-band.lit, .asm-band.lit, .rv-lead.lit, .set-next.lit) > .lit-art > .lit-in > .s4 { animation-delay: 0.34s; }
+/* the glass inside it follows the panel */
+.lit .lit-glass, .aband.lit .you { animation: dq-land-s 0.7s var(--out) 0.18s backwards; }
+.lobby-card.lit .lit-glass { animation: none; }
+
+/* ---- dialogs, the palette and the account panel: no animated blur, the same landing */
+.modal-card, .palette-card { animation: dq-land 0.34s var(--out); }
+.mepanel { animation: dq-land 0.42s var(--out); }
+.meover { animation: dq-fade 0.25s var(--ease); }
+
+/* ---- pressing: quick down, slow back */
+.btn, .btn.primary, .lit-pill, .lit-go, .lit-row, .quest .qgo, .chip, .sm-list button {
+  transition: background-color var(--m-touch) ease, color var(--m-touch) ease, opacity var(--m-touch) ease, box-shadow var(--m-move) var(--out), transform 0.42s var(--out);
+}
+.lit-pill { transition: background-position 0.42s var(--out), background-color var(--m-touch) ease, box-shadow var(--m-move) var(--out), transform 0.42s var(--out); }
+:is(.btn, .lit-pill, .lit-go, .lit-row, .quest .qgo):active { transition-duration: 70ms; transition-timing-function: var(--press); }
+.btn:active:not(:disabled) { transform: scale(0.975); }
+.lit-pill:active { transform: scale(0.972); }
+.lit-ch { transition: transform var(--m-move) var(--out); }
+
+/* ---- bars fill once, after their panel has landed */
+.sbar i, .lbars .bar i, .bar > i { animation-duration: 0.9s; animation-timing-function: var(--out); animation-delay: 0.22s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .btn:active:not(:disabled), .lit-pill:active { transform: none; }
+}
+html.dq-still .btn:active:not(:disabled), html.dq-still .lit-pill:active { transform: none; }
+
+/* the map's cells no longer pop in one by one inside a panel that is itself landing */
+.amap .alob .cells i, .amap > .arow.lit > .lit-art > .lit-in > * { animation: none; }
+
+/* ---------------------------------------------------------------- the logo opens the spaces (brandmenu.css):
+   the logo makes a full turn and comes down beside the first row, the name slides away, and the menu grows out of
+   the logo's corner while its rows arrive from the left, each mark turning into place. Closing plays it back, faster.
+   The logo's turn is a transition, so pointing away half-way simply turns it back. */
+.brand .logo { transition: transform 0.75s var(--out), box-shadow 0.5s var(--out), background-color 0.4s var(--ease); will-change: transform; }
+.brandbox.open .brand .logo, .brandbox.open .brand:hover .logo { transform: translate(3px, 10px) rotate(-372deg) scale(1.1); }
+.brandbox.closing .brand .logo { transition-duration: 0.55s; }
+.brand .wm, .brand-more { transition: opacity 0.22s var(--ease), transform 0.45s var(--out), color 0.2s var(--ease), background-color 0.2s var(--ease); }
+.brandbox.open .brand .wm, .brandbox.open .brand-more { opacity: 0; transform: translateX(18px); }
+.space-menu { top: 4px; left: 44px; transform-origin: -18px 22px; background: var(--panel); -webkit-backdrop-filter: none; backdrop-filter: none; will-change: transform, opacity; }
+.brandbox.open .space-menu { animation: sm-open 0.5s var(--out) both; }
+.brandbox.closing .space-menu { animation: sm-close 0.22s var(--press) both; pointer-events: none; }
+@keyframes sm-open { from { opacity: 0; transform: translate(-22px, -8px) scale(0.86); } 45% { opacity: 1; } }
+@keyframes sm-close { to { opacity: 0; transform: translate(-14px, -6px) scale(0.92); } }
+.brandbox.open .sm-list button { animation: sm-row-in 0.5s var(--out) backwards; }
+.brandbox.open .sm-list button:nth-child(1) { animation-delay: 0.06s; }
+.brandbox.open .sm-list button:nth-child(2) { animation-delay: 0.11s; }
+.brandbox.open .sm-list button:nth-child(3) { animation-delay: 0.16s; }
+@keyframes sm-row-in { from { opacity: 0; transform: translateX(-16px); } }
+.brandbox.open .sm-list .sm-tile { animation: sm-tile-in 0.7s var(--out) backwards; animation-delay: inherit; }
+@keyframes sm-tile-in { from { transform: rotate(-120deg) scale(0.6); } }
+.brandbox.open .sm-foot { animation: dq-fade 0.4s var(--ease) 0.22s backwards; }
+.brandbox.closing .sm-list button, .brandbox.closing .sm-list .sm-tile, .brandbox.closing .sm-foot { animation: none; }
+.sm-list button { transition: background-color var(--m-touch) ease; }
+.sm-list button:hover .sm-tile { transform: rotate(-8deg) scale(1.06); }
+.sm-tile { transition: transform 0.45s var(--out); }
+@media (max-width: 760px) {
+  .space-menu { left: -6px; top: 46px; transform-origin: 16px -10px; }
+  .brandbox.open .brand .logo, .brandbox.open .brand:hover .logo { transform: rotate(-372deg) scale(1.08); }
+  .brandbox.open .brand .wm { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) { .brandbox.open .brand .logo, .brandbox.open .brand:hover .logo { transform: none; } }
+html.dq-still .brandbox.open .brand .logo { transform: none; }
+/* the marks in the menu carry the spaces' new colours */
+
+/* ---------------------------------------------------------------- the logo extends (third round, 2026-12-18):
+   pointing at the logo turns it once where it stands, and a slim column grows out of its underside holding the
+   marks of the spaces, each turning into place, its name beside it. No panel of text, no keys, no footer links
+   except the sidebar switch. The name of the app stays where it is. */
+.brandbox.open .brand .logo, .brandbox.open .brand:hover .logo { transform: rotate(-360deg) scale(1.06); }
+.brandbox.open .brand .wm { opacity: 1; transform: none; }
+.brandbox.open .brand-more { opacity: 1; transform: rotate(180deg); pointer-events: auto; }
+.space-menu { top: calc(100% + 6px); left: -6px; width: 206px; padding: 4px; border-radius: var(--r-card); transform-origin: 20px -22px; }
+.brandbox.open .space-menu { animation: sm-grow 0.55s var(--out) both; }
+@keyframes sm-grow { from { opacity: 0; transform: translateY(-26px) scale(0.9, 0.55); } 40% { opacity: 1; } }
+@keyframes sm-close { to { opacity: 0; transform: translateY(-12px) scale(0.96, 0.8); } }
+.sm-list { gap: 1px; }
+.sm-list button { min-height: 42px; gap: 11px; padding: 4px 12px 4px 4px; }
+.sm-tile { width: 32px; height: 32px; }
+.sm-tile svg { width: 20px; height: 20px; }
+.sm-t span, .sm-k { display: none; }
+.sm-t b { font-size: 14px; }
+.brandbox.open .sm-list button { animation: dq-fade 0.35s var(--ease) backwards; }
+.brandbox.open .sm-list button:nth-child(1) { animation-delay: 0.05s; }
+.brandbox.open .sm-list button:nth-child(2) { animation-delay: 0.11s; }
+.brandbox.open .sm-list button:nth-child(3) { animation-delay: 0.17s; }
+.brandbox.open .sm-list .sm-tile { animation: sm-tile-spin 0.8s var(--out) backwards; animation-delay: inherit; }
+@keyframes sm-tile-spin { from { opacity: 0; transform: translateY(-30px) rotate(-300deg) scale(0.5); } 35% { opacity: 1; } }
+.sm-list button[aria-pressed='true'] { background: color-mix(in srgb, var(--accent-soft) 80%, transparent); }
+.sm-foot { margin-top: 3px; padding-top: 3px; }
+.sm-foot .sm-row { min-height: 32px; }
+@media (max-width: 760px) { .space-menu { left: -6px; top: calc(100% + 6px); transform-origin: 20px -22px; } .brandbox.open .brand .logo, .brandbox.open .brand:hover .logo { transform: rotate(-360deg) scale(1.06); } }

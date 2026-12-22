@@ -1,0 +1,58 @@
+{
+  "id": "topology",
+  "status": "planned",
+  "title": "Topology",
+  "courses": [
+    "MIT 18.901"
+  ],
+  "kind": "purple",
+  "blurb": "Open sets and continuity without ε, compactness and connectedness, surfaces, the fundamental group.",
+  "topics": [
+    {
+      "id": "open-sets",
+      "title": "Open sets and continuity",
+      "blurb": "Topological continuity, homeomorphism."
+    },
+    {
+      "id": "compact-connected",
+      "title": "Compactness and connectedness",
+      "blurb": "IVT as a topological fact."
+    },
+    {
+      "id": "surfaces",
+      "title": "Surfaces",
+      "blurb": "Euler characteristic, classification of surfaces."
+    },
+    {
+      "id": "fundamental-group",
+      "title": "The fundamental group",
+      "blurb": "π₁ of the circle, winding numbers, Brouwer in 2D."
+    }
+  ],
+  "covers": [
+    {
+      "item": "P9 unit 1 · Open sets and continuity",
+      "topics": [
+        "open-sets"
+      ]
+    },
+    {
+      "item": "P9 unit 2 · Compactness and connectedness",
+      "topics": [
+        "compact-connected"
+      ]
+    },
+    {
+      "item": "P9 unit 3 · Surfaces",
+      "topics": [
+        "surfaces"
+      ]
+    },
+    {
+      "item": "P9 unit 4 · The fundamental group",
+      "topics": [
+        "fundamental-group"
+      ]
+    }
+  ]
+}

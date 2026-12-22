@@ -1,0 +1,58 @@
+{
+  "id": "combinatorics",
+  "status": "planned",
+  "title": "Combinatorics",
+  "courses": [
+    "MAA08"
+  ],
+  "kind": "school",
+  "blurb": "Counting from the product rule to pigeonhole, double counting and generating functions.",
+  "topics": [
+    {
+      "id": "counting",
+      "title": "Counting",
+      "blurb": "Product rule, n!, binomial coefficients, arrangements."
+    },
+    {
+      "id": "binomial-theorem",
+      "title": "Binomial theorem",
+      "blurb": "Expansions, coefficients, identities."
+    },
+    {
+      "id": "advanced-counting",
+      "title": "Advanced counting",
+      "blurb": "Inclusion-exclusion, pigeonhole, double counting, invariants."
+    },
+    {
+      "id": "generating-functions",
+      "title": "Generating functions",
+      "blurb": "Counting with power series."
+    }
+  ],
+  "covers": [
+    {
+      "item": "MAA08 §4 · combinatorics",
+      "topics": [
+        "counting"
+      ]
+    },
+    {
+      "item": "Beyond MAA08 · binomial theorem",
+      "topics": [
+        "binomial-theorem"
+      ]
+    },
+    {
+      "item": "Beyond MAA08 · inclusion-exclusion, pigeonhole, double counting",
+      "topics": [
+        "advanced-counting"
+      ]
+    },
+    {
+      "item": "Beyond MAA08 · generating functions",
+      "topics": [
+        "generating-functions"
+      ]
+    }
+  ]
+}

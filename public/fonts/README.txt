@@ -1,0 +1,3 @@
+Web fonts served from this site (latin subsets, WOFF2), all under the SIL Open Font License 1.1:
+Inter (The Inter Project Authors), Space Grotesk (The Space Grotesk Project Authors), STIX Two Text (The STIX Fonts Project Authors).
+Desq TeX (tex-main.woff2, tex-italic.woff2) is MathJax_Main-Regular and MathJax_Math-Italic (Design Science, Inc.), all glyphs, packed as WOFF2 and renamed.

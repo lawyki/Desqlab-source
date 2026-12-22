@@ -1,0 +1,124 @@
+/* ================================================================ polish (2026-12-17)
+   lawyki: the formula bar in Desq's own look (same order as the exam editor), buttons that feel sleek (the glow
+   under the blue buttons stays, the hover no longer jumps or flashes), no outlines on buttons, no highlighting
+   outside the places you write, and room to scroll the answer up to the middle of the screen.
+   Loaded after calm.css, before corners.css. */
+
+/* ---------------------------------------------------------------- buttons
+   One easing for every state, and the same shadow layers at rest, under the pointer and pressed, so the browser
+   blends them instead of swapping them. No hairlines of light or dark inside the edge (they read as outlines). */
+.btn { box-shadow: none; transition: background-color 0.24s var(--press), color 0.24s var(--press), box-shadow 0.32s var(--out), transform 0.24s var(--out), opacity 0.24s var(--press); }
+.btn:hover { filter: none; background-color: color-mix(in srgb, var(--ink) 5%, var(--hover)); }
+:root[data-theme='dark'] .btn:hover { filter: none; background-color: color-mix(in srgb, var(--ink) 7%, var(--hover)); }
+.btn:active:not(:disabled) { transform: scale(0.98); }
+.btn.ghost:hover { background-color: var(--hover); }
+
+.btn.primary {
+  --glow: color-mix(in srgb, var(--accent-fill) 52%, transparent);
+  --glow-up: color-mix(in srgb, var(--accent-fill) 66%, transparent);
+  border: 0;
+  background-color: var(--accent-fill);
+  background-image: linear-gradient(180deg, rgb(255 255 255 / 0.13), rgb(255 255 255 / 0) 72%);
+  box-shadow: 0 1px 2px rgb(var(--shc) / 0.16), 0 7px 16px -7px var(--glow);
+  transition: background-color 0.28s var(--press), color 0.28s var(--press), box-shadow 0.42s var(--out), transform 0.28s var(--out), opacity 0.24s var(--press);
+}
+.btn.primary:hover {
+  filter: none;
+  transform: none;
+  background-color: color-mix(in oklch, var(--accent-fill) 96%, #fff);
+  background-image: linear-gradient(180deg, rgb(255 255 255 / 0.13), rgb(255 255 255 / 0) 72%);
+  box-shadow: 0 1px 2px rgb(var(--shc) / 0.16), 0 9px 20px -7px var(--glow-up);
+}
+.btn.primary:active:not(:disabled) {
+  filter: none;
+  transform: scale(0.98);
+  background-color: color-mix(in oklch, var(--accent-fill) 94%, #000);
+  box-shadow: 0 1px 1px rgb(var(--shc) / 0.2), 0 4px 10px -6px var(--glow);
+}
+.btn.primary:disabled { box-shadow: 0 1px 2px rgb(var(--shc) / 0.1), 0 7px 16px -7px transparent; }
+:root[data-theme='dark'] .btn.primary { background-image: linear-gradient(180deg, rgb(255 255 255 / 0.16), rgb(255 255 255 / 0) 72%); box-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 18px -8px color-mix(in srgb, var(--accent-fill) 40%, transparent); }
+:root[data-theme='dark'] .btn.primary:hover { background-color: color-mix(in oklch, var(--accent-fill) 92%, #fff); background-image: linear-gradient(180deg, rgb(255 255 255 / 0.16), rgb(255 255 255 / 0) 72%); box-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 22px -8px color-mix(in srgb, var(--accent-fill) 52%, transparent); }
+/* an area's main button: the same treatment in the area's colour */
+.btn.area-btn { background: var(--ac) linear-gradient(180deg, rgb(255 255 255 / 0.14), rgb(255 255 255 / 0) 72%); box-shadow: 0 1px 2px rgb(var(--shc) / 0.16), 0 8px 16px -9px var(--ac); }
+.btn.area-btn:hover { filter: none; background-color: color-mix(in oklch, var(--ac) 92%, #fff); box-shadow: 0 1px 2px rgb(var(--shc) / 0.16), 0 10px 20px -9px var(--ac); }
+.btn.white:hover { background-color: color-mix(in srgb, var(--panel) 88%, transparent); }
+
+/* keyboard focus: a soft halo, not a drawn line (a mouse click shows nothing) */
+:is(button, .btn, a.btn, [role='tab'], .ibtn):focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); }
+.btn.primary:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent), 0 7px 16px -7px var(--glow); }
+
+/* segmented switches: the chosen one is lifted by shadow alone (it had a 1px ring) */
+
+/* ---------------------------------------------------------------- the formula bar (the exam editor's symbol bar)
+   The same buttons in the same order; drawn as Desq: frosted glass, no rule under it, quiet ink symbols on soft
+   tiles under the pointer, the formula button as a tinted pill, and the templates on a tray of their own. */
+.rich-text-editor-toolbar-root [data-testid='toolbar'] {
+  border: 0 !important;
+  background: color-mix(in srgb, var(--panel) 90%, transparent) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  backdrop-filter: blur(18px) saturate(1.4);
+  box-shadow: 0 1px 1px rgb(var(--shc) / 0.04), 0 14px 28px -20px rgb(var(--shc) / 0.5) !important;
+  padding: 4px 6px 6px !important;
+  box-sizing: border-box;
+  border-radius: 0 0 var(--r-card) var(--r-card);
+  color: var(--ink);
+  filter: none !important;
+}
+.rich-text-editor-toolbar-root [data-testid='toolbar'] > div:first-child { background: transparent !important; align-items: flex-start; padding: 0 6px 0 4px; }
+/* Σ Formula */
+.rich-text-editor-toolbar-root [data-testid='toolbar'] > div:first-child > button {
+  height: 30px; margin-top: 2.5px; padding: 0 12px !important; border: 0 !important; border-radius: var(--r-ctl);
+  background: var(--accent-soft) !important; color: var(--accent-text) !important; font: 600 var(--fs-sm)/30px inherit !important; white-space: nowrap; cursor: pointer;
+  transition: background-color 0.2s var(--press), transform 0.2s var(--out);
+}
+.rich-text-editor-toolbar-root [data-testid='toolbar'] > div:first-child > button:hover { background: color-mix(in srgb, var(--accent) 16%, var(--panel)) !important; }
+.rich-text-editor-toolbar-root [data-testid='toolbar'] > div:first-child > button:active { transform: scale(0.97); }
+/* the symbols and the templates */
+.rich-text-editor-toolbar-root :is([data-testid='special-character'], [data-testid^='math-command']) {
+  border: 0 !important; border-radius: var(--r-sm); background: transparent !important; color: var(--ink-2) !important;
+  font-family: var(--mth) !important; font-size: 17px !important; cursor: pointer;
+  transition: background-color 0.16s var(--press), color 0.16s var(--press), transform 0.16s var(--out);
+}
+.rich-text-editor-toolbar-root :is([data-testid='special-character'], [data-testid^='math-command']):hover { background: var(--hover) !important; color: var(--ink) !important; }
+.rich-text-editor-toolbar-root :is([data-testid='special-character'], [data-testid^='math-command']):active { transform: scale(0.92); background: color-mix(in srgb, var(--accent) 12%, var(--hover)) !important; }
+.rich-text-editor-toolbar-root [data-testid^='math-command'] img { opacity: 0.82; transition: opacity 0.16s var(--press); }
+.rich-text-editor-toolbar-root [data-testid^='math-command']:hover img { opacity: 1; }
+/* the templates' tray: a soft well under the symbols, set off by tone, not a line */
+.rich-text-editor-toolbar-root [data-testid='math-toolbar'] > div:first-child { margin-top: 4px; padding: 0 6px; border-radius: var(--r-ctl); background: color-mix(in srgb, var(--ink) 3.5%, transparent); }
+.rich-text-editor-toolbar-root [data-testid='math-toolbar'] > div:nth-child(2) { margin-top: 4px; }
+/* expand, help, undo, redo: quiet icons */
+.rich-text-editor-toolbar-root [data-testid='toolbar'] > div:nth-child(3) button,
+.rich-text-editor-toolbar-root [data-testid='math-toolbar'] :is([data-testid='undo'], [data-testid='redo']) {
+  border: 0 !important; border-radius: var(--r-sm); background: transparent !important; color: var(--muted) !important; cursor: pointer;
+  transition: background-color 0.16s var(--press), color 0.16s var(--press), opacity 0.16s var(--press);
+}
+.rich-text-editor-toolbar-root [data-testid='toolbar'] > div:nth-child(3) button:hover,
+.rich-text-editor-toolbar-root [data-testid='math-toolbar'] :is([data-testid='undo'], [data-testid='redo']):not(:disabled):hover { background: var(--hover) !important; color: var(--ink) !important; }
+/* the package draws them in its own teal: the help disk is a filled path, the expand chevron a stroked line */
+.rich-text-editor-toolbar-root [data-testid='toolbar'] > div:nth-child(3) svg path { fill: currentColor; }
+.rich-text-editor-toolbar-root [data-testid='toolbar'] > div:nth-child(3) svg polyline { stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+.rich-text-editor-toolbar-root [data-testid='toolbar'] > div:nth-child(3) button:not([data-testid]) svg { width: 18px; height: 18px; opacity: 0.85; }
+/* the package's grey band behind the templates, with its rule on top */
+.rich-text-editor-toolbar-root [data-testid='math-toolbar']::before { display: none !important; }
+.rich-text-editor-toolbar-root [data-testid='toggle-all-special-characters'] svg { transition: transform 0.24s var(--out); }
+/* in the dark: the bar is drawn dark (it used to be the light bar turned upside down by a filter) */
+:root[data-theme='dark'] .rich-text-editor-toolbar-root [data-testid='toolbar'] { background: color-mix(in srgb, var(--panel) 95%, transparent) !important; box-shadow: 0 1px 1px rgb(0 0 0 / 0.3), 0 16px 30px -20px rgb(0 0 0 / 0.9) !important; }
+:root[data-theme='dark'] .rich-text-editor-toolbar-root [data-testid^='math-command'] img { filter: invert(0.9) hue-rotate(180deg); }
+:root[data-theme='dark'] .rich-text-editor-toolbar-root [data-testid='math-toolbar'] > div:first-child { background: rgb(255 255 255 / 0.04); }
+
+/* ---------------------------------------------------------------- highlighting
+   Outside the places you write in, a drag or a double click does not paint the page blue. Answers, statements
+   being edited, fields, the LaTeX beside an answer, code to copy and the formula boxes stay selectable. */
+#app, .app, body { -webkit-user-select: none; user-select: none; }
+/* set on the boxes only: what is inside follows them (the formula editor keeps its own rules for its parts) */
+:is(.editor-host, [contenteditable]:not([contenteditable='false']), input, textarea, select, pre, code, .dq-source, .selectable) { -webkit-user-select: text; user-select: text; }
+.dq-source .tx-d { -webkit-user-select: none; user-select: none; }
+
+/* ---------------------------------------------------------------- free scrolling (Settings, More settings)
+   With it on, the end of a task can be scrolled up to the top of the window: the line you write sits where you
+   want it, the middle of the screen if you like, with nothing below it. Off: the page ends where it ends. */
+:root.dq-free-scroll #editor-view::after { content: ''; display: block; flex: none; height: calc(100dvh - var(--header-h, 56px) - 120px); pointer-events: none; }
+
+/* the LaTeX tip under a symbol: dark ink and code type, the package's teal gone */
+.rich-text-editor-toolbar-root [data-testid='special-character']::after { background: var(--ink) !important; color: var(--panel) !important; font: 500 12px/1.3 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important; padding: 5px 9px !important; border-radius: var(--r-sm) !important; box-shadow: 0 6px 16px -6px rgb(var(--shc) / 0.45); top: 36px !important; }
+.rich-text-editor-toolbar-root [data-testid='special-character']::before { border-bottom-color: var(--ink) !important; }

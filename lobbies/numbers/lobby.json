@@ -1,0 +1,80 @@
+{
+  "id": "numbers",
+  "status": "planned",
+  "title": "Numbers and functions",
+  "courses": [
+    "MAY1"
+  ],
+  "kind": "school",
+  "blurb": "The common module: numbers, percentages, proportionality, powers and roots, first-degree equations and systems, and functions with their graphs.",
+  "topics": [
+    {
+      "id": "number-sets",
+      "title": "Numbers and operations",
+      "blurb": "Number sets, fractions, opposite, reciprocal, absolute value."
+    },
+    {
+      "id": "percentages",
+      "title": "Percentages",
+      "blurb": "Percentage change, percentage points, repeated change."
+    },
+    {
+      "id": "proportionality",
+      "title": "Proportionality",
+      "blurb": "Direct and inverse proportionality, ratios."
+    },
+    {
+      "id": "powers-roots",
+      "title": "Powers and roots",
+      "blurb": "Integer exponents, square and cube roots, xⁿ = a for n = 2, 3."
+    },
+    {
+      "id": "linear-equations",
+      "title": "Equations and systems",
+      "blurb": "First-degree equations, linear systems, word problems."
+    },
+    {
+      "id": "functions",
+      "title": "Functions and graphs",
+      "blurb": "Function concept, drawing and reading graphs."
+    }
+  ],
+  "covers": [
+    {
+      "item": "MAY1 §1, §2 · number sets, operations, opposite, reciprocal, absolute value",
+      "topics": [
+        "number-sets"
+      ]
+    },
+    {
+      "item": "MAY1 §3 · percentages",
+      "topics": [
+        "percentages"
+      ]
+    },
+    {
+      "item": "MAY1 §5 · direct and inverse proportionality",
+      "topics": [
+        "proportionality"
+      ]
+    },
+    {
+      "item": "MAY1 §4, §9, §10 · power rules, square and cube roots, power functions and equations",
+      "topics": [
+        "powers-roots"
+      ]
+    },
+    {
+      "item": "MAY1 §7, §8 · first-degree equations and systems",
+      "topics": [
+        "linear-equations"
+      ]
+    },
+    {
+      "item": "MAY1 §6 · functions, graphs",
+      "topics": [
+        "functions"
+      ]
+    }
+  ]
+}

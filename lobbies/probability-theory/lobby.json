@@ -1,0 +1,70 @@
+{
+  "id": "probability-theory",
+  "status": "planned",
+  "title": "Combinatorics and probability theory",
+  "courses": [
+    "MIT 18.211",
+    "MIT 18.600"
+  ],
+  "kind": "purple",
+  "blurb": "Generating functions, graph theory, rigorous probability, Markov chains, limit theorems.",
+  "topics": [
+    {
+      "id": "generating",
+      "title": "Generating functions",
+      "blurb": "Recurrences in closed form, inclusion-exclusion, derangements."
+    },
+    {
+      "id": "graphs",
+      "title": "Graph theory",
+      "blurb": "Trees, Euler and Hamilton paths, colouring, V − E + F = 2."
+    },
+    {
+      "id": "probability",
+      "title": "Probability rigorously",
+      "blurb": "Random variables, independence, Markov and Chebyshev."
+    },
+    {
+      "id": "markov",
+      "title": "Markov chains",
+      "blurb": "Transition matrices, stationary distributions."
+    },
+    {
+      "id": "limits",
+      "title": "Limit theorems",
+      "blurb": "Law of large numbers, central limit theorem, probabilistic method."
+    }
+  ],
+  "covers": [
+    {
+      "item": "P8 unit 1 · Generating functions",
+      "topics": [
+        "generating"
+      ]
+    },
+    {
+      "item": "P8 unit 2 · Graph theory",
+      "topics": [
+        "graphs"
+      ]
+    },
+    {
+      "item": "P8 unit 3 · Probability rigorously",
+      "topics": [
+        "probability"
+      ]
+    },
+    {
+      "item": "P8 unit 4 · Markov chains",
+      "topics": [
+        "markov"
+      ]
+    },
+    {
+      "item": "P8 unit 5 · Limit theorems",
+      "topics": [
+        "limits"
+      ]
+    }
+  ]
+}

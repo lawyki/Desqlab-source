@@ -1,0 +1,92 @@
+{
+  "id": "number-theory",
+  "status": "planned",
+  "title": "Number theory and algorithms",
+  "courses": [
+    "MAA11"
+  ],
+  "kind": "school",
+  "blurb": "Divisibility, congruences, Euclid and primes, Fermat, Euler and the CRT, and the algorithms and numerical methods of MAA11.",
+  "topics": [
+    {
+      "id": "divisibility",
+      "title": "Divisibility",
+      "blurb": "a | b, the division equation, divisibility proofs."
+    },
+    {
+      "id": "congruences",
+      "title": "Congruences",
+      "blurb": "Residue classes and their arithmetic."
+    },
+    {
+      "id": "euclid",
+      "title": "Euclid and Bézout",
+      "blurb": "gcd by Euclid, Bézout, linear Diophantine equations."
+    },
+    {
+      "id": "primes",
+      "title": "Primes",
+      "blurb": "Prime factorisation, primality, infinitely many primes."
+    },
+    {
+      "id": "fermat-euler",
+      "title": "Fermat, Euler and the CRT",
+      "blurb": "Fermat’s little theorem, φ, the Chinese remainder theorem."
+    },
+    {
+      "id": "algorithms",
+      "title": "Algorithms",
+      "blurb": "Sequence, selection, repetition, flowcharts, sorting."
+    },
+    {
+      "id": "numerical",
+      "title": "Numerical methods",
+      "blurb": "Bisection, Newton’s method, Monte Carlo, error."
+    }
+  ],
+  "covers": [
+    {
+      "item": "MAA11 §4 · divisibility and the division equation",
+      "topics": [
+        "divisibility"
+      ]
+    },
+    {
+      "item": "MAA11 §5 · congruences",
+      "topics": [
+        "congruences"
+      ]
+    },
+    {
+      "item": "MAA11 §6 · Euclid’s algorithm",
+      "topics": [
+        "euclid"
+      ]
+    },
+    {
+      "item": "MAA11 §7 · fundamental theorem of arithmetic",
+      "topics": [
+        "primes"
+      ]
+    },
+    {
+      "item": "Beyond MAA11 · Fermat, Euler, CRT",
+      "topics": [
+        "fermat-euler"
+      ]
+    },
+    {
+      "item": "MAA11 §1 · algorithmic thinking",
+      "topics": [
+        "algorithms"
+      ]
+    },
+    {
+      "item": "MAA11 §2 · programming: sorting, bisection, Newton, Monte Carlo",
+      "topics": [
+        "algorithms",
+        "numerical"
+      ]
+    }
+  ]
+}

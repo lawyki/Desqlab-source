@@ -1,0 +1,59 @@
+{
+  "id": "energy-momentum",
+  "status": "planned",
+  "title": "Energy and momentum",
+  "courses": [
+    "FY4"
+  ],
+  "kind": "school",
+  "subject": "Physics",
+  "blurb": "Work and mechanical energy, impulse, momentum and collisions.",
+  "topics": [
+    {
+      "id": "work-energy",
+      "title": "Work and energy",
+      "blurb": "Kinetic and potential energy, the work-energy principle."
+    },
+    {
+      "id": "conservation",
+      "title": "Conservation of energy",
+      "blurb": "Mechanical energy, non-conservative work."
+    },
+    {
+      "id": "momentum",
+      "title": "Impulse and momentum",
+      "blurb": "Impulse, (t, F) area, momentum."
+    },
+    {
+      "id": "collisions",
+      "title": "Collisions",
+      "blurb": "Elastic and inelastic collisions in 1D."
+    }
+  ],
+  "covers": [
+    {
+      "item": "FY4 4 · mechanical energy",
+      "topics": [
+        "work-energy"
+      ]
+    },
+    {
+      "item": "FY4 4.1, 4.2 · conservation and the energy principle",
+      "topics": [
+        "conservation"
+      ]
+    },
+    {
+      "item": "FY4 5, 5.2 · impulse and the impulse principle",
+      "topics": [
+        "momentum"
+      ]
+    },
+    {
+      "item": "FY4 5.1 · momentum conservation and collisions",
+      "topics": [
+        "collisions"
+      ]
+    }
+  ]
+}

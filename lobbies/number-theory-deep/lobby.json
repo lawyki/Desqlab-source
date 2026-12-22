@@ -1,0 +1,70 @@
+{
+  "id": "number-theory-deep",
+  "status": "planned",
+  "title": "Number theory",
+  "courses": [
+    "MIT 18.781",
+    "HY Lukuteoria"
+  ],
+  "kind": "purple",
+  "blurb": "Orders and primitive roots, quadratic reciprocity, Gaussian integers, Pell, and analytic first steps.",
+  "topics": [
+    {
+      "id": "orders",
+      "title": "Orders and primitive roots",
+      "blurb": "Orders mod n, primitive roots, RSA by hand."
+    },
+    {
+      "id": "quadratic",
+      "title": "Quadratic residues",
+      "blurb": "Legendre symbol, quadratic reciprocity."
+    },
+    {
+      "id": "gaussian",
+      "title": "Gaussian integers",
+      "blurb": "Sums of two squares, Pythagorean triples."
+    },
+    {
+      "id": "pell",
+      "title": "Continued fractions and Pell",
+      "blurb": "x² − dy² = 1."
+    },
+    {
+      "id": "analytic",
+      "title": "Analytic first steps",
+      "blurb": "Euler product, ζ(2), p-adic numbers."
+    }
+  ],
+  "covers": [
+    {
+      "item": "P7 unit 1 · Orders and primitive roots",
+      "topics": [
+        "orders"
+      ]
+    },
+    {
+      "item": "P7 unit 2 · Quadratic residues",
+      "topics": [
+        "quadratic"
+      ]
+    },
+    {
+      "item": "P7 unit 3 · Gaussian integers",
+      "topics": [
+        "gaussian"
+      ]
+    },
+    {
+      "item": "P7 unit 4 · Continued fractions and Pell",
+      "topics": [
+        "pell"
+      ]
+    },
+    {
+      "item": "P7 unit 5 · Analytic first steps",
+      "topics": [
+        "analytic"
+      ]
+    }
+  ]
+}

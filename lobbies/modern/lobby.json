@@ -1,0 +1,70 @@
+{
+  "id": "modern",
+  "status": "planned",
+  "title": "Quanta, atoms and nuclei",
+  "courses": [
+    "FY8"
+  ],
+  "kind": "school",
+  "subject": "Physics",
+  "blurb": "Photons, atoms and spectra, nuclei, radioactivity, particles and cosmology.",
+  "topics": [
+    {
+      "id": "photons",
+      "title": "Photons",
+      "blurb": "Photon energy, photoelectric effect, X-rays, wave-particle duality."
+    },
+    {
+      "id": "atoms",
+      "title": "Atoms and spectra",
+      "blurb": "Energy levels, spectra, lasers, quantum atom model, climate physics."
+    },
+    {
+      "id": "nuclei",
+      "title": "Nuclei and reactions",
+      "blurb": "Binding energy, reactions and Q-values, fission, fusion, decays."
+    },
+    {
+      "id": "radioactivity",
+      "title": "Radioactivity",
+      "blurb": "Decay law, activity, attenuation, dose, safety."
+    },
+    {
+      "id": "particles-cosmology",
+      "title": "Particles and cosmology",
+      "blurb": "Standard model, evolution of the universe."
+    }
+  ],
+  "covers": [
+    {
+      "item": "FY8 2, 3 · Photons",
+      "topics": [
+        "photons"
+      ]
+    },
+    {
+      "item": "FY8 4, 5 · Atoms and spectra",
+      "topics": [
+        "atoms"
+      ]
+    },
+    {
+      "item": "FY8 6 · Nuclei and reactions",
+      "topics": [
+        "nuclei"
+      ]
+    },
+    {
+      "item": "FY8 7, 8 · Radioactivity",
+      "topics": [
+        "radioactivity"
+      ]
+    },
+    {
+      "item": "FY8 9 · particles and cosmology; FY1 4, 4.2 · fundamental interactions, structure and evolution of the universe",
+      "topics": [
+        "particles-cosmology"
+      ]
+    }
+  ]
+}

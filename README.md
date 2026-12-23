@@ -4,7 +4,7 @@ A notebook for writing and checking full solutions in mathematics and physics, b
 Finnish matriculation exam (YTL's open-source [rich-text-editor](https://github.com/digabi/rich-text-editor)).
 
 **Use it at [www.desqlab.com](https://www.desqlab.com).** No account is needed: without signing in, your pages stay in your
-browser. Signing in with Google keeps your notebook on every device and can sync it with your Google Drive.
+browser. Signing in with Google or Microsoft keeps your notebook on every device and can sync it with your Google Drive.
 
 ## What it does
 

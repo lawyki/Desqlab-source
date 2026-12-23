@@ -446,14 +446,12 @@ a.btn { text-decoration: none; }
   .editor-view label:has(#task-set) { grid-column: span 4; }
   .editor-view label:has(#skills) { grid-column: span 2; }
 }
-/* very wide editor column only: the fields on one row, the task's buttons on the title line.
-   Keyed to the head's own width (not the viewport), so the title never loses room it needs. */
+/* very wide editor column only (TeX beside): the fields on one row, the task's buttons under them in the card as at
+   other widths. The corner above the card belongs to the Details button. Keyed to the head's own width, not the viewport. */
 .editor-view .task-head { container-type: inline-size; }
 @container (min-width: 1000px) {
   .editor-view .meta-row { grid-template-columns: minmax(150px, 1.2fr) minmax(100px, 0.8fr) 72px minmax(190px, 1.4fr) 104px; }
   .editor-view label:has(#subject), .editor-view label:has(#source), .editor-view label:has(#task-set), .editor-view label:has(#skills) { grid-column: auto; }
-  .editor-view .title-input { padding-right: 360px; }
-  .editor-view .meta-actions { position: absolute; top: 4px; right: 0; margin: 0; }
 }
 
 /* the cards: Task, Marking guidelines, Answer */
@@ -2007,6 +2005,11 @@ body.sidebar-collapsed .sidebar > * { visibility: hidden; }
 .signin-card p { margin: 0; }
 .signin-card .modal-x { position: absolute; top: 10px; right: 10px; }
 .signin-button { min-height: 44px; margin: 4px 0; display: flex; justify-content: center; }
+/* Microsoft's button beside Google's own, in the same size and shape (Microsoft's rules: its logo and words unchanged) */
+.signin-ms { display: grid; justify-items: center; gap: 8px; margin: -6px 0 4px; text-align: center; }
+.ms-btn { display: inline-flex; align-items: center; justify-content: center; gap: 12px; width: min(320px, 100%); height: 40px; padding: 0 12px; font: 600 14px/1 'Segoe UI', system-ui, sans-serif; color: #5e5e5e; background: #fff; border: 1px solid #dadce0; border-radius: var(--r-pill, 999px); cursor: pointer; }
+:root[data-theme='dark'] .ms-btn { color: #fff; background: #2f2f2f; border-color: #2f2f2f; }
+@media (hover: hover) { .ms-btn:hover { background: #f8faff; } :root[data-theme='dark'] .ms-btn:hover { background: #3a3a3a; } }
 .ticks { list-style: none; margin: 0; padding: 0; }
 .ticks li { display: flex; gap: 10px; align-items: center; padding: 5px 0; color: var(--ink-2); }
 .ticks .gdrive-logo { width: 16px; height: 16px; margin: 0 2px; }

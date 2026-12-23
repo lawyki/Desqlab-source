@@ -18,6 +18,7 @@ import { markHelp, migrateTask, isMechanical } from '../public/learning.js'
 import { dedupeKey, originSetKey, cleanOrigin } from '../public/origins.js'
 import * as DriveToken from './drivetoken.mjs'
 import * as Session from './session.mjs'
+import * as Microsoft from './microsoft.mjs'
 import { driveClient, syncPass } from '../public/drivesync.js'
 import { FIELDS as VERSION_FIELDS, KEY_RE, isFork, keyToIso, planSave, pruneKeys } from '../public/versions.js'
 import { searchDoc } from '../public/search.js'
@@ -233,7 +234,8 @@ async function jwks(url, { fresh = false } = {}) {
 const b64urlBytes = (s) => Uint8Array.from(Buffer.from(s.replace(/-/g, '+').replace(/_/g, '/'), 'base64'))
 const b64urlJson = (s) => JSON.parse(Buffer.from(s.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'))
 
-async function verifyJwt(token, certsUrl, check) {
+// check: whether the token's claims hold; keyOk: whether this key may sign such a token
+async function verifyJwt(token, certsUrl, check, keyOk = () => true) {
   try {
     const [h, p, sig] = token.split('.')
     const header = b64urlJson(h)
@@ -242,7 +244,7 @@ async function verifyJwt(token, certsUrl, check) {
     let jwk = (await jwks(certsUrl)).find((k) => k.kid === header.kid)
     // a key we have not seen: the signer may have changed keys since we last asked (at most one more ask a minute)
     if (!jwk && Date.now() - (certsCache[certsUrl]?.at || 0) > 60_000) jwk = (await jwks(certsUrl, { fresh: true })).find((k) => k.kid === header.kid)
-    if (!jwk) return null
+    if (!jwk || !keyOk(jwk, payload)) return null
     const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify'])
     const ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, b64urlBytes(sig), new TextEncoder().encode(`${h}.${p}`))
     return ok ? payload : null
@@ -256,7 +258,9 @@ async function verifyJwt(token, certsUrl, check) {
 const allowedGoogleAuds = (env) =>
   [env.GOOGLE_CLIENT_ID, ...String(env.GOOGLE_EXTRA_AUDS || '').split(',')].map((a) => String(a || '').trim()).filter(Boolean)
 
-// Who is asking? Returns { email, via } with a lower-case email, or null.
+// Who is asking? Returns { email, shown, via, by } or null. email is the account: a lower-case Google address, or
+// ms:<directory>:<person> for a Microsoft account (cloud/microsoft.mjs), which can never equal an address. shown is the
+// address to show, never to decide by.
 // - in-app Google sign-in: the ID token as "Authorization: Bearer" (fetch), then the Worker's own session
 //   (desq_session cookie, cloud/session.mjs), which a page's scripts cannot read
 // - backups: a Google ID token from Apps Script (ScriptApp.getIdentityToken()) as "Authorization: Bearer"
@@ -273,10 +277,10 @@ async function identify(request, env, ctx) {
   const bearer = (request.headers.get('authorization') || '').match(/^Bearer\s+(.+)$/i)
   const fromToken = bearer ? await googleIdentity(bearer[1].trim(), env) : null
   const sid = Session.readCookie(request)
-  const fromSession = sid ? await Session.read(env.DATA, sid, { later: ctx?.waitUntil ? (p) => ctx.waitUntil(p) : undefined }).catch(() => null) : null
+  const fromSession = sid ? await Session.open(env.DATA, sid, { later: ctx?.waitUntil ? (p) => ctx.waitUntil(p) : undefined }).catch(() => null) : null
   // the same person both ways: the session counts (so the app does not start another); a token for someone
   // else wins (another account signed in)
-  if (fromSession && (!fromToken || fromToken.email === fromSession)) return { email: fromSession, via: 'session', sid }
+  if (fromSession && (!fromToken || fromToken.email === fromSession.email)) return { ...fromSession, via: 'session', sid }
   if (fromToken) return fromToken
   // local tests only: guard.mjs withoutTestSettings takes this away at any other address
   if (env.ALLOW_PUBLIC === '1') return { email: ownerEmails(env)[0] || 'public', via: 'public' }
@@ -985,8 +989,8 @@ function sentPictures(list, latex) {
 
 const freeUsedUp = (free, what) =>
   free.full
-    ? `Today's free ${what} for visitors are used up. Sign in with Google (free) to carry on; step checks still work.`
-    : `You have used today's ${free.limit} free ${what}. Sign in with Google (free) for more; step checks still work.`
+    ? `Today's free ${what} for visitors are used up. Sign in (free) to carry on; step checks still work.`
+    : `You have used today's ${free.limit} free ${what}. Sign in (free) for more; step checks still work.`
 
 // what a guest's study file may hold, in characters as sent (base64 for a PDF or a picture)
 // (text is cut to 400 000 characters for everyone, server/extract.mjs)
@@ -2019,6 +2023,19 @@ async function route(request, env, ctx) {
     })
   }
 
+  // Sign in with Microsoft (cloud/microsoft.mjs); a Google sign-in happens in the page and comes to /api/session
+  if (Microsoft.isMicrosoftPath(path)) {
+    return Microsoft.microsoftRoute(path, request, env, {
+      origin: mv.origin,
+      verify: verifyJwt,
+      page: (title, html, status) => Connector.page(title, html, { status }),
+      startSession: async ({ account, shown, by }) => {
+        const { id } = await Session.create(env.DATA, account, Date.now(), { shown, by })
+        return Session.cookieHeader(id, { secure: url.protocol === 'https:' })
+      },
+    })
+  }
+
   // the private calendar link (cloud/calendar.mjs): no sign-in, a calendar app has none
   if (Calendar.isCalendarPath(path)) {
     const later = ctx?.waitUntil ? (p) => ctx.waitUntil(p) : () => {}
@@ -2036,7 +2053,7 @@ async function route(request, env, ctx) {
   // the home address, and every page says which address is canonical (canonical(), below)
   if ((path === '/robots.txt' || path === '/sitemap.xml') && request.method === 'GET') {
     if (url.host !== mv.host && mv.live && (mv.old.includes(url.host))) return Response.redirect(mv.origin + path, 301)
-    if (path === '/robots.txt') return new Response(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /images/\nDisallow: /handoff\n\nSitemap: ${mv.origin}/sitemap.xml\n`, { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=3600' } })
+    if (path === '/robots.txt') return new Response(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /images/\nDisallow: /handoff\nDisallow: /signin/\n\nSitemap: ${mv.origin}/sitemap.xml\n`, { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=3600' } })
     let ids = []
     try {
       const u = new URL(request.url)
@@ -2204,6 +2221,7 @@ async function route(request, env, ctx) {
   const who = await identify(request, env, ctx)
   const common = {
     googleClientId: env.GOOGLE_CLIENT_ID || null,
+    microsoft: Microsoft.configured(env), // the button "Sign in with Microsoft"
     // the browser key of the Google Cloud project for Google's file window (the Picker); public by nature, limited
     // to this site in the Google Cloud console. Without it "Open from Drive" and "Inbox: pick files" are away.
     pickerKey: env.GOOGLE_PICKER_KEY || null,
@@ -2240,7 +2258,9 @@ async function route(request, env, ctx) {
   if (path === '/api/config') {
     const res = json({
       ...common,
-      user: email,
+      user: who.shown || email,
+      account: email, // which notebook this is: two accounts can show the same address
+      signedInBy: who.by || 'google',
       isOwner,
       canTranslate: isOwner && Boolean(env.ANTHROPIC_API_KEY),
       canGroupTopics: Boolean(env.ANTHROPIC_API_KEY || env.DEV_ANTHROPIC_URL),

@@ -1,8 +1,10 @@
-// Staying signed in: after one Google sign-in the Worker gives the browser its own session, so the one-hour Google
+// Staying signed in: after one sign-in with Google or Microsoft (cloud/microsoft.mjs) the Worker gives the browser its own session, so the one-hour Google
 // ID token stops mattering. (Safari cannot renew that token quietly: it has no FedCM, and One Tap is throttled
 // there, so people were signed out every hour.)
 // - the session is 32 random bytes in the desq_session cookie: HttpOnly, Secure, SameSite=Lax, 60 days
 // - R2 keeps only its SHA-256, at sys/sessions/<hash>.json at the bucket root: { email, created, expires, seen }
+//   (email is the account: a Google address, or ms:<directory>:<person> for Microsoft, then with `shown`, the address
+//   to show, which proves nothing, and `by`)
 // - every use pushes the end back to 60 days from then (written at most once a day); unused for 60 days, it ends
 // - signing out deletes that record and clears the cookie (a login record, not user content); "Sign out everywhere"
 //   deletes all of that person's records, and the nightly clean-up those that ran out (cloud/housekeeping.mjs)
@@ -35,20 +37,20 @@ export function cookieHeader(id, { secure = true, maxAgeMs = TTL_MS } = {}) {
 }
 
 // a new session for this e-mail: returns the id for the cookie (never stored as is)
-export async function create(bucket, email, now = Date.now()) {
+export async function create(bucket, email, now = Date.now(), { shown, by } = {}) {
   const id = b64url(crypto.getRandomValues(new Uint8Array(32)))
-  const rec = { email: String(email).toLowerCase(), created: new Date(now).toISOString(), expires: now + TTL_MS, seen: now }
+  const rec = { email: String(email).toLowerCase(), created: new Date(now).toISOString(), expires: now + TTL_MS, seen: now, ...(shown ? { shown } : {}), ...(by ? { by } : {}) }
   await bucket.put(await keyFor(id), JSON.stringify(rec), await stored(rec))
   return { id, expires: rec.expires }
 }
 
-// the e-mail of a live session, or null; renews it when it was last renewed over a day ago.
+// a live session as { email, shown, by }, or null; renews it when it was last renewed over a day ago.
 // `later` (ctx.waitUntil) lets the renewal finish after the response.
-export async function read(bucket, id, { now = Date.now(), later } = {}) {
+export async function open(bucket, id, { now = Date.now(), later } = {}) {
   if (!id || !ID_RE.test(id)) return null
   const key = await keyFor(id)
   const hit = cache.get(key)
-  if (hit && now - hit.at < CACHE_MS && hit.expires > now) return hit.email
+  if (hit && now - hit.at < CACHE_MS && hit.expires > now) return hit.who
   const obj = await bucket.get(key)
   if (!obj) return null
   let rec
@@ -68,9 +70,12 @@ export async function read(bucket, id, { now = Date.now(), later } = {}) {
     else await put
     rec = renewed
   }
-  cache.set(key, { at: now, email: rec.email, expires: rec.expires })
-  return rec.email
+  const who = { email: rec.email, shown: rec.shown || rec.email, by: rec.by || 'google' }
+  cache.set(key, { at: now, who, expires: rec.expires })
+  return who
 }
+// only the account of a live session, or null
+export const read = async (bucket, id, opts) => (await open(bucket, id, opts))?.email ?? null
 
 export async function end(bucket, id) {
   if (!id || !ID_RE.test(id)) return

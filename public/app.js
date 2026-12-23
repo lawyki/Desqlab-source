@@ -112,7 +112,7 @@ async function api(method, url, body, retried = false, { wait = method === 'GET'
   if (res.status === 401 && url !== '/api/config') {
     // the Google sign-in ran out: get a fresh one quietly and try once more, else show the sign-in screen
     if (!retried && (await auth.refresh())) return api(method, url, body, true, { wait })
-    showSignIn('Your Google sign-in ran out. Sign in again to keep saving to your account.')
+    showSignIn('Your sign-in ran out. Sign in again to keep saving to your account.')
     throw new Error('Signed out: sign in again.')
   }
   let data = null
@@ -144,7 +144,14 @@ function humanPass() {
   })())
 }
 
-// ---------------------------------------------------------------- Google sign-in (cloud version)
+// ---------------------------------------------------------------- signing in (cloud version)
+// "Sign in with Microsoft" is a trip to Microsoft's page and back (cloud/microsoft.mjs): the Worker comes back with
+// the session made, and this page never sees a token. What follows is Google's.
+const byMicrosoft = () => state.config?.signedInBy === 'microsoft'
+async function goMicrosoft() {
+  if (state.dirty) await flushSave().catch(() => {})
+  location.assign(`${BASE}/signin/microsoft?back=${encodeURIComponent(location.pathname + location.search)}`)
+}
 // "Sign in with Google" (Google Identity Services). The ID token goes to the Worker once, as "Authorization:
 // Bearer", and the Worker answers with its own session: an HttpOnly cookie, 60 days, renewed on use
 // (cloud/session.mjs). The token is held in this page's memory until then and never written down, so nothing that
@@ -211,7 +218,7 @@ const auth = {
     auth.initialized = true
   },
   async onCredential(t) {
-    const before = state.config?.user
+    const before = state.config?.account
     auth.remember(t)
     const started = await auth.startSession(t)
     auth.waiting.splice(0).forEach((resolve) => resolve(t))
@@ -224,7 +231,8 @@ const auth = {
   },
   // a new ID token without a click if Google can give one (auto_select / One Tap); null if not
   async refresh() {
-    if (!state.config?.googleClientId) return null
+    // a Microsoft notebook: Google's quiet sign-in would open another one in its place
+    if (!state.config?.googleClientId || byMicrosoft()) return null
     await auth.init()
     return new Promise((resolve) => {
       auth.waiting.push(resolve)
@@ -250,6 +258,7 @@ const auth = {
     auth.held = null
     try {
       localStorage.removeItem('desq-was-signed-in')
+      localStorage.removeItem('desq-signed-in-by')
       localStorage.removeItem('desq-name')
       forgetAll(localStorage)
     } catch {}
@@ -276,7 +285,11 @@ async function showSignIn(message) {
 const signinUi = { back: null }
 async function openSignIn(message) {
   const dlg = $('#signin-dialog')
-  $('#signin-why').textContent = message || 'One Google account is your notebook. The first sign-in creates it; there is no separate sign-up.'
+  $('#signin-why').textContent = message ||
+    (state.config?.microsoft
+      ? 'Each account is a notebook of its own. The first sign-in creates it, so use the same button every time.'
+      : 'One Google account is your notebook. The first sign-in creates it; there is no separate sign-up.')
+  $('#signin-ms').classList.toggle('hidden', !state.config?.microsoft)
   $('#signin-terms').classList.toggle('hidden', !TERMS_URL)
   if (dlg.classList.contains('hidden')) signinUi.back = document.activeElement
   dlg.classList.remove('hidden')
@@ -1934,7 +1947,7 @@ const pctOf = (p, max) => Math.round((100 * p) / (max || 12))
 // the first name from the Google sign-in, if this browser has it (auth.remember keeps it)
 function firstName() {
   try {
-    return state.config?.user ? localStorage.getItem('desq-name') || '' : ''
+    return state.config?.user && !byMicrosoft() ? localStorage.getItem('desq-name') || '' : ''
   } catch {
     return ''
   }
@@ -2647,7 +2660,7 @@ async function addFromLobby(id, opts = {}, { ask = true } = {}) {
   const n = todo.reduce((a, p) => a + p.missing.length, 0)
   const fresh = todo.filter((p) => !p.set).length
   const update = todo.length - fresh
-  const where = store === browserStore ? ' They stay in this browser; sign in with Google to keep them in your account.' : ''
+  const where = store === browserStore ? ' They stay in this browser; sign in to keep them in your account.' : ''
   const msg = fresh && !update
     ? `Add ${what} to your notebook: ${plural(fresh, 'set', 'sets')} with ${plural(n, 'task', 'tasks')}?${where}`
     : `Add ${plural(n, 'task', 'tasks')} of ${what} that your notebook does not have yet${fresh ? ` (${plural(fresh, 'new set', 'new sets')})` : ''}? Your answers and gradings stay as they are.${where}`
@@ -5804,7 +5817,7 @@ const saves = {
   offline: typeof navigator !== 'undefined' && navigator.onLine === false,
   open: false,
 }
-const saveOwner = () => state.config?.user || (store === browserStore ? 'browser' : 'server')
+const saveOwner = () => state.config?.account || state.config?.user || (store === browserStore ? 'browser' : 'server')
 const waiting = () => [...saves.pending.values()].filter((e) => !e.held && !e.gone)
 const unsavedTask = (id) => (state.current?.id === id && state.dirty) || Boolean(saves.pending.get(`task:${id}`))
 
@@ -6775,7 +6788,7 @@ function renderGrade(entry) {
     ${(g.strengths || []).length ? `<div class="g-section"><h3>Strengths</h3><ul class="plain">${g.strengths.map((s) => `<li>${richText(s)}</li>`).join('')}</ul></div>` : ''}
     ${g.to_full_points && !full ? `<div class="g-section"><h3>For full points</h3><p>${richText(g.to_full_points)}</p></div>` : ''}
     ${nextOnPathHtml()}
-    ${state.member ? '' : `<div class="note guest-note">This page is saved in this browser only. <button type="button" class="lnk" data-signin>Sign in with Google</button> to keep it, track your progress and follow a path through the lobbies.</div>`}
+    ${state.member ? '' : `<div class="note guest-note">This page is saved in this browser only. <button type="button" class="lnk" data-signin>Sign in</button> to keep it, track your progress and follow a path through the lobbies.</div>`}
     <div class="usage">${esc(modelName(entry.model))} · ${fmtDate(entry.at)}${entry.usage ? ` · ${Number(entry.usage.input_tokens) || 0} in / ${Number(entry.usage.output_tokens) || 0} out tokens` : ''}</div>`
   renderGradedVersion()
 }
@@ -8648,7 +8661,7 @@ function paletteCommands() {
     act('Exams', () => openExams(), { words: 'exam mock timer sitting' })
     act('Connections: Google Drive, your Claude, calendar, GitHub', () => openConnections(), { words: 'drive google claude calendar outlook apple import export api github source' })
     act('Settings page', () => openSettings(), { words: 'settings page theme language goal account sign out preferences' })
-  } else act('Sign in', () => openSignIn(), { words: 'sign in account google log login register create' })
+  } else act('Sign in', () => openSignIn(), { words: 'sign in account google microsoft school log login register create' })
   act('Settings', () => palette.open({ settingsMode: true }), { words: 'settings preferences options theme language dark light suomi finnish layout writing account' })
   act('How Desq works', () => openAbout(), { words: 'about help how it works privacy' })
   if (state.tasks.some((t) => !t.packRef)) act('Sort my tasks into lobbies', () => openSort(), { words: 'sort match move lobby topic level organise' })
@@ -9095,6 +9108,7 @@ function bindShell() {
   })
   $('#signin-close').onclick = closeSignIn
   $('#signin-later').onclick = closeSignIn
+  $('#signin-microsoft').onclick = goMicrosoft
   $('#signin-dialog').addEventListener('click', (e) => {
     if (e.target === e.currentTarget) closeSignIn()
   })
@@ -9623,7 +9637,11 @@ function applyMember() {
   $('#account-btn').title = who ? `${who}: account and settings` : 'Settings'
   if (m && !who) $('#account-sub').textContent = 'This computer: the notebook is in the data folder'
   try {
-    if (m && state.config?.user) localStorage.setItem('desq-was-signed-in', '1')
+    if (m && state.config?.user) {
+      localStorage.setItem('desq-was-signed-in', '1')
+      if (byMicrosoft()) localStorage.setItem('desq-signed-in-by', 'microsoft')
+      else localStorage.removeItem('desq-signed-in-by')
+    }
   } catch {}
 }
 
@@ -9736,18 +9754,18 @@ async function init() {
     showSignIn()
     let was = false
     try {
-      was = localStorage.getItem('desq-was-signed-in') === '1'
+      was = localStorage.getItem('desq-was-signed-in') === '1' && localStorage.getItem('desq-signed-in-by') !== 'microsoft'
     } catch {}
-    // signed in here before: Google can sign in again by itself (auto_select)
+    // signed in here before with Google: Google can sign in again by itself (auto_select)
     if (was) auth.init().then(() => google.accounts.id.prompt()).catch(() => {})
   }
-  if (cloud && state.signedIn) auth.init().catch(() => {})
+  if (cloud && state.signedIn && !byMicrosoft()) auth.init().catch(() => {})
   if (state.config.user && state.config.user !== 'public') {
     $('#who').innerHTML =
       `<span title="Your tasks are only visible to you">${esc(state.config.user)}</span>` +
       (state.config.signedInWith === 'session' ? ' <a href="#" id="sign-out" class="btn small">Sign out</a> <a href="#" id="sign-out-all" class="btn small">Sign out everywhere</a>' : '')
     $('#who').classList.remove('hidden')
-    $('#account-sub').textContent = 'Signed in with Google: your notebook is only visible to you'
+    $('#account-sub').textContent = byMicrosoft() ? 'Signed in with Microsoft: your notebook is only visible to you' : 'Signed in with Google: your notebook is only visible to you'
     $('#sign-out')?.addEventListener('click', (e) => {
       e.preventDefault()
       auth.signOut()
@@ -10161,7 +10179,7 @@ async function driveToken(interactive) {
     drive.client = google.accounts.oauth2.initTokenClient({
       client_id: state.config.googleClientId,
       scope: scopes.join(' '),
-      hint: state.config.user || undefined,
+      hint: (!byMicrosoft() && state.config.user) || undefined,
       callback: (r) => {
         if (r.error) return reject(new Error(r.error))
         drive.token = r.access_token
@@ -10218,7 +10236,7 @@ async function driveConnect() {
         ux_mode: 'popup',
         // a wider permission given to an earlier version of Desq is not carried into the new one
         include_granted_scopes: false,
-        login_hint: state.config.user || undefined,
+        login_hint: (!byMicrosoft() && state.config.user) || undefined,
         callback: (r) => (r.error ? reject(new Error(r.error)) : resolve(r.code)),
         error_callback: (e) => reject(new Error(e.type || 'popup closed')),
       })

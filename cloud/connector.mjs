@@ -12,6 +12,7 @@
 import { OAuthAuthorizationServer, OAuthResourceServer, AuthorizationError, CimdFetchError } from '@cloudflare/workers-oauth-provider'
 import { serveMcp } from './connect-tools.mjs'
 import { crossSiteWrite } from './guard.mjs'
+import * as Microsoft from './microsoft.mjs'
 import { USED, takeOne } from './housekeeping.mjs'
 
 const CHATGPT = 'https://chatgpt.com/oauth/client.json'
@@ -145,7 +146,7 @@ const pageCsp = (to) =>
     "base-uri 'none'",
   ].join('; ')
 
-function page(title, body, { status = 200, headers = new Headers(), to = '' } = {}) {
+export function page(title, body, { status = 200, headers = new Headers(), to = '' } = {}) {
   headers.set('content-type', 'text/html; charset=utf-8')
   headers.set('cache-control', 'no-store')
   headers.set('content-security-policy', pageCsp(to))
@@ -197,7 +198,7 @@ async function allowPage(request, env, app) {
         `  <h1>Sign in to Desq</h1>
   <p>Sign in to the notebook you want to connect. You choose what to allow on the next page.</p>
   <div id="google" data-client="${esc(env.GOOGLE_CLIENT_ID || '')}"></div>
-  <p id="problem" class="allow-problem" role="alert"></p>`,
+${Microsoft.configured(env) ? `  <p><a class="btn" id="microsoft" href="${esc(Microsoft.signInPath(new URL(request.url).pathname + new URL(request.url).search))}">Sign in with Microsoft</a></p>\n` : ''}  <p id="problem" class="allow-problem" role="alert"></p>`,
       )
     }
     if (!openFor(env, prefix === '')) return message('Not open for this account yet', 'Connecting AI apps to Desq is being tried out first. Nothing was connected.', 403)
@@ -219,7 +220,7 @@ ${wantsAdd ? `      <li><label><input type="checkbox" name="add" value="1" check
     <p class="muted allow-small">It cannot change your answers or scores. What it reads goes to the AI app you use and falls under that app's terms. You can disconnect it at any time under Connections.</p>
     <div class="allow-acts"><button class="btn primary" name="decision" value="allow">Allow</button><button class="btn" name="decision" value="deny">Cancel</button></div>
   </form>
-  <p class="muted allow-small"><span>Signed in as</span> <strong translate="no">${esc(who.email)}</strong>. <button type="button" class="allow-link" id="other">Use another account</button></p>`,
+  <p class="muted allow-small"><span>Signed in as</span> <strong translate="no">${esc(who.shown || who.email)}</strong>. <button type="button" class="allow-link" id="other">Use another account</button></p>`,
       { headers: begun.headers, to: target.origin },
     )
   } catch (e) {

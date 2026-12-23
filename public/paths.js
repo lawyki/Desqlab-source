@@ -44,7 +44,7 @@ const PAGE_PATH = { lobbies: 'lobbies', review: 'review', progress: 'progress', 
 const PATH_PAGE = Object.fromEntries(Object.entries(PAGE_PATH).map(([id, p]) => [p, id]))
 const VIZ_TABS = ['planes', 'iter', 'seq', 'series', 'phase']
 // words that are never a lobby code (pages, files and server routes)
-const NOT_CODES = new Set([...Object.values(PAGE_PATH), 'visualizers', 't', 's', 'api', 'images', 'lobby', 'lobby-data', 'packs', 'fonts', 'v', 'internal', 'desq', 'access', 'handoff', 'moved', 'welcome', 'about', 'privacy', 'terms', 'licenses', 'mathquill', 'vendor', 'mcp', 'oauth', 'allow'])
+const NOT_CODES = new Set([...Object.values(PAGE_PATH), 'visualizers', 't', 's', 'api', 'images', 'lobby', 'lobby-data', 'packs', 'fonts', 'v', 'internal', 'desq', 'access', 'handoff', 'moved', 'welcome', 'about', 'privacy', 'terms', 'licenses', 'mathquill', 'vendor', 'mcp', 'oauth', 'allow', 'signin'])
 
 const TASK_ID = /^\d{4}-\d{2}-\d{2}-[a-z0-9]+$/
 const SEG = /^[a-z0-9-]{1,80}$/

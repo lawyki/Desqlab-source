@@ -40,6 +40,7 @@ Without both, the check is off. The pass is also asked for before anything wakes
 ## Limits that need no setting up
 
 - One request carries at most 25 MB (an import of a whole notebook 50 MB). A signed-in guest makes at most 900 saves a minute (`WRITE_LIMIT` in `wrangler.jsonc`) and adds at most `GUEST_PICTURES_PER_DAY` pictures a day (default 1000).
+- A guest's notebook holds at most `GUEST_STORAGE_MB` (default 1024, so 1 GB: tasks, history, trash and pictures; `cloud/storage.mjs`). At the limit nothing new comes in, but the tasks there can still be written in, up to 10 % over it. The owner has no limit. Several things sent at the same moment can go a little over.
 - The step checker and pdflatex take people in turns (`server/fairqueue.js`), each within a memory limit, so one person sending heavy work does not hold up the others.
 - Every formula is drawn with a clean MathJax (`server/mathjax/desq-fresh.js`): a `\def` in one never changes another.
 - The settings of the browser tests (`ALLOW_PUBLIC`, `GRADER_MOCK`, `TURNSTILE_TEST`, `DEV_*`) do nothing except on `localhost`.

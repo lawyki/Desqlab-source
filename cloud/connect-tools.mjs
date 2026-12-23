@@ -359,8 +359,9 @@ export function makeServer(desk) {
       try {
         return { content: [{ type: 'text', text: await run(desk, args || {}) }] }
       } catch (e) {
-        if (!(e instanceof ToolError)) console.error('connector:', name, String(e?.stack || e))
-        return { isError: true, content: [{ type: 'text', text: e instanceof ToolError ? e.message : 'Desq could not do that just now. Try again in a moment.' }] }
+        const said = e instanceof ToolError || e?.code === 'full' // a notebook with no room left says so (cloud/storage.mjs)
+        if (!said) console.error('connector:', name, String(e?.stack || e))
+        return { isError: true, content: [{ type: 'text', text: said ? e.message : 'Desq could not do that just now. Try again in a moment.' }] }
       }
     })
   }

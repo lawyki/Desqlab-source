@@ -24,6 +24,7 @@ import { searchDoc } from '../public/search.js'
 import { cleanTitles, titlesOf, needsTitles } from '../public/titles.js'
 import { makeTitles, TITLES_AT_ONCE } from '../server/titles.mjs'
 import { readDerived } from './derived.mjs'
+import { overStorage, fullMessage, noteStored, sizeOf } from './storage.mjs'
 import { isAppPath } from '../public/paths.js'
 import { sentMatchesSaved, NOT_SAVED } from '../public/answer.js'
 import { progressDoc, progressModel, topicItems } from '../public/progress.js'
@@ -306,7 +307,11 @@ function scoped(bucket, prefix) {
   return {
     get: (k) => bucket.get(prefix + k),
     head: (k) => bucket.head(prefix + k),
-    put: (k, v, o) => bucket.put(prefix + k, v, o),
+    async put(k, v, o) {
+      const put = await bucket.put(prefix + k, v, o)
+      if (prefix && put !== null) noteStored(prefix, v) // a guest's room (cloud/storage.mjs)
+      return put
+    },
     delete: (k) => bucket.delete(prefix + k),
     async list(opts = {}) {
       const page = await bucket.list({ ...opts, prefix: prefix + (opts.prefix || '') })
@@ -998,6 +1003,10 @@ async function handleData(path, request, env, ctx) {
   let m
   // work that may finish after the answer (cache and summary write-backs)
   const later = ctx?.waitUntil ? (p) => ctx.waitUntil(p) : undefined
+
+  // a guest's notebook has a size (cloud/storage.mjs); asked here, so the connector and the Drive pass keep to it too
+  const full = await overStorage(env, method, path, request.headers.get('content-length'), { later })
+  if (full) return json({ error: fullMessage(full), code: 'full' }, 413)
 
   if (path === '/api/tasks' && method === 'GET') return json(await listTasks(env, { later }))
 
@@ -1826,6 +1835,7 @@ function internalDesq(env, holder) {
       payload = JSON.stringify(body)
       headers['content-type'] = 'application/json'
     }
+    if (payload !== undefined) headers['content-length'] = String(sizeOf(payload))
     const url = new URL('https://desq.internal' + path)
     const res = await handleData(url.pathname, new Request(url, { method, headers, body: payload }), env)
     if (!res) throw new Error(`no route ${method} ${path}`)
@@ -1876,7 +1886,10 @@ function connectorNotebook(rootEnv, prefix, ctx) {
       const url = new URL('https://desq.internal' + path)
       const res = await handleData(url.pathname, new Request(url, { method, ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) }), env, ctx)
       if (res?.status === 404) return null
-      if (!res?.ok) throw new Error(`${method} ${path}: ${res?.status}`)
+      if (!res?.ok) {
+        const why = await res?.json().catch(() => null)
+        throw Object.assign(new Error(why?.code === 'full' ? why.error : `${method} ${path}: ${res?.status}`), { code: why?.code })
+      }
       return res.json()
     },
   }

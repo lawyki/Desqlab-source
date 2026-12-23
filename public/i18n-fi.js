@@ -2453,6 +2453,8 @@ export const FI = {
   "Daily grading limit reached ({0}). Step checks still work.": "Päivän arviointiraja on täynnä ({0}). Askeltarkistukset toimivat yhä.",
   "Daily limit reached ({0} gradings and Lean runs). Step checks still work.": "Päiväraja on täynnä ({0} arviota ja Lean-ajoa). Askeltarkistukset toimivat yhä.",
   "Daily typesetting limit reached ({0}). Editing the LaTeX and compiling still work.": "Päivän taittoraja on täynnä ({0}). LaTeXin muokkaus ja kääntäminen toimivat yhä.",
+  "Your notebook is full ({0} GB). Nothing is lost, and you can go on writing in your tasks. For more room, write to contact@desqlab.com.": "Muistikirjasi on täynnä ({0} Gt). Mitään ei ole kadonnut, ja voit jatkaa tehtäviesi kirjoittamista. Jos tarvitset lisää tilaa, kirjoita osoitteeseen contact@desqlab.com.",
+  "Your notebook is full ({0} GB), so this could not be saved. For more room, write to contact@desqlab.com.": "Muistikirjasi on täynnä ({0} Gt), joten tätä ei voitu tallentaa. Jos tarvitset lisää tilaa, kirjoita osoitteeseen contact@desqlab.com.",
   "Daily limit of {0} files reached.": "Päivän {0} tiedoston raja on täynnä.",
   "Claude declined to formalise this task.": "Claude ei formalisoinut tätä tehtävää.",
   "Could not find tasks in the file.": "Tiedostosta ei löytynyt tehtäviä.",

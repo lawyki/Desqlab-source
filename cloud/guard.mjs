@@ -123,5 +123,7 @@ export async function limitedBody(request, max) {
     bytes.set(c, at)
     at += c.byteLength
   }
-  return new Request(request.url, { method: request.method, headers: request.headers, body: bytes })
+  const headers = new Headers(request.headers)
+  headers.set('content-length', String(size)) // known now, and asked for by the storage limit
+  return new Request(request.url, { method: request.method, headers, body: bytes })
 }

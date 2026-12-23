@@ -125,6 +125,10 @@ export const GRADING_WAITS = 'Exam: the tasks are graded when you submit the exa
 // step checks during an exam: only when it was started with them allowed
 export const examChecksOff = (set) => gradingWaits(set) && !set.exam?.allowChecks
 
+// Desqlab AI is closed while any exam runs, and for the tasks of an exam that is not submitted yet
+export const tutorHeld = (sets, taskId = '') =>
+  sets.some((s) => ['running', 'timeup'].includes(examPhase(s)) || (gradingWaits(s) && Boolean(taskId) && (s.taskIds || []).includes(taskId)))
+
 const ISSUE_LABELS = {
   calculation: 'Calculation', reasoning: 'Reasoning', justification: 'Justification', notation: 'Notation',
   units: 'Units', missing_step: 'Missing steps', final_answer: 'Final answer', other: 'Other',

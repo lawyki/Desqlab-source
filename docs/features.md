@@ -43,6 +43,16 @@ What the app does and how its parts work. Back to the [README](../README.md).
 - **Page size** (Settings, or "Page size" in the palette): 90, 100, 110 or 125 %, for this browser. It stands in for the browser's own zoom, which Desq blocks, and the page picks the layout that fits the size. Not offered on phones and tablets.
 - **About** (`about.html`, also "How it works" in the app), **Privacy** (`privacy.html`) and **Terms of use** (`terms.html`, linked when `TERMS_URL` in `public/app.js` names it) are public pages in both themes.
 
+## Desqlab AI
+
+The tutor in the bottom right corner. Point at the mark and a line slides out to write in; Enter opens a small chat. It never gives the answer: it asks, hints, shows a general rule, or points at the line of your own work to look at again. Each reply is read by a second model before it is shown, and one that gives something away is not shown.
+
+- A reply is a few small cards, not a text: a question, a hint, a formula, a line to look at, a graph or a phase portrait you can read with the pointer, steps for using Desq, one of your tasks, a line to put into your answer.
+- It knows the task or document that is open ("this"), your course and how far you are in it, and your unfinished tasks. It is never given the marking guidelines, a Review task's topic stays hidden, and it is closed during an exam.
+- **Courses.** "I'm on MAA2" shows the course with your progress in its topics, and it is remembered. The courses (MAY1, MAA2 to MAA12, FY1 to FY8) and what they cover come from the lobbies.
+- It can take you to a page, light up what to press, open the formula sheet and change a setting (with Undo).
+- The chat stays in the browser tab and is not stored. Settings, "Desqlab AI", turns it off.
+
 ## Lobbies
 
 Ready tasks come in **lobbies**: whole areas (Algebra I, Trigonometry I, …), each split into narrow topics, each topic into level sets: **I** (book level, grey dot), **II** (matriculation B level, green), **III** (beyond the book, pink) and **mechanical** (long drills, white). Purple lobbies are areas beyond high school and are always drill.

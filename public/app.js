@@ -48,6 +48,8 @@ import * as Nudges from './nudges.js'
 import * as CalendarUi from './calendarui.js'
 import * as TouchNav from './touchnav.js'
 import * as Morph from './morph.js'
+import { createTutor } from './tutor.js'
+import { courseOf } from './courses.js'
 
 const $ = (sel) => document.querySelector(sel)
 
@@ -926,6 +928,7 @@ async function loadTasks() {
 }
 // everything on the page that shows the notebook's tasks
 function redrawTasks() {
+  tutorSync()
   renderList()
   renderCourseList()
   if (state.current) {
@@ -3225,6 +3228,7 @@ function renderNav() {
   renderTopBack()
   tintScreen()
   Arrange.refresh()
+  tutorSync()
 }
 // on a phone, inside a lobby or a set, the logo's place at the top belongs to the way back (phone.css)
 function renderTopBack() {
@@ -3568,6 +3572,7 @@ async function renderExamResult(set) {
 
 // the top bar: the running exam's timer, or the progress of its grading
 function tickExam() {
+  tutorSync() // closed while an exam runs
   const bar = $('#topbar')
   const g = exam.grading
   if (g) {
@@ -8644,6 +8649,7 @@ function paletteCommands() {
   for (const l of [...(catalog || []), ...(ownerView() ? planned : [])]) {
     cmds.push({ group: 'Lobbies', label: l.title, hint: [...l.courses, l.planned ? 'in the making' : ''].filter(Boolean).join(' · '), tile: lobbyTile(l), run: () => openLobby(l.id), words: `lobby ${l.courses.join(' ')} ${l.id}` })
   }
+  if (state.config?.tutor && state.member && tutorOn()) act('Ask Desqlab AI', () => tutor?.open(), { words: 'ai chat tutor help hint stuck question' })
   if (t && !$('#check-btn').disabled) act('Check steps', () => runCheck(), { words: 'sympy verify step check' })
   if (t && !$('#grade-btn').disabled) act('Grade answer', () => runGrade(), { words: 'grade score points claude' })
   if (t && state.config?.canTypeset !== false) act('Typeset: LaTeX and PDF', () => TypesetUi.openTypeset(), { words: 'typeset latex tex pdf export compile layout print' })
@@ -8827,6 +8833,10 @@ function paletteSettings(scope = 'palette') {
     {
       id: 'tasks', title: 'Tasks and goals', svg: ICONS.target,
       rows: [
+        ...(state.config?.tutor && member
+          ? [{ id: 'tutor', label: 'Desqlab AI', desc: 'The tutor in the corner. It helps you find the answer and never gives it', svg: ICONS.spark || ICONS.steps, words: 'ai chat chatbot tutor bubble claude help assistant',
+              control: sw(tutorOn(), (on) => { setPref(TUTOR_KEY, on ? '' : 'off'); tutorSync() }) }]
+          : []),
         { id: 'guide', label: 'Marking guidelines', desc: 'Show them open under the task', svg: ICONS.steps, words: 'rubric points answer key', control: quick('guide'), off: q.guide?.avail ? '' : inTask },
         ...(member
           ? [{ id: 'goal', label: 'Weekly goal', desc: 'Graded tasks a week, shown on Today', svg: ICONS.target, words: 'goal week target plan',
@@ -8893,7 +8903,7 @@ function paletteSettings(scope = 'palette') {
   return sections
 }
 // every look-and-feel choice of this browser back to the default (not the notebook, not the sign-in)
-const PREF_KEYS = ['desq-theme', 'desq-size', 'desq-viz-look', 'desq-viz-look-lock', 'desq-viz-gpu', 'desq-lang', 'desq-motion', 'desq-double-space', 'desq-free-scroll', 'desq-templates', 'desq-latex-source', 'desq-source-side', 'desq-sidebar', 'desq-goal', 'desq-formula-open', 'desq-nudges', 'desq-nudges-quiet']
+const PREF_KEYS = ['desq-theme', 'desq-size', 'desq-viz-look', 'desq-viz-look-lock', 'desq-viz-gpu', 'desq-lang', 'desq-motion', 'desq-double-space', 'desq-free-scroll', 'desq-templates', 'desq-latex-source', 'desq-source-side', 'desq-sidebar', 'desq-goal', 'desq-formula-open', 'desq-nudges', 'desq-nudges-quiet', 'desq-tutor', 'desq-tutor-course']
 function resetPrefs() {
   if (!confirm('Reset the settings of this browser? Theme, language, writing and layout choices go back to the defaults. Your tasks stay as they are.')) return
   for (const k of PREF_KEYS) setPref(k, '')
@@ -9757,6 +9767,160 @@ async function init() {
   // (an emptied # is home, as it was when every place was a # code)
   window.addEventListener('hashchange', () => (location.href.endsWith('#') ? navTo('') : followHash()))
   healFormulaImages()
+}
+
+// ---------------------------------------------------------------- Desqlab AI (public/tutor.js, server/tutor.mjs)
+// The tutor in the corner, for whoever the server offers it to (config.tutor). It is told what is on the page, never
+// the marking guidelines, and nothing about a Review task that Review itself does not show.
+const TUTOR_KEY = 'desq-tutor' // 'off' takes it away
+const TUTOR_COURSE_KEY = 'desq-tutor-course'
+const tutorOn = () => pref(TUTOR_KEY) !== 'off'
+let tutor = null
+function tutorSync() {
+  if (!state.config?.tutor || !state.member) return
+  tutor ||= createTutor({
+    ask: tutorAsk, context: tutorContext, where: tutorWhere, act: tutorAct, katex: loadKatex, phone: isPhone, touch: touchOnly, still: () => stillOn() || matchMedia('(prefers-reduced-motion: reduce)').matches,
+    lang: () => (state.lang === 'fi' ? 'fi' : 'en'),
+  })
+  tutor.sync({ on: tutorOn(), held: Sets.tutorHeld(state.sets, state.view === 'task' ? state.current?.id : '') })
+}
+async function tutorAsk(body, onEvent, signal, retried = false) {
+  const token = auth.token()
+  const res = await fetch(BASE + '/api/tutor', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: JSON.stringify(body), signal })
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}))
+    if (!retried && res.status === 401 && (await auth.refresh())) return tutorAsk(body, onEvent, signal, true)
+    if (!retried && data.code === 'human' && state.config?.turnstileKey) {
+      await humanPass()
+      return tutorAsk(body, onEvent, signal, true)
+    }
+    throw Object.assign(new Error(data.error || 'Desqlab AI could not answer. Try again.'), { code: data.code })
+  }
+  // one JSON object per line, as it happens
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
+  let rest = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    rest += value || ''
+    const lines = rest.split('\n')
+    rest = done ? '' : lines.pop()
+    for (const line of lines) if (line.trim()) onEvent(JSON.parse(line))
+    if (done) return
+  }
+}
+const tutorTask = () => (state.view === 'task' && state.current ? state.current : null)
+function tutorWhere() {
+  const t = tutorTask()
+  const set = t ? setOfCurrent() : null
+  const courses = [...new Set(state.sets.map((s) => courseOf(s.course)?.id).filter((c) => c && c.startsWith(state.space === 'physics' ? 'FY' : 'M')))]
+  return {
+    task: Boolean(t) && !docOpen(), doc: docOpen(), name: t ? (reviewBlind(t) ? 'Review' : nameOf(t)) : '',
+    course: pref(TUTOR_COURSE_KEY) || '', courses: set?.course && courseOf(set.course) ? [courseOf(set.course).id] : courses,
+  }
+}
+// a text of the page as Markdown with its formulas as LaTeX; pictures are only named
+const forTutor = (md, html) => md.htmlToMd(html || '').replace(/<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>/gi, '## $1').replace(/!\[((?:\\.|[^\]\\])*)\]\([^)\s]*\)/g, '[picture]').replace(/<img src="\/figure\.svg[^>]*>/g, '[figure]').trim()
+async function tutorContext(text) {
+  const md = tutorTask() ? await loadMd() : null
+  const t = tutorTask()
+  const out = { lang: state.lang === 'fi' ? 'fi' : 'en', page: PAGE_WORDS[state.view] || state.view, tasks: tutorTasks(text) }
+  const course = courseOf(pref(TUTOR_COURSE_KEY) || '')
+  if (course) out.course = { id: course.id, topics: Object.fromEntries(courseProgress(course.id).topics.map((x) => [x.id, x.live ? `${x.done} of ${x.total} tasks done` : 'no tasks in Desq yet'])) }
+  if (!t) return out
+  collectEditors()
+  out.taskId = t.id
+  const parts = state.parts || []
+  const blind = reviewBlind(t)
+  if (docOpen()) return { ...out, page: `A document in Assembly: "${nameOf(t)}"`, work: forTutor(md, state.answerHtml) }
+  out.page = blind ? 'A Review task (its topic is not shown yet: do not name it)' : `A task: "${nameOf(t)}"${setOfCurrent()?.course ? `, course ${setOfCurrent().course}` : ''}`
+  out.exercise = [forTutor(md, statementHtml(state.promptHtml, state.promptHtmlFi)), ...parts.map((p) => `${p.label}) ${forTutor(md, statementHtml(p.promptHtml, p.promptHtmlFi))}`)].filter(Boolean).join('\n\n')
+  out.work = [forTutor(md, state.answerHtml), ...parts.map((p) => (forTutor(md, p.answerHtml) ? `${p.label}) ${forTutor(md, p.answerHtml)}` : ''))].filter(Boolean).join('\n\n')
+  return out
+}
+const PAGE_WORDS = { empty: 'Today', set: 'A set of tasks', lobbies: 'Lobbies', lobby: 'A lobby', review: 'Review', progress: 'Progress', exams: 'Exams', connect: 'Connections', settings: 'Settings', viz: 'Visualizers', search: 'Search', trash: 'Trash', about: 'How Desq works' }
+// tasks a card may offer: the ones begun and not done, the next ones of the course, and what the message names
+function tutorTasks(text) {
+  const open = state.tasks.filter((r) => !Learning.isDone(r) && !Assembly.isDoc(r) && !reviewBlind(r) && !Sets.gradingWaits(setOf(r)))
+  const begun = open.filter((r) => r.answered || r.lastScore != null).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
+  const words = Search.fold(text).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 3)
+  const named = words.length ? open.filter((r) => words.some((w) => Search.fold(nameOf(r)).includes(w))) : []
+  const course = courseOf(pref(TUTOR_COURSE_KEY) || '')
+  const inCourse = course ? open.filter((r) => ((s) => s?.lobby && course.topics.some((x) => x.id === `${s.lobby}/${s.topic}`))(setOf(r))) : []
+  const state1 = (r) => (r.lastScore != null ? `graded ${r.lastScore}/${r.maxPoints}, not done` : r.answered ? 'begun, not graded' : 'not begun')
+  return [...new Set([...begun.slice(0, 4), ...named.slice(0, 4), ...inCourse.slice(0, 4)])].slice(0, 10).map((r) => ({ id: r.id, title: nameOf(r), state: state1(r) }))
+}
+// how far each topic of a course is: the ready-made tasks of its lobbies, done and in all
+function courseProgress(id) {
+  const course = courseOf(id)
+  const byRef = new Map(state.tasks.filter((r) => r.packRef).map((r) => [r.packRef, r]))
+  const topics = course.topics.map((x) => {
+    const [l, tp] = x.id.split('/')
+    const refs = ((catalog || []).find((c) => c.id === l)?.topics.find((c) => c.id === tp)?.sets || []).flatMap((s) => s.refs || [])
+    return { ...x, title: x.title, live: refs.length > 0, total: refs.length, done: refs.filter((r) => Learning.isDone(byRef.get(r))).length }
+  })
+  // begun first, then the untouched, then the finished, and last what is still in the making
+  const rank = (x) => (!x.live ? 3 : x.done === x.total ? 2 : x.done ? 0 : 1)
+  topics.sort((a, b) => rank(a) - rank(b))
+  return { topics, done: topics.reduce((a, x) => a + x.done, 0), total: topics.reduce((a, x) => a + x.total, 0) }
+}
+const TUTOR_PLACES = { today: '', lobbies: 'lobbies', review: 'review', progress: 'progress', exams: 'exams', visualizers: 'visualizers', connections: 'connections', settings: 'settings', trash: 'trash', help: 'about' }
+const TUTOR_POINTS = { drive: '#conn-drive a[data-drive], #conn-drive h2', claude: '#connector:not(.hidden) #connector-copy, #conn-claude-h' }
+const tutorAct = {
+  go(place, point) {
+    if (!(place in TUTOR_PLACES)) return
+    if (here() !== TUTOR_PLACES[place]) place === 'today' ? goHome() : navTo(TUTOR_PLACES[place])
+    const sel = TUTOR_POINTS[point]
+    if (!sel) return
+    // lit until it is pressed, or for a while
+    setTimeout(() => {
+      const a = $(sel.split(', ')[0]) || $(sel.split(', ')[1])
+      if (!a) return
+      a.scrollIntoView({ block: 'center', behavior: stillOn() ? 'instant' : 'smooth' })
+      a.classList.add('tu-point')
+      const off = () => a.classList.remove('tu-point')
+      a.addEventListener('click', off, { once: true })
+      setTimeout(off, 15000)
+    }, 700)
+  },
+  task: (id) => rowOf(id) && navTo(id),
+  topic: (id) => goLink(`lobby=${id}`),
+  course: (id) => setPref(TUTOR_COURSE_KEY, id),
+  progress: courseProgress,
+  taskRow(id) {
+    const r = rowOf(id)
+    return r && { name: nameOf(r), state: r.lastScore != null ? '' : r.answered ? 'Begun' : '', score: r.lastScore != null ? `${r.lastScore}/${r.maxPoints}` : '' }
+  },
+  sheet(search) {
+    if (!formulasOpen()) toggleFormulas(true)
+    $('#fs-search').value = search
+    filterFormulas()
+  },
+  visual: (tab, src) => openVisualizers(tab, src),
+  // sets it and gives back what it was, in the words of tutor-parts.js; null when it cannot be set here
+  setting(id, value) {
+    const row = paletteSettings().flatMap((s) => s.rows).find((r) => r.id === id)
+    if (!row || row.off || (id === 'size' && !DesqSize.offered())) return null
+    const c = row.control
+    if (c.type !== 'switch') {
+      const was = c.value
+      if (was !== value) c.set(value)
+      return was
+    }
+    const turned = id === 'motion' // the switch says "Calm motion", the tutor "Animations"
+    const was = c.on !== turned
+    if (was !== (value === 'on')) c.set((value === 'on') !== turned)
+    return was ? 'on' : 'off'
+  },
+  insert(latex) {
+    if (!tutorTask()) return toast('Open a task first.'), false
+    if (tabsLayout()) setPhoneTab('answer')
+    const editor = ribbonEditor()
+    if (!editor) return false
+    focusEditorEnd(editor)
+    // on a line of its own
+    if (editor.textContent.trim() || editor.querySelector('img')) document.execCommand('insertParagraph')
+    return insertArrayFormula(editor, latex)
+  },
 }
 
 // ---------------------------------------------------------------- addresses (public/paths.js)

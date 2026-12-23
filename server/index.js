@@ -10,6 +10,7 @@ require('dotenv').config({ path: path.join(ROOT, '.env') })
 const { latexToSvg, isErrorSvg } = require('./mathsvg.js')
 const { StepChecker } = require('./stepchecker')
 const gradeLib = import('./grade.mjs')
+const tutorLib = import('./tutor.mjs')
 
 const PORT = Number(process.env.PORT || 5180)
 const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data')
@@ -946,10 +947,35 @@ app.get('/api/config', (req, res) => {
     hasApiKey: Boolean(process.env.ANTHROPIC_API_KEY) || process.env.GRADER_MOCK === '1',
     canTranslate: Boolean(process.env.ANTHROPIC_API_KEY),
     canGroupTopics: Boolean(process.env.ANTHROPIC_API_KEY) || process.env.GRADER_MOCK === '1',
+    tutor: Boolean(process.env.TUTOR_API_KEY || process.env.ANTHROPIC_API_KEY) || process.env.GRADER_MOCK === '1',
     canLean: leanAvailable(),
     canTypeset: texAvailable(),
     model: process.env.CLAUDE_MODEL || 'claude-opus-5-6',
   })
+})
+
+// ---------- Desqlab AI (server/tutor.mjs): one JSON object per line, what it is doing as it happens, then the reply
+app.post('/api/tutor', async (req, res) => {
+  const { tutorReply, readRequest, TutorError, EXAM_CLOSED } = await tutorLib
+  const { tutorHeld } = await setsLib
+  const key = process.env.TUTOR_API_KEY || process.env.ANTHROPIC_API_KEY
+  const mock = !key && process.env.GRADER_MOCK === '1'
+  if (!key && !mock) return res.status(503).json({ error: 'Desqlab AI needs an API key in .env.' })
+  try {
+    if (tutorHeld(listSets(), readRequest(req.body).taskId)) return res.status(403).json({ error: EXAM_CLOSED, code: 'exam' })
+  } catch (e) {
+    return res.status(400).json({ error: e instanceof TutorError ? e.message : 'not a message' })
+  }
+  res.set({ 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' })
+  const say = (o) => res.write(JSON.stringify(o) + '\n')
+  try {
+    const { parts } = await tutorReply({ request: req.body, apiKey: key, baseUrl: process.env.ANTHROPIC_BASE_URL, model: process.env.TUTOR_MODEL, guardModel: process.env.TUTOR_GUARD_MODEL, mock, onStage: (stage) => say({ stage }) })
+    say({ parts })
+  } catch (e) {
+    if (!(e instanceof TutorError)) console.error(e)
+    say({ error: e instanceof TutorError ? e.message : 'Desqlab AI could not answer. Try again.' })
+  }
+  res.end()
 })
 
 app.post('/api/tasks/:id/grade', async (req, res) => {

@@ -12,7 +12,7 @@ import {
   newSet, updateSet, importedSet, setTaskOps, applyTaskEdit, importedParts, partsTotal, taskStatus,
   gradeParts, recordGrading, checksLocked, protectScored, modeChange, effectiveMode, creationFields, gradingWaits, GRADING_WAITS,
   SUMMARY_VERSION, lobbySetKey, newId, isReadyMade,
-  taskLeanSummary, leanState, plainValues,
+  taskLeanSummary, leanState, plainValues, tutorHeld,
 } from '../public/sets.js'
 import { markHelp, migrateTask, isMechanical } from '../public/learning.js'
 import { dedupeKey, originSetKey, cleanOrigin } from '../public/origins.js'
@@ -32,6 +32,7 @@ import { groupIssues, topicsKey } from '../server/topics.mjs'
 import { leanAction } from '../server/leanflow.mjs'
 import { typesetTask } from '../server/typeset.mjs'
 import { gradeAnswer } from '../server/grade.mjs'
+import { tutorReply, readRequest as readTutorRequest, TutorError, EXAM_CLOSED as TUTOR_EXAM, BODY_MAX as TUTOR_BODY_MAX } from '../server/tutor.mjs'
 import { render as renderFigure } from '../public/figure.js'
 import * as Typeset from '../public/typeset.js'
 import { clientKey, crossSiteWrite, staticCacheControl, gradeTooLarge, withoutTestSettings, plainPath, limitedBody, TooLarge } from './guard.mjs'
@@ -679,7 +680,7 @@ async function adoptFinnish(task, body) {
 // guests share the owner's API key: small daily allowances, counted per user and per day. A Google account is free
 // to make, so all guests together have a ceiling for the day as well (GUEST_<KIND>_TOTAL_PER_DAY), counted at the
 // bucket root under meta/used/guests/: the owner's Claude bill has a limit however many accounts sign in.
-const GUEST_TOTALS = { grades: 600, imports: 100, topics: 100, typesets: 300 }
+const GUEST_TOTALS = { grades: 600, imports: 100, topics: 100, typesets: 300, tutor: 300 }
 class LimitError extends Error {
   status = 429
 }
@@ -698,6 +699,41 @@ async function underDailyLimit(env, kind, limit) {
   const got = await takeShared(env.DATA, `${USED}${kind}/${day}/`, limit, env.ROOT_DATA, `${USED}guests/${kind}/${day}/`, total)
   if (got.full) throw new LimitError('Desq has reached today\'s limit for everyone who is signed in. It opens again tomorrow; step checks still work.')
   return got.ok
+}
+
+// ---------------------------------------------------------------- Desqlab AI (server/tutor.mjs)
+// Its own key when there is one (TUTOR_API_KEY), so what the tutor spends is seen and capped by itself.
+const tutorKey = (env) => env.TUTOR_API_KEY || env.ANTHROPIC_API_KEY || (env.DEV_ANTHROPIC_URL ? 'dev' : '')
+// who has it: the owner at first; TUTOR=all everyone signed in, within the limits below; TUTOR=off nobody
+const tutorOpen = (env, isOwner) => Boolean(tutorKey(env)) && env.TUTOR !== 'off' && (isOwner || env.TUTOR === 'all')
+
+async function tutorApi(request, env, later) {
+  if (!tutorOpen(env, env.isOwner)) return json({ error: 'Desqlab AI is not open for this account yet.' }, 403)
+  const text = await request.text()
+  if (text.length > TUTOR_BODY_MAX) return json({ error: 'That is too long to send at once.' }, 413)
+  let body = null
+  let asked
+  try {
+    body = JSON.parse(text)
+    asked = readTutorRequest(body)
+  } catch (e) {
+    return json({ error: e instanceof TutorError ? e.message : 'not JSON' }, 400)
+  }
+  // closed while an exam runs, and for the tasks of an exam that is not submitted, whatever the page says
+  if (tutorHeld(await listSets(env, later), asked.taskId)) return json({ error: TUTOR_EXAM, code: 'exam' }, 403)
+  const human = await guestNeedsPass(env, request)
+  if (human) return human
+  const limit = Number(env.GUEST_TUTOR_PER_DAY || 30)
+  if (!(await underDailyLimit(env, 'tutor', limit))) return json({ error: `That was today's last message (${limit} a day). Desqlab AI is back tomorrow.` }, 429)
+  // one JSON object per line: what it is doing as it happens, then the reply
+  const { readable, writable } = new TransformStream()
+  const out = writable.getWriter()
+  const say = (o) => out.write(new TextEncoder().encode(JSON.stringify(o) + '\n')).catch(() => {})
+  const work = tutorReply({ request: body, apiKey: tutorKey(env), baseUrl: env.DEV_ANTHROPIC_URL, model: env.TUTOR_MODEL, guardModel: env.TUTOR_GUARD_MODEL, onStage: (stage) => say({ stage }) })
+    .then((r) => say({ parts: r.parts }), (e) => say({ error: e instanceof TutorError ? e.message : 'Desqlab AI could not answer. Try again.' }))
+    .finally(() => out.close().catch(() => {}))
+  later?.(work)
+  return new Response(readable, { headers: { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' } })
 }
 
 // ---------------------------------------------------------------- free use without signing in
@@ -1138,6 +1174,7 @@ async function handleData(path, request, env, ctx) {
     const r = await env.ASSETS.fetch(new Request(`https://desq.assets/lobby-data/planned/${m[1]}.json`))
     return r.ok ? json(await r.json()) : json({ error: 'not found' }, 404)
   }
+  if (path === '/api/tutor' && method === 'POST') return tutorApi(request, env, later)
   if (path === '/api/sets' && method === 'GET') return json(await listSets(env, later))
   if (path === '/api/sets' && method === 'POST') {
     const body = await request.json().catch(() => ({}))
@@ -2196,6 +2233,7 @@ async function route(request, env, ctx) {
       signedInWith: who.via,
       // Claude can be connected to this account's notebook (cloud/connector.mjs)
       connector: Connector.openFor(env, isOwner),
+      tutor: tutorOpen(env, isOwner),
       calendar: true, // exam days and reviews as a calendar link (cloud/calendar.mjs)
       // Drive sync with no tab open: set up on this server, and connected for this user
       driveOffline: DriveToken.offlineReady(env),

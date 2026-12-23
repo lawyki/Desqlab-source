@@ -60,6 +60,17 @@ What it can and cannot do:
 - **Who can ask**: only the apps listed in `CLIENTS` in `cloud/connector.mjs` (Claude, Claude Code and ChatGPT), each checked by the file on its maker's site. There is no open registration.
 - **Limits** for each account: 1000 requests and 200 new tasks a day, 20 tasks in one go, and the per-minute limit `ANON_LIMIT`.
 
+## Desqlab AI, the tutor in the corner
+
+It works as soon as the Worker has a Claude key, for the owner only.
+
+1. **Its own key (recommended).** Make a key in its own workspace in the Claude Console, with a monthly spend limit, and add it as the secret `TUTOR_API_KEY`. Without it the tutor uses `ANTHROPIC_API_KEY`.
+2. **Who has it.** The variable `TUTOR` set to `all` opens it to everyone who signs in, `off` turns it off. It is never there without signing in.
+3. **Limits.** `GUEST_TUTOR_PER_DAY` messages a day for each signed-in guest (default 30) and `GUEST_TUTOR_TOTAL_PER_DAY` for all of them together (default 300). The person check applies too.
+4. **Models.** `TUTOR_MODEL` writes the replies (default `claude-opus-5-6`), and `TUTOR_GUARD_MODEL` checks each one for a given-away answer before it is shown (default `claude-haiku-5-5`).
+
+Before opening it to everyone, run `node tests/tutor/ask.mjs` with a key: it begs and tricks the tutor for answers and prints what it says. Students under 18 will use it, so read Anthropic's [guidelines for organizations serving minors](https://support.claude.com/en/articles/9307344) first.
+
 ## The calendar link
 
 Everyone who signs in can show their exam days and coming reviews in the calendar they already use. "Turn on the calendar" in Connections makes a private address, `https://<your address>/calendar/<random>.ics`, that Google Calendar, Apple Calendar or Outlook subscribes to. It needs no setup. The code is `cloud/calendar.mjs`.

@@ -47,12 +47,35 @@
 .ts-page { display: block; width: 100%; max-width: 640px; height: auto; background: #fff; border-radius: var(--r-xs); box-shadow: 0 2px 12px rgba(0, 0, 0, 0.14); }
 .ts-more { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 
+/* the original beside the polished version: the LaTeX makes room */
+.ts-orig, .ts-panes.compare .ts-src { display: none; }
+.ts-panes.compare .ts-orig { display: flex; }
+
+/* Claude is laying the answer out: the lines of a page come one after another, again and again */
+.ts-work, .ts-wait { display: none; }
+.ts-panes.working .ts-src { display: flex; }
+.ts-panes.working :is(.ts-orig, .ts-empty, .ts-code, .ts-errors, .ts-pages) { display: none; }
+.ts-panes.working .ts-work { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: var(--sp-2); padding: var(--sp-8); }
+.ts-clock { margin: 0; font-size: var(--fs-xl); font-weight: 600; font-variant-numeric: tabular-nums; }
+.ts-panes.working .ts-wait { flex: 1; min-height: 0; display: flex; justify-content: center; padding: var(--sp-5); background: var(--track); overflow: hidden; }
+.ts-wait-page { flex: none; display: flex; flex-direction: column; gap: 4.2%; box-sizing: border-box; width: 100%; max-width: 640px; height: max-content; aspect-ratio: 210 / 297; padding: 13% 12%; background: #fff; border-radius: var(--r-xs); box-shadow: 0 2px 12px rgba(0, 0, 0, 0.14); }
+.ts-wait-page i { flex: none; width: var(--w); height: 8px; border-radius: var(--r-pill); background: #d4d6db; transform-origin: 0 50%; animation: ts-lay 4.8s var(--ease) calc(var(--i) * 0.22s) infinite both; }
+.ts-wait-page i:first-child { height: 14px; margin-bottom: 3%; background: var(--accent-fill); }
+@keyframes ts-lay { 0% { transform: scaleX(0); opacity: 0; } 14%, 78% { transform: none; opacity: 1; } 92%, 100% { transform: none; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .ts-wait-page i { animation: none; } }
+
+@media (max-width: 1240px) { .ts-bar :is(.ts-again, .ts-tex, .ts-overleaf) span { display: none; } }
 @media (max-width: 900px) {
   .ts-modal { padding: 0; }
   .ts-sheet { border-radius: 0; }
   .ts-bar { flex-wrap: wrap; padding: var(--sp-3); }
   .ts-head { flex: 1 1 100%; }
   .ts-state { margin-left: 0; }
+  /* the close button in the corner, the state on its line, the other buttons on one row */
+  .ts-bar { position: relative; }
+  .ts-close { position: absolute; top: var(--sp-2); right: var(--sp-2); }
+  .ts-head { padding-right: 44px; box-sizing: border-box; }
+  .ts-bar .grow { flex: 1 0 100%; }
   .ts-bar .btn span { display: none; }
   .ts-bar .btn.primary span { display: inline; }
   .ts-panes { grid-template-columns: 1fr; grid-template-rows: minmax(220px, 1fr) minmax(0, 1.3fr); gap: var(--sp-3); padding: var(--sp-3); }

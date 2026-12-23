@@ -1,7 +1,8 @@
 // The Typeset view (public/typeset.js has the shared parts): a full sheet over the task with the LaTeX on the left,
 // which Claude writes from the saved answer and anyone may edit, and the compiled A4 pages on the right.
 // "Export as PDF" downloads the compiled PDF; "Download .tex" the whole document; "Open in Overleaf" makes a new
-// Overleaf project of it, with its pictures (public/overleaf.js).
+// Overleaf project of it, with its pictures (public/overleaf.js). "Compare with original" puts the answer as it was
+// written, in the plain layout, beside the polished pages.
 //
 // The page hands in what it owns: init({ store, task, flushSave, lang, toast, onTypeset }).
 //   store: { typeset(id, lang) -> { typeset, compiled, freeLeft? }, saveTypeset(id, latex), compile(latex) -> compiled }
@@ -27,6 +28,11 @@ const ui = {
   saving: null,
   returnFocus: null,
   compileRun: 0,
+  run: 0, // the layout Claude is asked for now, and since when
+  since: 0,
+  ticker: 0,
+  compare: false,
+  original: null, // { latex, result }: the answer in the plain layout, compiled
   pictures: null, // Promise: the answer's pictures as files, for Overleaf
 }
 
@@ -45,9 +51,12 @@ const ICON = {
   pdf: '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v7.5M4.8 7 8 10.200 11.200 7M3 12.500h10"/></svg>',
   tex: '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.500h5.500L12 5v8.500H4zM9.500 2.500V5H12"/></svg>',
   out: '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M7 3.500H3.500v9h9V9M9.500 2.500h4v4M13.500 2.500 7.500 8.500"/></svg>',
+  compare: '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.500 3h4.500v10H2.500zM9 3h4.500v10H9z"/></svg>',
   again: '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.500-3.600M13 2.500v2.500h-2.500"/></svg>',
   x: '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg>',
 }
+// the page that is being laid out: the widths of its lines, a title first
+const WAIT_LINES = [46, 92, 84, 88, 38, 90, 80, 52, 94, 86, 34, 72]
 const btn = (cls, icon, label, onclick, extra = {}) => {
   const b = h('button', { type: 'button', class: cls, onclick, ...extra })
   b.innerHTML = (icon ? ICON[icon] : '') + `<span></span>`
@@ -67,14 +76,24 @@ function build() {
         h('span', { class: 'ts-state', id: 'ts-state', role: 'status' }),
         h('span', { class: 'grow' }),
         btn('btn ts-again', 'again', 'Typeset again', () => runTypeset(), { id: 'ts-again', title: 'Claude lays the saved answer out again (your edits to the LaTeX are replaced)' }),
+        btn('btn ts-compare', 'compare', 'Compare with original', () => toggleCompare(), { id: 'ts-compare', title: 'Your answer as you wrote it, beside the polished version' }),
         btn('btn ts-tex', 'tex', 'Download .tex', () => downloadTex(), { id: 'ts-tex', title: 'The whole LaTeX document, to open in any LaTeX editor' }),
         btn('btn ts-overleaf', 'out', 'Open in Overleaf', () => openInOverleaf(), { id: 'ts-overleaf', title: 'A new project in your Overleaf account, with the pictures' }),
         btn('btn primary ts-pdf', 'pdf', 'Export as PDF', () => exportPdf(), { id: 'ts-pdf', title: 'Download the PDF (Ctrl+S)' }),
         close,
       ),
-      h('div', { class: 'ts-panes' },
+      h('div', { class: 'ts-panes', id: 'ts-panes' },
+        h('section', { class: 'ts-pane ts-orig', 'aria-label': 'Original' },
+          h('div', { class: 'ts-ph' }, h('span', { text: 'Original · as you wrote it' }), h('span', { class: 'ts-ph-r', id: 'ts-orig-pages' })),
+          h('div', { class: 'ts-pages', id: 'ts-orig-list' }),
+        ),
         h('section', { class: 'ts-pane ts-src', 'aria-label': 'LaTeX source' },
           h('div', { class: 'ts-ph' }, h('span', { text: 'LaTeX source' }), h('span', { class: 'ts-ph-r', id: 'ts-src-note', text: 'Editable · compiles as you type' })),
+          h('div', { class: 'ts-work' },
+            h('p', { class: 'ts-empty-lead', text: 'Claude is laying out your answer…' }),
+            h('p', { class: 'ts-empty-sub', text: 'It writes the whole document before it shows here. A long one can take a few minutes.' }),
+            h('p', { class: 'ts-clock', id: 'ts-clock', 'aria-hidden': 'true' }),
+          ),
           h('div', { class: 'ts-empty hidden', id: 'ts-empty' },
             h('p', { class: 'ts-empty-lead', text: 'Claude lays your answer out as LaTeX: the same steps and words, balanced on an A4 page.' }),
             h('p', { class: 'ts-empty-sub', text: 'It never corrects the maths; that is what grading is for. Afterwards you can edit the LaTeX freely.' }),
@@ -88,8 +107,9 @@ function build() {
           h('div', { class: 'ts-errors hidden', id: 'ts-errors', role: 'alert' }),
         ),
         h('section', { class: 'ts-pane ts-out', 'aria-label': 'PDF preview' },
-          h('div', { class: 'ts-ph' }, h('span', { text: 'PDF preview · A4' }), h('span', { class: 'ts-ph-r', id: 'ts-pages' })),
+          h('div', { class: 'ts-ph' }, h('span', { id: 'ts-out-h', text: 'PDF preview · A4' }), h('span', { class: 'ts-ph-r', id: 'ts-pages' })),
           h('div', { class: 'ts-pages', id: 'ts-page-list', 'aria-live': 'polite' }),
+          h('div', { class: 'ts-wait', 'aria-hidden': 'true' }, h('div', { class: 'ts-wait-page' }, ...WAIT_LINES.map((w, i) => h('i', { style: `--w:${w}%;--i:${i}` })))),
         ),
       ),
     ),
@@ -128,7 +148,14 @@ export async function openTypeset({ run = false } = {}) {
   if (!task0) return deps.toast('Open a task to typeset it.')
   build()
   ui.returnFocus = document.activeElement
+  // a layout still on its way for another task goes on there; this sheet does not wait for it
+  if (ui.taskId !== task0.id) {
+    ui.run++
+    ui.busy = false
+  }
   ui.taskId = task0.id
+  ui.original = null
+  setCompare(false)
   ui.compiled = null
   ui.compiledFor = null
   ui.typeset = null
@@ -168,6 +195,7 @@ export async function openTypeset({ run = false } = {}) {
 export async function closeTypeset() {
   if (!isOpen()) return
   clearTimeout(ui.compileTimer)
+  clearInterval(ui.ticker)
   await saveNow()
   root.classList.add('hidden')
   ui.compileRun++
@@ -189,6 +217,8 @@ function render() {
   $('ts-code').classList.toggle('hidden', !has)
   $('ts-src-note').textContent = has ? (ui.typeset.edited ? 'Edited by you · compiles as you type' : 'Editable · compiles as you type') : ''
   $('ts-again').hidden = !has
+  $('ts-compare').disabled = !has || ui.busy
+  showWorking()
   $('ts-tex').disabled = !has
   $('ts-overleaf').disabled = !has || ui.busy
   $('ts-pdf').disabled = !has || ui.busy
@@ -204,32 +234,80 @@ function render() {
   else setState(ui.typeset.edited ? 'Edited by you' : 'Up to date with your answer', ui.typeset.edited ? '' : 'ok')
 }
 
+// while Claude works: a page whose lines are being laid, and the time so far, so nobody takes it for stuck
+function showWorking() {
+  $('ts-panes').classList.toggle('working', ui.busy)
+  clearInterval(ui.ticker)
+  if (!ui.busy) return
+  const tick = () => {
+    const s = Math.floor((Date.now() - ui.since) / 1000)
+    $('ts-clock').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+  }
+  tick()
+  ui.ticker = setInterval(tick, 1000)
+}
+
+// ---------------------------------------------------------------- the original beside the polished version
+function setCompare(on) {
+  ui.compare = on
+  $('ts-panes').classList.toggle('compare', on)
+  $('ts-compare').querySelector('span').textContent = on ? 'Back to the LaTeX' : 'Compare with original'
+  $('ts-out-h').textContent = on ? 'Polished · A4' : 'PDF preview · A4'
+}
+async function toggleCompare() {
+  setCompare(!ui.compare)
+  if (!ui.compare) return
+  const latex = T.plainBody(ui.input)
+  if (ui.original?.latex === latex) return
+  const mine = (ui.original = { latex })
+  const list = $('ts-orig-list')
+  list.replaceChildren()
+  list.classList.add('stale')
+  $('ts-orig-pages').textContent = 'Compiling…'
+  let r
+  try {
+    r = await deps.store().compile(latex, { taskId: ui.taskId, lang: deps.lang() })
+  } catch (e) {
+    r = { ok: false, error: String(e.message || e) }
+  }
+  if (ui.original !== mine) return
+  list.classList.remove('stale')
+  $('ts-orig-pages').textContent = ''
+  if (r.ok) drawPages(list, $('ts-orig-pages'), r)
+  else {
+    ui.original = null // the next press tries again
+    list.replaceChildren(h('p', { class: 'ts-more', text: 'The original could not be compiled.' }), h('p', { class: 'ts-more', text: r.error || '' }))
+  }
+}
+
 // ---------------------------------------------------------------- Claude
 async function runTypeset() {
   if (ui.busy || !ui.taskId) return
   if (ui.typeset?.edited && !(await deps.confirm('Typeset again?', 'Claude lays the saved answer out again. Your own edits to the LaTeX are replaced.', 'Typeset again'))) return
+  const run = ++ui.run
   ui.busy = true
+  ui.since = Date.now()
   render()
   setState('Claude is laying out your answer…', 'busy')
   const id = ui.taskId
   try {
     await deps.flushSave()
     const r = await deps.store().typeset(id, deps.lang())
-    if (id !== ui.taskId || !isOpen()) return
+    if (run !== ui.run || !isOpen()) return
     ui.typeset = r.typeset
     $('ts-code').value = r.typeset.latex
     if (r.compiled) showCompiled(r.compiled, r.typeset.latex)
     else compileNow()
     deps.onTypeset?.(id, r.typeset)
   } catch (e) {
-    if (id === ui.taskId) {
+    if (run === ui.run) {
       ui.busy = false
       render()
       setState(String(e.message || e), 'err')
     }
     return
   } finally {
-    if (id === ui.taskId) ui.busy = false
+    if (run === ui.run) ui.busy = false
   }
   render()
   $('ts-code').focus()
@@ -318,12 +396,14 @@ function showCompiled(r, latex) {
   showErrors(null)
   ui.compiled = r
   ui.compiledFor = latex
-  const list = $('ts-page-list')
+  drawPages($('ts-page-list'), $('ts-pages'), r)
+}
+function drawPages(list, count, r) {
   list.replaceChildren(
     ...r.pages.map((b64, i) => h('img', { class: 'ts-page', src: `data:image/png;base64,${b64}`, alt: `Page ${i + 1}`, width: '909', height: '1286', decoding: 'async' })),
   )
   if (r.pageCount > r.pages.length) list.append(h('p', { class: 'ts-more', text: `${r.pageCount - r.pages.length} more pages in the PDF` }))
-  $('ts-pages').textContent = r.pageCount === 1 ? '1 page' : `${r.pageCount} pages`
+  count.textContent = r.pageCount === 1 ? '1 page' : `${r.pageCount} pages`
 }
 
 function showErrors(r) {

@@ -52,7 +52,7 @@ import * as Morph from './morph.js'
 import { createTutor } from './tutor.js'
 import { forgetAll } from './tutor-history.js'
 import { createPen } from './tutor-pen.js'
-import { courseOf } from './courses.js'
+import { COURSES, courseOf } from './courses.js'
 
 const $ = (sel) => document.querySelector(sel)
 
@@ -9859,6 +9859,12 @@ function tutorWhere() {
 }
 // a text of the page as Markdown with its formulas as LaTeX; pictures are only named
 const forTutor = (md, html) => md.htmlToMd(html || '').replace(/<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>/gi, '## $1').replace(/!\[((?:\\.|[^\]\\])*)\]\([^)\s]*\)/g, '[picture]').replace(/<img src="\/figure\.svg[^>]*>/g, '[figure]').trim()
+const tutorCourseOf = (set) => {
+  if (!set) return null
+  const named = courseOf(set.course)
+  const topic = set.lobby ? `${set.lobby}/${set.topic}` : ''
+  return named || (topic && COURSES.find((c) => c.topics.some((x) => x.id === topic))) || null
+}
 async function tutorContext(text) {
   const md = tutorTask() ? await loadMd() : null
   const t = tutorTask()
@@ -9872,6 +9878,11 @@ async function tutorContext(text) {
   const blind = reviewBlind(t)
   if (docOpen()) return { ...out, page: `A document in Assembly: "${nameOf(t)}"`, work: forTutor(md, state.answerHtml) }
   out.page = blind ? 'A Review task (its topic is not shown yet: do not name it)' : `A task: "${nameOf(t)}"${setOfCurrent()?.course ? `, course ${setOfCurrent().course}` : ''}`
+  // the course whose goals it teaches by: the one the set names, else the first that has this topic. Not said of a blind
+  // Review task, which would give its topic away
+  if (!blind) out.taskCourse = tutorCourseOf(setOfCurrent())?.id || ''
+  const row = rowOf(t.id)
+  if (!blind && row?.lastScore != null && !hideScores(setOf(row))) out.soFar = `graded, latest ${row.lastScore} of ${row.maxPoints} points${Learning.isDone(row) ? ', done' : ', not done yet'}`
   out.exercise = [forTutor(md, statementHtml(state.promptHtml, state.promptHtmlFi)), ...parts.map((p) => `${p.label}) ${forTutor(md, statementHtml(p.promptHtml, p.promptHtmlFi))}`)].filter(Boolean).join('\n\n')
   out.work = [forTutor(md, state.answerHtml), ...parts.map((p) => (forTutor(md, p.answerHtml) ? `${p.label}) ${forTutor(md, p.answerHtml)}` : ''))].filter(Boolean).join('\n\n')
   return out

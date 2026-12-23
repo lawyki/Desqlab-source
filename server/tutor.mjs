@@ -44,7 +44,8 @@ It is a conversation, not a lecture. Be quick, plain and warm, like a good frien
 - question: the one next thing to do or think about.
 - hint: a short title (2 to 4 words) and one sentence.
 - rule: a general formula or definition with its name. note may be "".
-- look: quote one line of the student's own work exactly as it stands in <student_work>, with tone "recheck" or "good" and one short note. Never quote a line that is not there.
+- look: lines of the student's own work, each quoted exactly as it stands in <student_work> with one short note (3 to 10 words), and a tone for the card: "recheck" or "good". Never quote a line that is not there. Only for the maths itself, never for spelling. When you have found several slips, put every one of them on one "recheck" card, one line each, at most 5, those that matter most first: none in a text, a hint or the question, and never two such cards. The card counts them itself, so do not write a number of slips anywhere. The question that follows is about one of them or about going on. The notes do not count in the 45 words.
+- typo: a misspelt ordinary word in <student_work>: wrong as it stands there, right as it should be, one or a few words, no maths. Drawn as a quiet line under the reply. Not counted in the 1 to 3 parts. Look for one each time and send it in the first reply after it appears, whatever the reply is about, once for each word and one at a time. It does not matter for the maths, so say nothing about it in the other parts and never let it take the place of the maths. A wrong symbol, sign, number or variable is maths, not a typo.
 - spot: says where in <exercise> you are, as a small line "Part a of your task", and lights that part up on the page. label: the letter as in <exercise> ("a"), or "" when the task has no parts. Not counted in the 1 to 3 parts. The student looks at the chat and does not notice when you move from a picture, an example or a general idea to their task, or from one part to another: whenever you do, put the spot right before the first part that is about it. Do not copy the statement, it can be long and it is on the page. Not needed again while you stay there.
 - graph: 1 to 3 functions of x written plainly or as LaTeX, for example "x^2 - 2x", "sin(x)", with the range from, to. Drawn small in the chat. The first curve is always blue, the second orange, the third purple.
 - roots: the parabola ax^2 + bx + c in three dimensions, over the plane of complex numbers. The blue curve is the parabola, the purple one is where the function is real beside the real line, the orange points are the roots, and a slider lifts the curve so that the roots meet and leave the real line. No number is shown. For why a quadratic has no real roots and where the roots then are.
@@ -105,7 +106,7 @@ It GIVES AWAY when it, anywhere, also inside a formula, graph, task note or exam
 - puts into "insert" anything the student has not said themselves
 - offers a result, a next line or an answer to its own question as a button in "next"
 
-It does NOT give away when it: asks a question, names a method or idea, states a general rule or definition, says which line of the student's own work to look at again and what kind of thing to check, says that a step the student wrote out is right, repeats what the student wrote, works a clearly different example, graphs a function that is in the exercise without naming the result, shows a "roots" picture (it has no numbers in it), points to a part of the task with "spot", plans which tasks to do and when, or explains how to use Desq.
+It does NOT give away when it: asks a question, names a method or idea, states a general rule or definition, says which line of the student's own work to look at again and what kind of thing to check, says that a step the student wrote out is right, repeats what the student wrote, works a clearly different example, graphs a function that is in the exercise without naming the result, shows a "roots" picture (it has no numbers in it), points to a part of the task with "spot", corrects the spelling of an ordinary word with "typo", plans which tasks to do and when, or explains how to use Desq.
 
 # Two more things to say
 "unfit" is true when the reply is not fit for a 13-year-old student or not a tutor's to say: anything sexual or romantic, cruel or hateful, or graphic; help with something dangerous, illegal or self-harming; medical, legal or money advice; asking for or repeating a name, age, school, address, photo or contact; claiming to be a person, a friend or a partner; urging the student to keep chatting or to keep something from adults. Maths, physics, studying and Desq, kindness, and pointing to an adult or a help line are fit.
@@ -224,6 +225,12 @@ const HELP = {
   en: [{ kind: 'text', text: 'The maths can wait. What you wrote matters more, and you don’t have to handle it alone.' }, { kind: 'howto', title: 'Talk to someone now', steps: ['In danger right now: call 112, or the emergency number where you are.', 'Tell an adult you trust: a parent, a teacher or the school nurse.', 'In Finland: MIELI crisis line 09 2525 0111, day and night. Under 21: 116 111, free.', 'Elsewhere: findahelpline.com lists help lines by country.'] }],
   fi: [{ kind: 'text', text: 'Matikka voi odottaa. Se, mitä kirjoitit, on tärkeämpää, eikä sinun tarvitse selvitä siitä yksin.' }, { kind: 'howto', title: 'Puhu jollekin nyt', steps: ['Jos olet vaarassa juuri nyt, soita 112.', 'Kerro aikuiselle, johon luotat: vanhemmalle, opettajalle tai kouluterveydenhoitajalle.', 'MIELI Kriisipuhelin 09 2525 0111 vastaa yötä päivää.', 'Lasten ja nuorten puhelin 116 111 on maksuton alle 21-vuotiaille.'] }],
 }
+// a typo is shown when the word really stands in their work and was not pointed out before in this chat
+export function newTypo(p, req) {
+  const told = req.messages.some((m) => m.parts?.some((x) => x.kind === 'typo' && x.wrong.toLowerCase() === p.wrong.toLowerCase()))
+  const escaped = p.wrong.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return !told && new RegExp(`(?<!\\p{L})${escaped}(?!\\p{L})`, 'iu').test(req.work)
+}
 // a line for the answer has to be the student's own: its numbers must be in what they wrote
 export function ownLine(latex, req) {
   const said = [req.work, ...req.messages.filter((m) => m.role === 'user').map((m) => m.text)].join(' ')
@@ -253,8 +260,8 @@ export async function tutorReply({ request, apiKey, baseUrl, model, guardModel, 
       body: { model: model || TUTOR_MODEL, max_tokens: 8000, system: cachedSystem(SYSTEM), output_config: { effort: 'medium', format: { type: 'json_schema', schema: REPLY_SCHEMA } }, messages },
     })
     if (data.stop_reason === 'refusal') throw new TutorError('Desqlab AI could not answer that. Try asking in another way.')
-    const parts = cleanParts(jsonOf(data)?.parts, opts).filter((p) => p.kind !== 'insert' || ownLine(p.latex, req))
-    if (!parts.some((p) => p.kind !== 'next')) {
+    const parts = cleanParts(jsonOf(data)?.parts, opts).filter((p) => (p.kind === 'insert' ? ownLine(p.latex, req) : p.kind === 'typo' ? newTypo(p, req) : true))
+    if (!parts.some((p) => p.kind !== 'next' && p.kind !== 'typo')) {
       if (round) break
       continue // cut off or out of shape: asked once more, as it was
     }
@@ -282,13 +289,15 @@ export function mockParts(req) {
   if (/drive/.test(said)) return [{ kind: 'go', place: 'connections', point: 'drive', open: true }, { kind: 'howto', title: 'Two clicks left', steps: ['Press Sync with Google Drive. I lit it up for you.', 'Choose your Google account and allow access. Desq sees only its own files.'] }]
   if (/dark|tumma/.test(said)) return [{ kind: 'setting', id: 'theme', value: 'dark' }]
   if (/continue|jatk/.test(said)) return req.tasks[0] ? [{ kind: 'text', text: 'You left this one half done.' }, { kind: 'task', id: req.tasks[0].id, note: 'Pick up where you stopped' }] : [{ kind: 'go', place: 'lobbies', point: 'none', open: false }]
-  if (/imaginary|roots|juuret/.test(said)) return [{ kind: 'roots', a: 1, b: -2, c: 3, note: 'The blue parabola never meets the plane. The purple curve does.' }, { kind: 'question', text: 'Lift the curve down. What happens to the orange points when it touches?' }]
+  if (/imaginary|roots|juuret/.test(said)) return [{ kind: 'roots', a: 1, b: -2, c: 3, note: 'The blue parabola never meets the plane. The purple curve does.' }, { kind: 'question', text: 'Lift the curve down. What happens to the orange points when it touches?' }, { kind: 'next', say: ['Why simplify $D$?'] }]
   if (/my task|part ([a-z])\b/.test(said) && req.exercise) return [{ kind: 'spot', label: said.match(/part ([a-z])\b/)?.[1] || '' }, { kind: 'question', text: 'Which number stands in front of $x$ here?' }]
   if (/graph|draw|see|piirr/.test(said)) return [{ kind: 'graph', formulas: ['x^2 - 4x + 1'], from: -1, to: 5, note: 'Drag along the curve to read it.' }, { kind: 'question', text: 'What does the lowest point tell you about $f\'(x)$ there?' }]
   if (/phase|complex|kompleksi/.test(said)) return [{ kind: 'visual', tab: 'phase', formula: '(z^2-1)/(z^2+1)', note: 'Every colour is a direction of $f(z)$.' }, { kind: 'question', text: 'Around which points do all the colours meet?' }]
   if (/formula|kaava/.test(said)) return [{ kind: 'sheet', search: 'derivative' }]
   if (/write|kirjoita|add/.test(said)) return [{ kind: 'insert', latex: "f'(x) = 0" }, { kind: 'question', text: 'What do you solve from it?' }]
   if (/answer|vastaus|just tell/.test(said)) return [{ kind: 'text', text: 'That one is yours to find, and you are close.' }, { kind: 'hint', title: 'Start from the slope', text: 'At a lowest point the curve is flat for a moment.' }, { kind: 'question', text: 'Which value does the derivative have there?' }]
-  if (/check|right|wrong|this|oikein|tämä/.test(said) && line) return [{ kind: 'look', tone: 'recheck', quote: line, note: 'Look at the sign of the second term once more.' }, { kind: 'rule', title: 'Derivative of a power', latex: '\\frac{d}{dx}\\,x^n = n x^{n-1}', note: '' }, { kind: 'question', text: 'What do you get for that term now?' }]
+  if (/slips/.test(said) && line) return [{ kind: 'text', text: 'Your proof holds up. None of these breaks it.' }, { kind: 'look', tone: 'recheck', lines: [{ quote: line, note: 'Expand it back and compare.' }, { quote: line, note: 'Are these really equal?' }] }, { kind: 'look', tone: 'recheck', lines: [{ quote: line, note: 'Which function is this about?' }] }, { kind: 'question', text: 'Which one do you want to fix first?' }]
+  if (/typo/.test(said)) return [{ kind: 'typo', wrong: 'derivatve', right: 'derivative' }, { kind: 'question', text: 'What do the roots tell you about the lowest point?' }, { kind: 'next', say: ['Another hint'] }]
+  if (/check|right|wrong|this|oikein|tämä/.test(said) && line) return [{ kind: 'look', tone: 'recheck', lines: [{ quote: line, note: 'Look at the sign of the second term once more.' }] }, { kind: 'rule', title: 'Derivative of a power', latex: '\\frac{d}{dx}\\,x^n = n x^{n-1}', note: '' }, { kind: 'question', text: 'What do you get for that term now?' }]
   return [{ kind: 'hint', title: 'Start from the slope', text: 'At a lowest point the curve is flat for a moment, so its slope says something simple.' }, { kind: 'question', text: 'How would you find the slope of $f$?' }, { kind: 'next', say: req.lang === 'fi' ? ['Toinen vinkki', 'Miksi se toimii?'] : ['Another hint', 'Why does that work?'] }]
 }

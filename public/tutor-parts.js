@@ -6,8 +6,9 @@
 //   question the one thing the student is asked to do or answer next
 //   hint     a nudge with a short title
 //   rule     a general formula or definition, with its name
-//   look     a line of the student's own work, quoted: "recheck" (something is off here) or "good"
+//   look     lines of the student's own work, quoted: "recheck" (something is off here) or "good". One card holds them all
 //   spot     where the reply is in the task that is open ("Part a of your task"); that part of the page lights up
+//   typo     a slip in the spelling of a word, as a quiet line under the reply: never a card, and never about maths
 //   graph    one to three functions of x, drawn in the chat
 //   roots    a quadratic over the complex plane, to turn and lift: why there are no real roots, and where they are
 //   visual   a function of z for the Visualizers, opened from a card
@@ -51,9 +52,10 @@ export const PART_SCHEMA = {
     shape('question', { text: str }),
     shape('hint', { title: str, text: str }),
     shape('rule', { title: str, latex: str, note: str }),
-    shape('look', { tone: { type: 'string', enum: ['recheck', 'good'] }, quote: str, note: str }),
+    shape('look', { tone: { type: 'string', enum: ['recheck', 'good'] }, lines: { type: 'array', items: { type: 'object', properties: { quote: str, note: str }, required: ['quote', 'note'], additionalProperties: false } } }),
     shape('graph', { formulas: { type: 'array', items: str }, from: num, to: num, note: str }),
     shape('spot', { label: str }),
+    shape('typo', { wrong: str, right: str }),
     shape('roots', { a: num, b: num, c: num, note: str }),
     shape('visual', { tab: { type: 'string', enum: VIZ }, formula: str, note: str }),
     shape('howto', { title: str, steps: { type: 'array', items: str } }),
@@ -75,6 +77,7 @@ export const REPLY_SCHEMA = {
 }
 
 export const MAX_PARTS = 4
+export const MAX_LINES = 5 // on one "look" card
 const cut = (v, n) => String(v ?? '').replace(/\u0000/g, '').trim().slice(0, n)
 const list = (v, n, len) => (Array.isArray(v) ? v : []).map((x) => cut(x, len)).filter(Boolean).slice(0, n)
 
@@ -95,8 +98,9 @@ export function cleanPart(p, { taskIds = null } = {}) {
     return latex ? { kind: k, title: cut(p.title, 80), latex, note: cut(p.note, 300) } : null
   }
   if (k === 'look') {
-    const quote = cut(p.quote, 500)
-    return quote ? { kind: k, tone: p.tone === 'good' ? 'good' : 'recheck', quote, note: cut(p.note, 400) } : null
+    // conversations kept from before a card could hold several lines have the one line on the card itself
+    const lines = (Array.isArray(p.lines) ? p.lines : [p]).map((x) => ({ quote: cut(x?.quote, 500), note: cut(x?.note, 400) })).filter((x) => x.quote).slice(0, MAX_LINES)
+    return lines.length ? { kind: k, tone: p.tone === 'good' ? 'good' : 'recheck', lines } : null
   }
   if (k === 'graph') {
     const formulas = list(p.formulas, 3, 200)
@@ -109,6 +113,12 @@ export function cleanPart(p, { taskIds = null } = {}) {
     const label = cut(p.label, 12).replace(/[^\p{L}\p{N}]/gu, '').toLowerCase().slice(0, 4)
     const on = /^[A-Za-z0-9._-]{1,80}$/.test(p.on) ? { on: p.on } : {} // the task it was said about, put there by the page
     return { kind: k, label, ...on }
+  }
+  if (k === 'typo') {
+    // words only: a digit, a sign or a single letter is maths, and that belongs on a "look" card
+    const [wrong, right] = [p.wrong, p.right].map((v) => cut(v, 60))
+    const word = /^(?=.*\p{L}{2})[\p{L}\p{M}'’ -]+$/u
+    return word.test(wrong) && word.test(right) && wrong !== right ? { kind: k, wrong, right } : null
   }
   if (k === 'roots') {
     const [a, b, c] = [p.a, p.b, p.c].map(Number)
@@ -143,17 +153,25 @@ export function cleanPart(p, { taskIds = null } = {}) {
     return { kind: k, title: cut(p.title, 60), minutes, ids, ...(p.chosen === 'yes' || p.chosen === 'no' ? { chosen: p.chosen } : {}) }
   }
   if (k === 'next') {
-    const say = [...new Set(list(p.say, 2, 60))]
+    const say = [...new Set(list(p.say, 2, 90))].filter((s) => (s.split('$').length - 1) % 2 === 0) // no formula cut in half
     return say.length ? { kind: k, say } : null
   }
   return null
 }
-// the cards, and after them the buttons to go on with; buttons alone are no reply
+// the cards, after them a typo and the buttons to go on with; those alone are no reply
 export function cleanParts(parts, opts) {
-  const all = (Array.isArray(parts) ? parts : []).slice(0, 12).map((p) => cleanPart(p, opts)).filter(Boolean)
+  const all = []
+  for (const raw of (Array.isArray(parts) ? parts : []).slice(0, 12)) {
+    const p = cleanPart(raw, opts)
+    // the same heading is never there twice: a second "look" card goes into the first
+    const same = p?.kind === 'look' && all.find((x) => x.kind === 'look' && x.tone === p.tone)
+    if (same) same.lines = [...same.lines, ...p.lines].slice(0, MAX_LINES)
+    else if (p) all.push(p)
+  }
   let spots = 0
-  const cards = all.filter((p) => p.kind !== 'next' && (p.kind !== 'spot' || !spots++)).slice(0, MAX_PARTS)
+  const cards = all.filter((p) => p.kind !== 'next' && p.kind !== 'typo' && (p.kind !== 'spot' || !spots++)).slice(0, MAX_PARTS)
+  const typo = all.find((p) => p.kind === 'typo')
   const next = all.find((p) => p.kind === 'next')
   if (cards.every((p) => p.kind === 'spot')) return [] // pointing alone says nothing
-  return next ? [...cards, next] : cards
+  return [...cards, ...(cards.length && typo ? [typo] : []), ...(cards.length && next ? [next] : [])]
 }

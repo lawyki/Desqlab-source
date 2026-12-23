@@ -53,6 +53,8 @@ The tutor in the bottom right corner. The mark is a small magnet: it bends and l
 - **Courses.** "I'm on MAA2" shows the course with your progress in its topics, and it is remembered. The courses (MAY1, MAA2 to MAA12, FY1 to FY8) and what they cover come from the lobbies.
 - It can take you to a page, light up what to press, open the formula sheet and change a setting (with Undo).
 - **Seeing it.** It draws before it calculates, and calls the curves by their colour (always blue, orange, purple). The roots of a quadratic can be seen in three dimensions, over the complex plane (`public/tutor-roots.js`).
+- **Slips.** Everything to look at again is on one card, which counts the lines itself.
+- **Typos.** A misspelt word is a small grey line under the reply, soon after it was written. The amber "Look here again" card is for the maths only.
 - **Where it is in the task.** When a reply turns to the task, "Part a of your task" stands over it and that part of the page lights up for a moment.
 - **Writing to it.** The box is the editor of the answers: two spaces or Ctrl+E open and close a formula, Enter sends. No symbol bar shows; Settings, "LaTeX shortcuts in Desqlab AI", puts a small one there (`public/tutor-pen.js`). On a touch screen it is a plain field.
 - **The window** can be made bigger, and closing presses it down to a strip that the mark pulls in like a tape (`createShape()` in `public/magnet.js`).

@@ -724,13 +724,13 @@ export function createTutor({ ask, context, where, act, katex, phone, still, tou
     }
     if (p.kind === 'hint') {
       const d = card('hint', `<span class="tu-ico">${I.hint}</span><div></div>`)
-      if (p.title) d.lastChild.append(plain('h3', '', p.title))
+      if (p.title) d.lastChild.append(writeText(plain('h3', '', ''), p.title))
       d.lastChild.append(words('p', '', p.text))
       return d
     }
     if (p.kind === 'rule') {
       const d = card('rule')
-      if (p.title) d.append(plain('h3', '', p.title))
+      if (p.title) d.append(writeText(plain('h3', '', ''), p.title))
       const m = plain('div', 'tu-formula', p.latex)
       window.katex ? math(m, p.latex, true) : katex().then(() => math(m, p.latex, true)).catch(() => {})
       d.append(m)
@@ -739,17 +739,21 @@ export function createTutor({ ask, context, where, act, katex, phone, still, tou
     }
     if (p.kind === 'look') {
       const good = p.tone === 'good'
-      const d = card(`look ${p.tone}`, `<span class="tu-tag">${good ? I.good : I.look}<span>${good ? 'This holds' : 'Look here again'}</span></span>`)
-      const q = plain('blockquote', '', '')
-      const bare = !/\$/.test(p.quote) && /[\\^_=<>]/.test(p.quote) && !/\p{L}{4,}/u.test(p.quote.replace(/\\[a-zA-Z]+/g, ''))
-      writeText(q, bare ? `$${p.quote}$` : p.quote)
-      d.append(q)
-      if (p.note) d.append(words('p', '', p.note))
+      const n = p.lines.length
+      const d = card(`look ${p.tone}`, `<span class="tu-tag">${good ? I.good : I.look}<span></span></span>`)
+      d.querySelector('.tu-tag > span').textContent = n > 1 ? t(good ? 'These {0} hold' : 'Look at these {0} again').replace('{0}', n) : t(good ? 'This holds' : 'Look here again')
+      const list = n > 1 ? d.appendChild(document.createElement('ol')) : null
+      for (const { quote, note } of p.lines) {
+        const to = list ? list.appendChild(document.createElement('li')) : d
+        const bare = !/\$/.test(quote) && /[\\^_=<>]/.test(quote) && !/\p{L}{4,}/u.test(quote.replace(/\\[a-zA-Z]+/g, ''))
+        to.append(writeText(plain('blockquote', '', ''), bare ? `$${quote}$` : quote))
+        if (note) to.append(words('p', '', note))
+      }
       return d
     }
     if (p.kind === 'howto') {
       const d = card('howto')
-      if (p.title) d.append(plain('h3', '', p.title))
+      if (p.title) d.append(writeText(plain('h3', '', ''), p.title))
       const ol = document.createElement('ol')
       for (const s of p.steps) {
         const li = document.createElement('li')
@@ -763,6 +767,11 @@ export function createTutor({ ask, context, where, act, katex, phone, still, tou
     if (p.kind === 'visual') return visualCard(p)
     if (p.kind === 'roots') return rootsCard(p, live)
     if (p.kind === 'spot') return spotLine(p, live)
+    if (p.kind === 'typo') {
+      const d = plain('p', 'tu-typo', '')
+      d.append(plain('span', '', t('Small typo')), plain('s', '', p.wrong), plain('b', '', p.right))
+      return d
+    }
     if (p.kind === 'go') {
       if (p.open && live) setTimeout(() => act.go(p.place, p.point), 350)
       return row('go', p.open ? I.good : I.go, label(PLACE_NAME[p.place]), p.open ? t('I opened it for you') : '', () => act.go(p.place, p.point))
@@ -779,7 +788,9 @@ export function createTutor({ ask, context, where, act, katex, phone, still, tou
       const d = document.createElement('div')
       d.className = 'tu-next'
       for (const s of p.say) {
-        const b = plain('button', 'tu-chip', s)
+        const b = plain('button', 'tu-chip', '')
+        b.append(writeText(plain('span', '', ''), s))
+        b.dataset.say = s // as it was written: a drawn formula does not read back as LaTeX
         b.type = 'button'
         b.dataset.tu = 'say'
         d.append(b)

@@ -163,6 +163,7 @@
 .tu-look blockquote { margin: 7px 0; padding: 9px 12px; border-radius: var(--r-sm); background: var(--warn-soft); overflow-x: auto; font-size: 15px; scrollbar-width: none; }
 .tu-look.good blockquote { background: var(--ok-soft); }
 .tu-look blockquote:last-child { margin-bottom: 0; }
+.tu-look ol { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
 .tu-howto ol { display: grid; gap: 9px; margin: 9px 0 0; padding: 0; list-style: none; counter-reset: s; }
 .tu-howto li { display: grid; grid-template-columns: 24px 1fr; gap: 10px; counter-increment: s; }
 .tu-howto li::before { content: counter(s); display: grid; width: 24px; height: 24px; place-items: center; border-radius: var(--r-pill); corner-shape: round; background: var(--accent-soft); color: var(--accent-text); font-size: 12.5px; font-weight: 700; }
@@ -323,6 +324,10 @@ span.tu-topic { color: var(--muted); }
 .tu-size[aria-pressed='true'] path:first-child, .tu-size[aria-pressed='false'] path:last-child { display: none; }
 
 /* what a card points at in the page */
+/* a typo: a side note, nothing like the card for a slip in the maths */
+.tu-reply .tu-typo { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 7px; margin: 0 4px; color: var(--muted); font-size: 12.5px; line-height: 1.4; }
+.tu-typo s { text-decoration-color: color-mix(in srgb, currentColor 60%, transparent); }
+.tu-typo b { color: var(--ink-2); font-weight: 600; }
 /* where a reply is in the task: a line over it in the chat, and a light over that part of the page */
 .tu-spot { display: inline-flex; align-items: center; align-self: flex-start; gap: 6px; margin: 4px 0 -2px 2px; padding: 3px 0; border: 0; background: none; color: var(--accent-text); font: 650 13.5px var(--font); cursor: pointer; }
 .tu-spot .ic { width: 15px; height: 15px; transition: transform 0.24s var(--out); }

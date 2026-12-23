@@ -12,7 +12,14 @@
 /* ---- the line and the mark */
 .tu-line { position: fixed; right: var(--tu-r); bottom: var(--tu-b); display: flex; justify-content: flex-end; width: 52px; height: 52px; transition: transform var(--m-move) var(--out), opacity 160ms; }
 .peek .tu-line { width: min(348px, calc(100vw - 40px)); }
-.tu-bubble { position: relative; z-index: 1; flex: none; display: grid; width: 52px; height: 52px; padding: 0; place-items: center; border: 0; border-radius: var(--r-pill); corner-shape: round; background: var(--tu-g); color: var(--tu-on); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35), 0 10px 26px -10px color-mix(in srgb, var(--accent-fill) 75%, transparent), 0 2px 6px rgb(13 23 33 / 0.16); cursor: pointer; transition: transform 420ms var(--out); }
+.tu-bubble { position: relative; z-index: 1; flex: none; display: grid; width: 52px; height: 52px; padding: 0; place-items: center; border: 0; border-radius: var(--r-pill); corner-shape: round; background: none; color: var(--tu-on); cursor: pointer; transition: transform 420ms var(--out); }
+/* its body is a path that bends towards the mouse (public/magnet.js), and the shadow comes from a smaller
+   round under it, so that no gap opens where the body gets thin */
+.tu-bubble::before { content: ''; position: absolute; z-index: -1; inset: 8px; border-radius: inherit; corner-shape: round; box-shadow: 0 10px 26px -2px color-mix(in srgb, var(--accent-fill) 75%, transparent), 0 2px 6px 5px rgb(13 23 33 / 0.14); }
+.tu-skin { grid-area: 1 / 1; width: 100%; height: 100%; overflow: visible; }
+.tu-skin .a { stop-color: color-mix(in oklch, var(--tu-f) 76%, #fff); }
+.tu-skin .b { stop-color: var(--tu-f); }
+.tu-bubble .tu-mark { grid-area: 1 / 1; }
 .tu-bubble:active { transform: scale(0.93); transition-duration: 90ms; }
 .tu-bubble .tu-mark { width: 27px; height: 27px; }
 .tu-ask { position: absolute; inset: 0 0 0 0; display: block; visibility: hidden; opacity: 0; transform: translateX(46px); border-radius: var(--r-pill); corner-shape: round; background: var(--panel); box-shadow: 0 18px 44px -18px rgb(13 23 33 / 0.42), 0 3px 10px -4px rgb(13 23 33 / 0.2); transition: transform 380ms var(--out), opacity 180ms, visibility 0s 380ms; }
@@ -133,6 +140,38 @@
 .tu-insert { display: grid; justify-items: center; gap: 8px; }
 .tu-insert .tu-formula { max-width: 100%; }
 
+/* what to say next: small buttons under the last reply, gone when the talk goes on */
+.tu-next { display: flex; flex-wrap: wrap; gap: 6px; }
+.tu-next .tu-chip { min-height: 36px; padding: 0 14px; font-size: 13.5px; }
+.tu-reply:not(:last-child) .tu-next { display: none; }
+
+/* a session to say yes to */
+.tu-phead { display: flex; align-items: center; gap: 12px; }
+.tu-phead .tu-ico { width: 38px; height: 38px; }
+.tu-phead .tu-ico .ic { width: 19px; height: 19px; }
+.tu-phead b { font-family: var(--disp); font-size: 16.5px; font-weight: 660; letter-spacing: -0.01em; }
+.tu-plist { display: grid; margin-top: 12px; padding: 4px; border-radius: var(--r-ctl); background: var(--panel-2); }
+:root[data-theme='dark'] .tu-plist { background: var(--panel); }
+.tu-prow { display: grid; grid-template-columns: 18px 1fr auto; align-items: center; gap: 10px; min-height: 38px; padding: 4px 10px; border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; font-size: 14px; line-height: 1.3; text-align: left; cursor: pointer; }
+.tu-prow i { display: grid; justify-self: center; width: 8px; height: 8px; place-items: center; border-radius: var(--r-pill); corner-shape: round; background: color-mix(in srgb, var(--muted) 45%, transparent); }
+.tu-prow.here i { background: var(--accent-text); }
+.tu-prow.here { font-weight: 620; }
+.tu-prow.done i { width: 18px; height: 18px; background: var(--ok-soft); color: var(--ok); }
+.tu-prow.done i .ic { width: 12px; height: 12px; }
+.tu-prow.done span { color: var(--muted); }
+.tu-prow em { color: var(--muted); font-size: 13px; font-style: normal; font-variant-numeric: tabular-nums; }
+.tu-pact { display: flex; align-items: center; gap: 6px; margin-top: 12px; }
+.tu-pact:empty { display: none; }
+.tu-pact .btn.primary { flex: 1; justify-content: center; min-height: 42px; }
+.tu-pact .btn.ghost:not(.small) { min-height: 42px; }
+.tu-pdone { color: var(--ok); font-weight: 620; }
+.tu-plan[data-chosen='no'] .tu-plist { display: none; }
+.tu-plan[data-chosen='no'] .tu-phead { opacity: 0.7; }
+.live .tu-plist:not(.still) .tu-prow { animation: tu-land 420ms var(--out) backwards; }
+.live .tu-plist:not(.still) .tu-prow:nth-child(2) { animation-delay: 70ms; }
+.live .tu-plist:not(.still) .tu-prow:nth-child(3) { animation-delay: 140ms; }
+.live .tu-plist:not(.still) .tu-prow:nth-child(n + 4) { animation-delay: 210ms; }
+
 /* a picture */
 .tu-graph, .tu-visual { --k0: var(--accent-text); --k1: #c2570c; --k2: #7c3aed; padding: 10px; }
 :root[data-theme='dark'] :is(.tu-graph, .tu-visual) { --k1: #f0a35e; --k2: #b79bff; }
@@ -206,7 +245,7 @@ span.tu-topic { color: var(--muted); }
   .tu-chip:hover { transform: translateY(-1px); }
   .tu-chip.quiet:hover, .tu-more:hover { text-decoration: none; color: var(--ink); }
   .tu-row:hover > .ic { transform: translateX(3px); }
-  button.tu-topic:hover, .tu-course:hover { background: var(--accent-soft); }
+  button.tu-topic:hover, .tu-course:hover, .tu-prow:hover { background: var(--accent-soft); }
 }
 
 /* ---- where it stands: over the action bar of a task on narrower windows, clear of the paper's own buttons */

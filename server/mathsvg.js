@@ -3,25 +3,20 @@
 // server/mathjax/desq-array.js), and with every formula drawn on its own: one process draws everybody's formulas, and
 // a \def in one must not reach the next (server/mathjax/desq-fresh.js). The editor package starts MathJax as soon as its own file is loaded, with no
 // room for another extension, so the few lines of setup are repeated here.
+//
+// MathJax runs on a thread of its own (mathsvg-worker.js). It draws a formula in one go, and a short formula can ask
+// for hours of work (\newcommand{\b}[1]{#1#1#1#1} inside itself a few times). On the server's own thread that one
+// formula held up every other formula, step check and PDF until it was done. Now a formula has a time limit, and when
+// it runs out the thread is stopped, the formula gets the error picture and the next one gets a fresh MathJax.
 const path = require('path')
-const { pathToFileURL } = require('url')
-const editorServer = path.dirname(require.resolve('rich-text-editor/server/mathSvg.js'))
-const mathjaxNode = require.resolve('mathjax-node', { paths: [editorServer] })
-const mjAPI = require(mathjaxNode)
-// mathjax-node asks for jsdom 11 of 2018 and the unmaintained packages it brings; package.json "overrides" gives it a
-// current one, where this method has a new name
-const { VirtualConsole } = require(require.resolve('jsdom', { paths: [path.dirname(mathjaxNode)] }))
-VirtualConsole.prototype.sendTo ??= VirtualConsole.prototype.forwardTo
+const { Worker } = require('worker_threads')
 
 const MAX_NESTING_LEVEL = 20
 const MAX_LENGTH = 5000
-
-mjAPI.config({
-  extensions: 'Safe,TeX/mhchem.js,[desq]/desq-array.js,[desq]/desq-fresh.js',
-  paths: { desq: pathToFileURL(path.join(__dirname, 'mathjax')).href },
-  MathJax: { SVG: { font: 'Latin-Modern' } },
-})
-mjAPI.start()
+// under the six seconds the cloud waits for a picture; the slowest formula seen in real use takes under two
+const TIME_LIMIT_MS = Number(process.env.FORMULA_TIME_MS) || 5000
+// MathJax has this long to start (two seconds on an idle machine) before the thread is taken for stuck
+const START_LIMIT_MS = 60000
 
 // the editor's own error picture, word for word
 const ERROR_SVG = `<?xml version="1.0" encoding="UTF-8" standalone="no"?>
@@ -54,12 +49,83 @@ function nestingIsTooDeep(latex) {
   return false
 }
 
-function latexToSvg(latex, cb) {
-  if ((latex && latex.length > MAX_LENGTH) || nestingIsTooDeep(latex)) return cb(errorResponse())
-  mjAPI.typeset({ math: latex, format: 'TeX', mml: false, svg: true, linebreaks: true, width: 100 }, (data) => {
-    cb(data.errors ? errorResponse() : data.svg)
+// one formula at a time, in the order they came, as before
+const waiting = []
+let current = null
+let thread = null
+let nextId = 1
+
+function startThread() {
+  const t = new Worker(path.join(__dirname, 'mathsvg-worker.js'))
+  thread = t
+  t.ready = false
+  t.on('message', (m) => {
+    if (t !== thread) return
+    if (m.ready) {
+      t.ready = true
+      return current ? send() : t.unref()
+    }
+    if (current && m.id === current.id) finish(m.svg || errorResponse(), false)
   })
+  // a thread that fell over (out of memory, say) takes only its own formula with it
+  const gone = () => {
+    if (t !== thread) return
+    thread = null
+    if (current) finish(errorResponse(), true)
+  }
+  t.on('error', gone)
+  t.on('exit', gone)
 }
+
+function send() {
+  limit(TIME_LIMIT_MS)
+  thread.postMessage({ id: current.id, latex: current.latex })
+}
+
+function limit(ms) {
+  clearTimeout(current.timer)
+  current.timer = setTimeout(() => {
+    const t = thread
+    thread = null
+    t?.terminate()
+    finish(errorResponse(), true)
+  }, ms)
+}
+
+function finish(svg, stopped) {
+  const job = current
+  current = null
+  clearTimeout(job.timer)
+  if (!waiting.length) thread?.unref()
+  try {
+    job.cb(svg, { stopped })
+  } finally {
+    next()
+  }
+}
+
+function next() {
+  if (current || !waiting.length) return
+  current = waiting.shift()
+  if (!thread) startThread()
+  // an idle thread never keeps a script alive (the page build, the tests); one with a formula does
+  thread.ref()
+  if (thread.ready) send()
+  else limit(START_LIMIT_MS)
+}
+
+// cb(svg, { stopped }): stopped says the formula was given up on (time limit, or the thread fell over) and not found
+// faulty, so the same formula may well draw on another try and its error picture should not be kept
+function latexToSvg(latex, cb) {
+  if (typeof latex !== 'string') latex = String(latex ?? '')
+  if (latex.length > MAX_LENGTH || nestingIsTooDeep(latex)) return cb(errorResponse(), { stopped: false })
+  waiting.push({ id: nextId++, latex, cb })
+  next()
+}
+
+// MathJax comes up with the server, not with the first formula somebody waits for
+startThread()
+thread.unref()
 
 const isErrorSvg = (svg) => svg === ERROR_SVG
 

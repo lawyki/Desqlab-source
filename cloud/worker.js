@@ -263,9 +263,10 @@ const allowedGoogleAuds = (env) =>
 const googleIdentity = async (token, env) => {
   const auds = allowedGoogleAuds(env)
   const p = await verifyJwt(token, env.DEV_GOOGLE_CERTS_URL || 'https://www.googleapis.com/oauth2/v3/certs', (x) =>
-    ['https://accounts.google.com', 'accounts.google.com'].includes(x.iss) && x.email_verified && auds.includes(x.aud),
+    ['https://accounts.google.com', 'accounts.google.com'].includes(x.iss) && // only a plain yes counts: any other value (the word "false" too) is a no
+    (x.email_verified === true || x.email_verified === 'true') && auds.includes(x.aud),
   )
-  return p?.email ? { email: String(p.email).toLowerCase(), via: 'google' } : null
+  return typeof p?.email === 'string' && p.email ? { email: String(p.email).toLowerCase(), via: 'google' } : null
 }
 async function identify(request, env, ctx) {
   const bearer = (request.headers.get('authorization') || '').match(/^Bearer\s+(.+)$/i)
@@ -1946,8 +1947,8 @@ const SECURITY_HEADERS = {
   'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=()',
 }
 // pages: no framing, no <base> or plugin tricks (what a page may run, call and frame is written into the page itself
-// when it is built: cloud/pages.mjs)
-const PAGE_CSP = "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'"
+// when it is built: cloud/pages.mjs). The only outside form is Typeset's "Open in Overleaf" (public/overleaf.js).
+const PAGE_CSP = "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' https://www.overleaf.com"
 // Every page names its one real address for search engines (Link: rel="canonical"): the home address and the page's
 // clean path, without index.html, .html, a trailing slash or a query. So desqlab.com and www.desqlab.com never count
 // as two copies, whichever of them a crawler reaches.

@@ -9,6 +9,7 @@
 import { cleanParts } from './tutor-parts.js'
 import { COURSES, courseOf } from './courses.js'
 import * as C from './cplx.js'
+import { createMagnet } from './magnet.js'
 import { attachPlane, fitCanvas, phaseRows, phaseOverlay, screenColours } from './vizui.js'
 import { t } from './i18n.js'
 
@@ -21,10 +22,13 @@ const I = {
   fresh: svg('<path d="M13 8a5 5 0 1 1-1.6-3.7M13 2.5v2.6h-2.6"/>'), hint: svg('<path d="M6 12.5h4M6.6 14.3h2.8M5.6 10.4C4.4 9.5 3.8 8.3 3.8 7a4.2 4.2 0 0 1 8.4 0c0 1.3-.6 2.5-1.8 3.4-.3.2-.4.5-.4.9v1.2H6v-1.2c0-.4-.1-.7-.4-.9z"/>'),
   look: svg('<circle cx="7" cy="7" r="4"/><path d="m10 10 3.5 3.5"/>'), good: svg('<path d="m3.5 8.5 3 3 6-7"/>'), go: svg('<path d="M3.5 8h9M8.8 4.3 12.5 8l-3.7 3.7"/>'),
   sheet: svg('<path d="M3.5 2.5h9v11h-9zM6 5.5h4M6 8h4M6 10.5h2.5"/>'), setting: svg('<path d="M2.5 5h7M12.5 5h1M2.5 11h1M6.5 11h7"/><circle cx="11" cy="5" r="1.5"/><circle cx="5" cy="11" r="1.5"/>'),
-  put: svg('<path d="M8 2.5v7M5 6.8l3 3 3-3M3 13h10"/>'),
+  put: svg('<path d="M8 2.5v7M5 6.8l3 3 3-3M3 13h10"/>'), plan: svg('<path d="M7 4h6.5M7 8h6.5M7 12h4"/><path d="m2.3 4 .9.9 1.6-1.8"/><circle cx="3.4" cy="8" r=".9"/><circle cx="3.4" cy="12" r=".9"/>'),
 }
 // the mark: seven dots, six round one. Idle they rest; thinking, they circle; checking, they close in on the middle
 const MARK = `<svg class="tu-mark" viewBox="0 0 24 24" aria-hidden="true"><circle class="tu-mid" cx="12" cy="12" r="2.7"/><g class="tu-ring">${[0, 1, 2, 3, 4, 5].map((i) => `<circle style="--i:${i}" cx="${(12 + 7 * Math.sin((i * Math.PI) / 3)).toFixed(2)}" cy="${(12 - 7 * Math.cos((i * Math.PI) / 3)).toFixed(2)}" r="1.85"/>`).join('')}</g></svg>`
+
+// the body of the button, drawn as a path so that it can bend (public/magnet.js); the second one is the light on its edge
+const SKIN = '<svg class="tu-skin" viewBox="0 0 52 52" aria-hidden="true"><defs><linearGradient id="tu-sg" x1=".25" y1=".07" x2=".75" y2=".93"><stop class="a"/><stop class="b" offset=".62"/></linearGradient><linearGradient id="tu-se" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".5"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/></linearGradient></defs><path fill="url(#tu-sg)"/><path fill="none" stroke="url(#tu-se)"/></svg>'
 
 const PLACE_NAME = { today: 'Today', lobbies: 'Lobbies', review: 'Review', progress: 'Progress', exams: 'Exams', visualizers: 'Visualizers', connections: 'Connections', settings: 'Settings', trash: 'Trash', help: 'How Desq works' }
 const SETTING_NAME = { theme: 'Theme', lang: 'Language', motion: 'Animations', sidebar: 'Sidebar', focus: 'Focus', size: 'Page size', sheet: 'Formula sheet', tex: 'TeX beside the answer', space2: 'Two spaces open a formula', templates: 'Formula templates', latexsrc: 'LaTeX source of formulas', scroll: 'Free scrolling' }
@@ -39,8 +43,8 @@ export function promptsFor(where, turn = 0) {
   if (where.task) return [t('Where do I start?'), t('Is my last line right?'), t('Show me what this looks like'), t('Which rule do I need here?'), t('I’m stuck on this')]
   const some = where.courses?.length ? where.courses : ['MAA2', 'MAA5', 'MAA6', 'FY4', 'MAA3', 'MAA7']
   const pick = (i) => some[(turn + i) % some.length]
-  if (c) return [t('What should I do next in {0}?').replace('{0}', c.id), t('Continue where I left off'), t('Quiz me on {0}').replace('{0}', c.id), t('How far am I in {0}?').replace('{0}', c.id), t('Which topic is hardest for me?')]
-  return [t('I’m on {0}').replace('{0}', pick(0)), t('Continue where I left off'), t('Help me with {0}').replace('{0}', pick(1)), t('How do I connect Google Drive?'), t('Draw the graph of sin 2x')]
+  if (c) return [t('What should I do next in {0}?').replace('{0}', c.id), t('Plan me a session'), t('Continue where I left off'), t('Quiz me on {0}').replace('{0}', c.id), t('How far am I in {0}?').replace('{0}', c.id), t('Which topic is hardest for me?')]
+  return [t('I’m on {0}').replace('{0}', pick(0)), t('Plan me a session'), t('Continue where I left off'), t('Help me with {0}').replace('{0}', pick(1)), t('How do I connect Google Drive?'), t('Draw the graph of sin 2x')]
 }
 
 // a real function written in x, read by the visualizers' own reader (which names its variable z)
@@ -80,6 +84,9 @@ export function createTutor({ ask, context, where, act, katex, phone, still, tou
   let turn = Math.floor(Date.now() / 6e4)
   let spin = 0
   let restFocus = null
+  let magnet = null
+  const missing = new Set() // tasks of the chat's cards that are not here (yet): after a reload the chat is drawn first
+  const taskRow = (id) => act.taskRow(id) || (missing.add(id), null)
   const $ = (s) => el.querySelector(s)
 
   function load() {
@@ -103,7 +110,7 @@ export function createTutor({ ask, context, where, act, katex, phone, still, tou
     el.innerHTML = `
       <form class="tu-line" aria-label="Desqlab AI">
         <span class="tu-ask"><input type="text" name="q" autocomplete="off" maxlength="2000" enterkeyhint="send" aria-label="Ask Desqlab AI" /><span class="tu-ph" aria-hidden="true"></span></span>
-        <button type="button" class="tu-bubble" aria-label="Desqlab AI" aria-expanded="false" aria-controls="tu-panel">${MARK}</button>
+        <button type="button" class="tu-bubble" aria-label="Desqlab AI" aria-expanded="false" aria-controls="tu-panel">${SKIN}${MARK}</button>
       </form>
       <section class="tu-panel" id="tu-panel" role="dialog" aria-label="Desqlab AI" inert>
         <header class="tu-head">
@@ -180,10 +187,15 @@ export function createTutor({ ask, context, where, act, katex, phone, still, tou
       const what = b.dataset.tu
       if (what === 'close') close()
       else if (what === 'fresh') fresh()
-      else if (what === 'say') send(b.dataset.say || b.textContent)
+      else if (what === 'say') {
+        send(b.dataset.say || b.textContent, b)
+        // the button goes away, so the keys go to the field (Esc still closes the chat)
+        if (!touch()) $('.tu-write textarea').focus({ preventScroll: true })
+      }
       else if (what === 'courses') pickCourse()
       else if (what === 'again') retry()
     })
+    magnet = createMagnet({ line, button: $('.tu-bubble'), off: () => !shown || isOpen() || still(), calm: () => el.classList.contains('peek') })
     renderLog()
     rotate()
     setInterval(() => !document.hidden && shown && rotate(), 5200)
@@ -230,6 +242,7 @@ export function createTutor({ ask, context, where, act, katex, phone, still, tou
   const isOpen = () => Boolean(el?.classList.contains('open'))
   function open({ text = '' } = {}) {
     if (!el || isOpen()) return
+    magnet.letGo()
     restFocus = document.activeElement?.closest?.('#tutor') ? null : document.activeElement
     el.classList.remove('peek')
     el.classList.add('open')
@@ -314,11 +327,12 @@ export function createTutor({ ask, context, where, act, katex, phone, still, tou
     if (busy) return
     text = text.trim().slice(0, 4000)
     if (!text) return
+    const place = (from || $('.tu-field')).getBoundingClientRect()
     if (!chat.length || log().querySelector('.tu-start, .tu-courses')) log().replaceChildren()
     chat.push({ role: 'user', text })
     keep()
     const mine = addUser(text)
-    fly(mine, from || $('.tu-field'))
+    fly(mine, place)
     await answer()
   }
   async function retry() {
@@ -372,11 +386,10 @@ export function createTutor({ ask, context, where, act, katex, phone, still, tou
       bottom()
     }
   }
-  // the message rises from the field it was written in to its place in the chat
-  function fly(node, from) {
-    if (still() || !from?.isConnected) return bottom()
+  // the message goes from where it was (the field it was written in, or the button) to its place in the chat
+  function fly(node, a) {
+    if (still()) return bottom()
     bottom(true)
-    const a = from.getBoundingClientRect()
     const b = node.getBoundingClientRect()
     if (!a.width) return
     node.animate([{ transform: `translate(${Math.round(a.right - b.right)}px, ${Math.round(a.top - b.top)}px)`, opacity: 0.4 }, { transform: 'none', opacity: 1 }], { duration: 460, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' })
@@ -548,11 +561,23 @@ export function createTutor({ ask, context, where, act, katex, phone, still, tou
       return row('go', p.open ? I.good : I.go, label(PLACE_NAME[p.place]), p.open ? t('I opened it for you') : '', () => act.go(p.place, p.point))
     }
     if (p.kind === 'task') {
-      const x = act.taskRow(p.id)
+      const x = taskRow(p.id)
       if (!x) return null
       const b = row('task', I.sheet, plain('b', '', x.name), p.note || x.state, () => act.task(p.id))
       b.querySelector('.tu-rt').after(plain('span', 'tu-score', x.score || ''))
       return b
+    }
+    if (p.kind === 'plan') return planCard(p)
+    if (p.kind === 'next') {
+      const d = document.createElement('div')
+      d.className = 'tu-next'
+      for (const s of p.say) {
+        const b = plain('button', 'tu-chip', s)
+        b.type = 'button'
+        b.dataset.tu = 'say'
+        d.append(b)
+      }
+      return d
     }
     if (p.kind === 'sheet') return row('sheet', I.sheet, label('Formula sheet'), p.search, () => act.sheet(p.search))
     if (p.kind === 'setting') {
@@ -590,6 +615,65 @@ export function createTutor({ ask, context, where, act, katex, phone, still, tou
       return d
     }
     return null
+  }
+
+  // a session to say yes to. Once begun, the card follows the tasks: which are done, and one button to the next
+  function planCard(p) {
+    if (!p.ids.filter((id) => taskRow(id)).length) return null
+    const d = card('plan', `<div class="tu-phead"><span class="tu-ico">${I.plan}</span><span class="tu-rt"><b translate="no"></b><small></small></span></div><div class="tu-plist"></div><div class="tu-pact"></div>`)
+    const [title, facts, ul, acts] = ['b', 'small', '.tu-plist', '.tu-pact'].map((s) => d.querySelector(s))
+    title.textContent = p.title || t('Plan me a session')
+    const go = (id) => {
+      if (phone()) close()
+      act.task(id)
+    }
+    const choose = (v) => {
+      v ? (p.chosen = v) : delete p.chosen
+      keep()
+      d.paint()
+    }
+    const button = (cls, text, run) => {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.className = `btn ${cls}`
+      b.textContent = text
+      b.addEventListener('click', run)
+      return b
+    }
+    let last = ''
+    d.paint = () => {
+      const rows = p.ids.map((id) => ({ id, ...act.taskRow(id) })).filter((x) => x.name)
+      const here = where().id
+      // drawn again only when something in it changed, so a button never changes under a press
+      const now = JSON.stringify([rows, here, p.chosen])
+      if (now === last) return
+      if (last) ul.classList.add('still') // the rows come in one by one only the first time
+      last = now
+      const done = rows.filter((x) => x.done).length
+      const all = done === rows.length
+      d.dataset.chosen = p.chosen || ''
+      facts.textContent = p.chosen === 'no' ? 'Put aside' : p.chosen ? t('{0} of {1} done').replace('{0}', done).replace('{1}', rows.length) : t('{0} tasks · about {1} min').replace('{0}', rows.length).replace('{1}', p.minutes)
+      ul.replaceChildren(...rows.map((x) => {
+        const b = document.createElement('button')
+        b.type = 'button'
+        b.className = `tu-prow${x.done ? ' done' : x.id === here ? ' here' : ''}`
+        b.innerHTML = `<i aria-hidden="true">${x.done ? I.good : ''}</i>`
+        b.append(plain('span', '', x.name), plain('em', '', x.score || ''))
+        if (x.done) b.setAttribute('aria-label', `${x.name}, ${t('Done')}`)
+        b.addEventListener('click', () => go(x.id))
+        return b
+      }))
+      // the next one after the open one, or the first that is left
+      const at = rows.findIndex((x) => x.id === here)
+      const left = rows.filter((x) => !x.done && x.id !== here)
+      const next = left.find((x) => rows.indexOf(x) > at) || left[0]
+      if (p.chosen === 'no') acts.replaceChildren(button('ghost small', 'Bring it back', () => choose('')))
+      else if (!p.chosen) acts.replaceChildren(button('primary', 'Start with the first', () => { choose('yes'); go((next || rows[0]).id) }), button('ghost', 'Not now', () => choose('no')))
+      else if (all) acts.replaceChildren(plain('p', 'tu-pdone', t('All done. Good work.')))
+      else acts.replaceChildren(...(next ? [button('primary', 'Next task', () => go(next.id))] : []))
+    }
+    d.paint()
+    return d
   }
 
   function courseCard(p, live) {
@@ -830,10 +914,12 @@ export function createTutor({ ask, context, where, act, katex, phone, still, tou
     shown = on && !held
     if (shown && !el) build()
     if (!el) return
-    if (!shown) close(), busy?.stop()
+    if (!shown) magnet.letGo(), close(), busy?.stop()
     el.classList.toggle('hidden', !shown)
     document.body.classList.toggle('has-tutor', shown)
     sees()
+    if (!busy && [...missing].some((id) => act.taskRow(id))) missing.clear(), renderLog()
+    for (const c of log().querySelectorAll('.tu-plan')) c.paint()
     if (shown && !chat.length && !busy && !el.querySelector('.tu-courses')) {
       // the suggestions belong to where you are now
       const key = JSON.stringify([where().task, where().doc, where().course])

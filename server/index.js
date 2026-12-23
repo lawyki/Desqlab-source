@@ -163,7 +163,9 @@ app.get('/math.svg', (req, res) => {
   // renderer learns later (as \cline and \multicolumn were) does not stay an error in browsers and at the edge
   const send = (svg) => res.set('Cache-Control', isErrorSvg(svg) ? 'public, max-age=300' : 'public, max-age=31536000, immutable').send(svg)
   if (svgCache.has(key)) return send(svgCache.get(key))
-  latexToSvg(key, (svg) => {
+  latexToSvg(key, (svg, { stopped }) => {
+    // a formula that ran out of time is not remembered as faulty: on a busy moment it may be a good one
+    if (stopped) return res.set('Cache-Control', 'no-store').send(svg)
     if (svgCache.size >= SVG_CACHE_MAX) svgCache.delete(svgCache.keys().next().value)
     svgCache.set(key, svg)
     send(svg)

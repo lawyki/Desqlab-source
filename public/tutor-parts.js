@@ -16,6 +16,9 @@
 //   setting  a setting of the page that is switched at once, with Undo
 //   course   the national course the student is on, with their progress in it (public/courses.js); it is remembered
 //   insert   the student's own line, tidied, that a button puts into their answer
+//   plan     a study session: a title, how long, and two to five of the student's tasks. Nothing starts before they
+//            say yes; what they said stays on the card (chosen), so the tutor knows it too
+//   next     one or two short things the student may want to say next, as buttons under the reply; always last
 import { COURSES } from './courses.js'
 
 const str = { type: 'string' }
@@ -56,6 +59,8 @@ export const PART_SCHEMA = {
     shape('setting', { id: { type: 'string', enum: Object.keys(SETTINGS) }, value: str }),
     shape('course', { id: { type: 'string', enum: COURSE_IDS } }),
     shape('insert', { latex: str }),
+    shape('plan', { title: str, minutes: num, ids: { type: 'array', items: str } }),
+    shape('next', { say: { type: 'array', items: str } }),
   ],
 }
 export const REPLY_SCHEMA = {
@@ -116,6 +121,23 @@ export function cleanPart(p, { taskIds = null } = {}) {
     const latex = cut(p.latex, 500).replace(/^\$+|\$+$/g, '').trim()
     return latex ? { kind: k, latex } : null
   }
+  if (k === 'plan') {
+    const ids = [...new Set(list(p.ids, 12, 80))].filter((id) => /^[A-Za-z0-9._-]+$/.test(id) && (!taskIds || taskIds.includes(id))).slice(0, 5)
+    if (!ids.length) return null
+    if (ids.length === 1) return { kind: 'task', id: ids[0], note: '' } // one task is no session
+    const minutes = Math.min(Math.max(Math.round((Number(p.minutes) || 0) / 5) * 5, 5), 180)
+    return { kind: k, title: cut(p.title, 60), minutes, ids, ...(p.chosen === 'yes' || p.chosen === 'no' ? { chosen: p.chosen } : {}) }
+  }
+  if (k === 'next') {
+    const say = [...new Set(list(p.say, 2, 60))]
+    return say.length ? { kind: k, say } : null
+  }
   return null
 }
-export const cleanParts = (parts, opts) => (Array.isArray(parts) ? parts : []).slice(0, 12).map((p) => cleanPart(p, opts)).filter(Boolean).slice(0, MAX_PARTS)
+// the cards, and after them the buttons to go on with; buttons alone are no reply
+export function cleanParts(parts, opts) {
+  const all = (Array.isArray(parts) ? parts : []).slice(0, 12).map((p) => cleanPart(p, opts)).filter(Boolean)
+  const cards = all.filter((p) => p.kind !== 'next').slice(0, MAX_PARTS)
+  const next = all.find((p) => p.kind === 'next')
+  return cards.length && next ? [...cards, next] : cards
+}

@@ -89,7 +89,7 @@ export async function renderHome(host, alive) {
     <section class="asm-band lit lit-ink">${lattice()}
       <div class="asm-band-text"><p class="eyebrow">Assembly™ · documents</p><h1>Put your work together.</h1>
       <p class="lead">Build notes, reports and solution sheets from the answers and formulas you already have. Typeset them, then export a PDF.</p>
-      <div class="row"><button type="button" class="btn primary lg" data-asm-new="blank">New document</button></div></div>
+      <div class="row"><button type="button" class="btn primary lg" data-asm-new="blank">New document</button><button type="button" class="btn lg asm-import" data-asm-import>Import from Overleaf</button></div></div>
     </section>
     <div class="asm-cols">
       <div class="asm-main">
@@ -108,8 +108,9 @@ export async function renderHome(host, alive) {
   if (!host.dataset.asm) {
     host.dataset.asm = '1'
     host.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-asm-new], [data-asm-from]')
+      const b = e.target.closest('[data-asm-new], [data-asm-from], [data-asm-import]')
       if (!b || b.disabled) return
+      if ('asmImport' in b.dataset) return deps.importOverleaf()
       if (b.dataset.asmNew) newDoc(b.dataset.asmNew)
       else newDoc('blank', b.dataset.asmFrom)
     })
@@ -140,9 +141,10 @@ function renderSideProgress(list) {
 // ---------------------------------------------------------------- a new document
 let making = false
 // template: an id of A.TEMPLATES; fromTask: the id of a task whose answer goes in as its first part
-// opts: { title, html, doc } in place of the template's (an exam set's paper, from Exams)
+// opts: { title, html, doc } in place of the template's (an exam set's paper, from Exams; an
+// Overleaf project). Returns the new document's id, or null when it could not be made
 export async function newDoc(template = 'blank', fromTask = null, opts = {}) {
-  if (making) return
+  if (making) return null
   making = true
   deps.lockMain(true)
   try {
@@ -172,8 +174,10 @@ export async function newDoc(template = 'blank', fromTask = null, opts = {}) {
       title.focus()
       title.select()
     }
+    return t.id
   } catch (e) {
     deps.toast('Could not make the document: ' + (e?.message || e))
+    return null
   } finally {
     making = false
     deps.lockMain(false)

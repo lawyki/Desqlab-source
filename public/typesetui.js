@@ -1,11 +1,13 @@
 // The Typeset view (public/typeset.js has the shared parts): a full sheet over the task with the LaTeX on the left,
 // which Claude writes from the saved answer and anyone may edit, and the compiled A4 pages on the right.
-// "Export as PDF" downloads the compiled PDF; "Download .tex" the whole document.
+// "Export as PDF" downloads the compiled PDF; "Download .tex" the whole document; "Open in Overleaf" makes a new
+// Overleaf project of it, with its pictures (public/overleaf.js).
 //
 // The page hands in what it owns: init({ store, task, flushSave, lang, toast, onTypeset }).
 //   store: { typeset(id, lang) -> { typeset, compiled, freeLeft? }, saveTypeset(id, latex), compile(latex) -> compiled }
 //   compiled: { ok, pdf (base64), pages: [base64 png], pageCount } or { ok: false, error, log }
 import * as T from './typeset.js'
+import { OVERLEAF_URL, overleafFields } from './overleaf.js'
 
 const COMPILE_DELAY = 900 // ms after the last key before the page is compiled again
 const SAVE_DELAY = 1500
@@ -25,6 +27,7 @@ const ui = {
   saving: null,
   returnFocus: null,
   compileRun: 0,
+  pictures: null, // Promise: the answer's pictures as files, for Overleaf
 }
 
 const h = (tag, attrs = {}, ...kids) => {
@@ -41,6 +44,7 @@ const h = (tag, attrs = {}, ...kids) => {
 const ICON = {
   pdf: '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v7.5M4.8 7 8 10.200 11.200 7M3 12.500h10"/></svg>',
   tex: '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.500h5.500L12 5v8.500H4zM9.500 2.500V5H12"/></svg>',
+  out: '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M7 3.500H3.500v9h9V9M9.500 2.500h4v4M13.500 2.500 7.500 8.500"/></svg>',
   again: '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.500-3.600M13 2.500v2.500h-2.500"/></svg>',
   x: '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg>',
 }
@@ -64,6 +68,7 @@ function build() {
         h('span', { class: 'grow' }),
         btn('btn ts-again', 'again', 'Typeset again', () => runTypeset(), { id: 'ts-again', title: 'Claude lays the saved answer out again (your edits to the LaTeX are replaced)' }),
         btn('btn ts-tex', 'tex', 'Download .tex', () => downloadTex(), { id: 'ts-tex', title: 'The whole LaTeX document, to open in any LaTeX editor' }),
+        btn('btn ts-overleaf', 'out', 'Open in Overleaf', () => openInOverleaf(), { id: 'ts-overleaf', title: 'A new project in your Overleaf account, with the pictures' }),
         btn('btn primary ts-pdf', 'pdf', 'Export as PDF', () => exportPdf(), { id: 'ts-pdf', title: 'Download the PDF (Ctrl+S)' }),
         close,
       ),
@@ -117,7 +122,8 @@ export function init(d) {
 export const isOpen = () => Boolean(root && !root.classList.contains('hidden'))
 
 // ---------------------------------------------------------------- open and close
-export async function openTypeset() {
+// run: lay the answer out at once when it has no layout yet (a document imported from Overleaf, public/overleafui.js)
+export async function openTypeset({ run = false } = {}) {
   const task0 = deps.task()
   if (!task0) return deps.toast('Open a task to typeset it.')
   build()
@@ -148,12 +154,14 @@ export async function openTypeset() {
   ui.stamp = T.stampOf(task, deps.lang())
   ui.typeset = task.typeset?.latex ? task.typeset : null
   ui.input = T.typesetInput(task, deps.lang())
+  ui.pictures = pictureFiles(T.picturesOf(task, deps.lang()))
   render()
   if (ui.typeset) {
     $('ts-code').value = ui.typeset.latex
     compileNow()
     $('ts-code').focus()
-  } else if (!$('ts-start').disabled) $('ts-start').focus()
+  } else if (run && !$('ts-start').disabled) runTypeset()
+  else if (!$('ts-start').disabled) $('ts-start').focus()
   else root.querySelector('.ts-close').focus()
 }
 
@@ -182,6 +190,7 @@ function render() {
   $('ts-src-note').textContent = has ? (ui.typeset.edited ? 'Edited by you · compiles as you type' : 'Editable · compiles as you type') : ''
   $('ts-again').hidden = !has
   $('ts-tex').disabled = !has
+  $('ts-overleaf').disabled = !has || ui.busy
   $('ts-pdf').disabled = !has || ui.busy
   $('ts-start').disabled = ui.busy || !T.hasAnswer(ui.input || { answer: '', parts: [] })
   $('ts-plain').disabled = ui.busy || !T.hasAnswer(ui.input || { answer: '', parts: [] })
@@ -368,4 +377,29 @@ async function exportPdf() {
 function downloadTex() {
   if (!ui.typeset) return
   download(new Blob([T.documentOf($('ts-code').value)], { type: 'application/x-tex' }), fileName('tex'))
+}
+
+// ---------------------------------------------------------------- Overleaf
+// the pictures are fetched when the sheet opens: the browser lets a click open a new tab only for a moment
+const pictureFiles = (srcs) =>
+  Promise.all(srcs.map(async (src, i) => {
+    try {
+      const bytes = new Uint8Array(await (await fetch(src)).arrayBuffer())
+      const kind = T.pictureKind(bytes)
+      return kind && { n: i + 1, kind, bytes }
+    } catch {
+      return null
+    }
+  }))
+async function openInOverleaf() {
+  if (!ui.typeset || ui.busy) return
+  const latex = $('ts-code').value
+  const used = T.picturesUsed(latex)
+  const files = (used.length ? await ui.pictures : []).filter((p) => p && used.includes(p.n))
+  if (files.length < used.length) deps.toast('Some pictures could not be sent to Overleaf.')
+  const form = h('form', { method: 'post', action: OVERLEAF_URL, target: '_blank', rel: 'noopener', class: 'hidden' },
+    ...Object.entries(overleafFields(T.documentOf(latex), files, ui.title)).map(([name, value]) => h('input', { type: 'hidden', name, value })))
+  document.body.append(form)
+  form.submit()
+  form.remove()
 }

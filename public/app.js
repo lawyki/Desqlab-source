@@ -24,6 +24,7 @@ import * as Origins from './origins.js'
 import { titleIn, needsTitles } from './titles.js'
 import * as Typeset from './typeset.js'
 import * as TypesetUi from './typesetui.js'
+import * as OverleafUi from './overleafui.js'
 import * as Assembly from './assembly.js'
 import * as AssemblyUi from './assemblyui.js'
 import { getLook, lookLocked, lockLook } from './looks.js'
@@ -8609,9 +8610,12 @@ function bindPrint() {
   window.addEventListener('afterprint', endPrint)
 }
 
+// a visitor's free typesets: what the server said last, else the day's allowance
+const typesetQuota = () => (store.kind === 'browser' ? `${state.freeTypesetsLeft ?? state.config?.freeTypesetsPerDay ?? 3} free typesets left today · sign in for more` : '')
+
 // the palette's pictures: the first rule that matches an action's label gives its icon (public/icons.js)
 const ACTION_ICONS = [
-  [/^New task/, 'newTask'], [/^New set/, 'newSet'], [/^New document/, 'doc'], [/^(Today|Start)$/, 'home'], [/^Back to/, 'back'],
+  [/^New task/, 'newTask'], [/^New set/, 'newSet'], [/^New document/, 'doc'], [/Overleaf/, 'doc'], [/^(Today|Start)$/, 'home'], [/^Back to/, 'back'],
   [/^Lobbies/, 'lobbies'], [/^Map/, 'map'], [/exam/i, 'exam'], [/^Connections/, 'plug'], [/^Settings/, 'sliders'],
   [/^Sign in/, 'signin'], [/^How Desq/, 'info'], [/^Sort/, 'sort'], [/^Add or update/, 'download'], [/^Check steps/, 'steps'],
   [/^Grade/, 'grade'], [/^Typeset/, 'typeset'], [/^Export as PDF/, 'pdf'], [/Lean/, 'lean'], [/^(Switch to|Open Assembly)/, 'space'],
@@ -8652,7 +8656,7 @@ function paletteCommands() {
   if (state.config?.tutor && state.member && tutorOn()) act('Ask Desqlab AI', () => tutor?.open(), { words: 'ai chat tutor help hint stuck question' })
   if (t && !$('#check-btn').disabled) act('Check steps', () => runCheck(), { words: 'sympy verify step check' })
   if (t && !$('#grade-btn').disabled) act('Grade answer', () => runGrade(), { words: 'grade score points claude' })
-  if (t && state.config?.canTypeset !== false) act('Typeset: LaTeX and PDF', () => TypesetUi.openTypeset(), { words: 'typeset latex tex pdf export compile layout print' })
+  if (t && state.config?.canTypeset !== false) act('Typeset: LaTeX and PDF', () => TypesetUi.openTypeset(), { words: 'typeset latex tex pdf export compile layout print overleaf' })
   if (t && state.config?.canLean) {
     // a plain task with an approved statement starts the check; otherwise the Lean tab opens at its next step
     const ready = !state.parts?.length && t.lean?.approvedAt && !checksHeld()
@@ -8670,6 +8674,7 @@ function paletteCommands() {
     act('Heading: make this line a section heading', () => ribbonAction('heading'), { words: 'heading section title outline document' })
     act('Export as PDF', () => TypesetUi.openTypeset(), { words: 'export pdf typeset document' })
   }
+  act('Import from Overleaf', () => OverleafUi.open(), { words: 'import overleaf latex tex zip document assembly project' })
   if (inAssembly()) for (const tpl of Assembly.TEMPLATES) act(`New document: ${tpl.title}`, () => AssemblyUi.newDoc(tpl.id), { words: 'new document assembly template ' + tpl.sub })
   const running = runningExam()
   if (running) act(`Submit the exam “${running.title || 'Untitled set'}”`, () => submitExam(running.id), { words: 'exam submit finish' })
@@ -9127,8 +9132,7 @@ function bindShell() {
     lang: () => contentLang(state.lang),
     toast,
     confirm: (title, text, yes) => askConfirm({ title, text, no: 'Cancel', yes }),
-    // a visitor's free typesets: what the server said last, else the day's allowance
-    quota: () => (store.kind === 'browser' ? `${state.freeTypesetsLeft ?? state.config?.freeTypesetsPerDay ?? 3} free typesets left today · sign in for more` : ''),
+    quota: typesetQuota,
     onTypeset: (id, typeset) => {
       if (state.current?.id === id) state.current.typeset = typeset
     },
@@ -9158,6 +9162,15 @@ function bindShell() {
     examSet: (id) => state.sets.find((x) => x.id === id && x.mode === 'exam') || null,
     openSet: (id) => openSetView(id),
     makeExam: (doc, tasks) => examFromPaper(doc, tasks),
+    importOverleaf: () => OverleafUi.open(),
+  })
+  OverleafUi.init({
+    store: () => store,
+    newDoc: (opts) => AssemblyUi.newDoc('blank', null, opts),
+    typeset: () => TypesetUi.openTypeset({ run: true }),
+    canTypeset: () => state.config?.canTypeset !== false,
+    quota: () => typesetQuota(),
+    formulaSrc: (tex) => `${BASE}/math.svg?latex=${encodeURIComponent(tex)}`,
   })
   $('#rb-dup').onclick = () => duplicateTask()
   badgeSize?.observe($('#answer-host'))
@@ -9814,7 +9827,7 @@ function tutorWhere() {
   const set = t ? setOfCurrent() : null
   const courses = [...new Set(state.sets.map((s) => courseOf(s.course)?.id).filter((c) => c && c.startsWith(state.space === 'physics' ? 'FY' : 'M')))]
   return {
-    task: Boolean(t) && !docOpen(), doc: docOpen(), name: t ? (reviewBlind(t) ? 'Review' : nameOf(t)) : '',
+    task: Boolean(t) && !docOpen(), id: t?.id || '', doc: docOpen(), name: t ? (reviewBlind(t) ? 'Review' : nameOf(t)) : '',
     course: pref(TUTOR_COURSE_KEY) || '', courses: set?.course && courseOf(set.course) ? [courseOf(set.course).id] : courses,
   }
 }
@@ -9838,7 +9851,7 @@ async function tutorContext(text) {
   return out
 }
 const PAGE_WORDS = { empty: 'Today', set: 'A set of tasks', lobbies: 'Lobbies', lobby: 'A lobby', review: 'Review', progress: 'Progress', exams: 'Exams', connect: 'Connections', settings: 'Settings', viz: 'Visualizers', search: 'Search', trash: 'Trash', about: 'How Desq works' }
-// tasks a card may offer: the ones begun and not done, the next ones of the course, and what the message names
+// tasks a card may offer: the ones begun and not done, the next ones of the course and of their sets, and what the message names
 function tutorTasks(text) {
   const open = state.tasks.filter((r) => !Learning.isDone(r) && !Assembly.isDoc(r) && !reviewBlind(r) && !Sets.gradingWaits(setOf(r)))
   const begun = open.filter((r) => r.answered || r.lastScore != null).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
@@ -9846,8 +9859,11 @@ function tutorTasks(text) {
   const named = words.length ? open.filter((r) => words.some((w) => Search.fold(nameOf(r)).includes(w))) : []
   const course = courseOf(pref(TUTOR_COURSE_KEY) || '')
   const inCourse = course ? open.filter((r) => ((s) => s?.lobby && course.topics.some((x) => x.id === `${s.lobby}/${s.topic}`))(setOf(r))) : []
+  // the ones after them in the same sets, so that a plan has something to go on with
+  const near = new Set(begun.slice(0, 4).map((r) => setOf(r)?.id).filter(Boolean))
+  const after = open.filter((r) => near.has(setOf(r)?.id))
   const state1 = (r) => (r.lastScore != null ? `graded ${r.lastScore}/${r.maxPoints}, not done` : r.answered ? 'begun, not graded' : 'not begun')
-  return [...new Set([...begun.slice(0, 4), ...named.slice(0, 4), ...inCourse.slice(0, 4)])].slice(0, 10).map((r) => ({ id: r.id, title: nameOf(r), state: state1(r) }))
+  return [...new Set([...begun.slice(0, 4), ...named.slice(0, 4), ...inCourse.slice(0, 4), ...after.slice(0, 6)])].slice(0, 10).map((r) => ({ id: r.id, title: nameOf(r), state: state1(r) }))
 }
 // how far each topic of a course is: the ready-made tasks of its lobbies, done and in all
 function courseProgress(id) {
@@ -9888,7 +9904,7 @@ const tutorAct = {
   progress: courseProgress,
   taskRow(id) {
     const r = rowOf(id)
-    return r && { name: nameOf(r), state: r.lastScore != null ? '' : r.answered ? 'Begun' : '', score: r.lastScore != null ? `${r.lastScore}/${r.maxPoints}` : '' }
+    return r && { name: nameOf(r), done: Learning.isDone(r), state: r.lastScore != null ? '' : r.answered ? 'Begun' : '', score: r.lastScore != null ? `${r.lastScore}/${r.maxPoints}` : '' }
   },
   sheet(search) {
     if (!formulasOpen()) toggleFormulas(true)

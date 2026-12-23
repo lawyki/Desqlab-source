@@ -45,14 +45,19 @@ What the app does and how its parts work. Back to the [README](../README.md).
 
 ## Desqlab AI
 
-The tutor in the bottom right corner. The mark is a small magnet: it bends and leans towards the mouse when it comes near (`public/magnet.js`; not with calm motion). Point at it and a line slides out to write in; Enter opens a small chat. It never gives the answer: it asks, hints, shows a general rule, or points at the line of your own work to look at again. Each reply is read by a second model before it is shown, and one that gives something away is not shown.
+The tutor in the bottom right corner. The mark is a small magnet: it bends and leans towards the mouse when it comes near (`public/magnet.js`; not with calm motion). Drag it (or use the arrow keys) to put it somewhere else: it is remembered in this browser, and it goes home when it is dropped near its corner. Point at it and a line runs out of it like a tape to write in; Enter opens a small chat. It never gives the answer: it asks, hints, shows a general rule, or points at the line of your own work to look at again. Each reply is read by a second model before it is shown, and one that gives something away is not shown.
 
 - A reply is a few small cards, not a text: a question, a hint, a formula, a line to look at, a graph or a phase portrait you can read with the pointer, steps for using Desq, one of your tasks, a line to put into your answer. Under it there may be one or two small buttons with what to say next ("Another hint", "Why does that work?").
 - **A session.** "Plan me a session" gives one card: two to five of your tasks and about how long they take. Nothing starts before you press the button; then the card shows what is done and takes you to the next task.
 - It knows the task or document that is open ("this"), your course and how far you are in it, and your unfinished tasks. It is never given the marking guidelines, a Review task's topic stays hidden, and it is closed during an exam.
 - **Courses.** "I'm on MAA2" shows the course with your progress in its topics, and it is remembered. The courses (MAY1, MAA2 to MAA12, FY1 to FY8) and what they cover come from the lobbies.
 - It can take you to a page, light up what to press, open the formula sheet and change a setting (with Undo).
-- The chat stays in the browser tab and is not stored. Settings, "Desqlab AI", turns it off.
+- **Seeing it.** It draws before it calculates, and calls the curves by their colour (always blue, orange, purple). The roots of a quadratic can be seen in three dimensions, over the complex plane (`public/tutor-roots.js`).
+- **Where it is in the task.** When a reply turns to the task, "Part a of your task" stands over it and that part of the page lights up for a moment.
+- **Writing to it.** The box is the editor of the answers: two spaces or Ctrl+E open and close a formula, Enter sends. No symbol bar shows; Settings, "LaTeX shortcuts in Desqlab AI", puts a small one there (`public/tutor-pen.js`). On a touch screen it is a plain field.
+- **The window** can be made bigger, and closing presses it down to a strip that the mark pulls in like a tape (`createShape()` in `public/magnet.js`).
+- **Conversations.** The clock button lists them under their course or lobby, and the rest under "Miscellaneous"; no model is asked for that (`public/tutor-history.js`). New ones begin there. They are kept in this browser only, 100 at most, each account its own, and signing out takes them away.
+- Settings, "Desqlab AI", turns it off.
 
 ## Lobbies
 

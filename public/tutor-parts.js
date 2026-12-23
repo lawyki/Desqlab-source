@@ -7,7 +7,9 @@
 //   hint     a nudge with a short title
 //   rule     a general formula or definition, with its name
 //   look     a line of the student's own work, quoted: "recheck" (something is off here) or "good"
+//   spot     where the reply is in the task that is open ("Part a of your task"); that part of the page lights up
 //   graph    one to three functions of x, drawn in the chat
+//   roots    a quadratic over the complex plane, to turn and lift: why there are no real roots, and where they are
 //   visual   a function of z for the Visualizers, opened from a card
 //   howto    how something is done in Desq, in short steps
 //   go       a place in Desq; open: true takes the student there at once (they asked to go)
@@ -51,6 +53,8 @@ export const PART_SCHEMA = {
     shape('rule', { title: str, latex: str, note: str }),
     shape('look', { tone: { type: 'string', enum: ['recheck', 'good'] }, quote: str, note: str }),
     shape('graph', { formulas: { type: 'array', items: str }, from: num, to: num, note: str }),
+    shape('spot', { label: str }),
+    shape('roots', { a: num, b: num, c: num, note: str }),
     shape('visual', { tab: { type: 'string', enum: VIZ }, formula: str, note: str }),
     shape('howto', { title: str, steps: { type: 'array', items: str } }),
     shape('go', { place: { type: 'string', enum: PLACES }, point: { type: 'string', enum: POINTS }, open: { type: 'boolean' } }),
@@ -101,6 +105,16 @@ export function cleanPart(p, { taskIds = null } = {}) {
     if (!Number.isFinite(from) || !Number.isFinite(to) || from >= to || to - from > 1e4 || to - from < 1e-4) [from, to] = [-5, 5]
     return formulas.length ? { kind: k, formulas, from, to, note: cut(p.note, 300) } : null
   }
+  if (k === 'spot') {
+    const label = cut(p.label, 12).replace(/[^\p{L}\p{N}]/gu, '').toLowerCase().slice(0, 4)
+    const on = /^[A-Za-z0-9._-]{1,80}$/.test(p.on) ? { on: p.on } : {} // the task it was said about, put there by the page
+    return { kind: k, label, ...on }
+  }
+  if (k === 'roots') {
+    const [a, b, c] = [p.a, p.b, p.c].map(Number)
+    if (![a, b, c].every((v) => Number.isFinite(v) && Math.abs(v) <= 1e4) || Math.abs(a) < 1e-3) return null
+    return { kind: k, a, b, c, note: cut(p.note, 300) }
+  }
   if (k === 'visual') {
     const formula = cut(p.formula, 200)
     return formula && VIZ.includes(p.tab) ? { kind: k, tab: p.tab, formula, note: cut(p.note, 300) } : null
@@ -137,7 +151,9 @@ export function cleanPart(p, { taskIds = null } = {}) {
 // the cards, and after them the buttons to go on with; buttons alone are no reply
 export function cleanParts(parts, opts) {
   const all = (Array.isArray(parts) ? parts : []).slice(0, 12).map((p) => cleanPart(p, opts)).filter(Boolean)
-  const cards = all.filter((p) => p.kind !== 'next').slice(0, MAX_PARTS)
+  let spots = 0
+  const cards = all.filter((p) => p.kind !== 'next' && (p.kind !== 'spot' || !spots++)).slice(0, MAX_PARTS)
   const next = all.find((p) => p.kind === 'next')
-  return cards.length && next ? [...cards, next] : cards
+  if (cards.every((p) => p.kind === 'spot')) return [] // pointing alone says nothing
+  return next ? [...cards, next] : cards
 }

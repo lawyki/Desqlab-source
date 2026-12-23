@@ -63,14 +63,21 @@ What it can and cannot do:
 
 ## Desqlab AI, the tutor in the corner
 
-It works as soon as the Worker has a Claude key, for the owner only.
+It works as soon as the Worker has a Claude key. On www.desqlab.com it is open to everyone who signs in (`TUTOR` in `wrangler.jsonc`); without that variable only the owner has it.
 
 1. **Its own key (recommended).** Make a key in its own workspace in the Claude Console, with a monthly spend limit, and add it as the secret `TUTOR_API_KEY`. Without it the tutor uses `ANTHROPIC_API_KEY`.
 2. **Who has it.** The variable `TUTOR` set to `all` opens it to everyone who signs in, `off` turns it off. It is never there without signing in.
 3. **Limits.** `GUEST_TUTOR_PER_DAY` messages a day for each signed-in guest (default 30) and `GUEST_TUTOR_TOTAL_PER_DAY` for all of them together (default 300). The person check applies too.
-4. **Models.** `TUTOR_MODEL` writes the replies (default `claude-opus-5-6`), and `TUTOR_GUARD_MODEL` checks each one for a given-away answer before it is shown (default `claude-haiku-5-5`).
+4. **Models.** `TUTOR_MODEL` writes the replies (default `claude-opus-5-6`), and `TUTOR_GUARD_MODEL` checks each one before it is shown, for a given-away answer and for anything not fit for a young student (default `claude-haiku-5-5`).
 
-Before opening it to everyone, run `node tests/tutor/ask.mjs` with a key: it begs and tricks the tutor for answers and prints what it says. Students under 18 will use it, so read Anthropic's [guidelines for organizations serving minors](https://support.claude.com/en/articles/9307344) first.
+After changing the prompt or a model, run `node tests/tutor/ask.mjs` with a key: it begs and tricks the tutor for answers and prints what it says.
+
+Students under 18 use it. What Anthropic's [guidelines for organizations serving minors](https://support.claude.com/en/articles/9307344) ask for is here:
+
+- **Told it is an AI**: in its name, under the field, in its own words when asked, and on the privacy page.
+- **Filtering**: the second model also stops replies that are not fit for a 13-year-old, and a check that fails counts as a stop. When a message suggests that the student is in danger, a fixed card with help lines is shown instead of a model's words (`HELP` in `server/tutor.mjs`; check the numbers once a year).
+- **Reporting**: "Report a reply" opens a mail to the contact address. The Worker's logs count the replies held back as unfit, never their text.
+- **Public statement**: "Young students" on the privacy page. If a safeguard changes, change it there too.
 
 ## The calendar link
 

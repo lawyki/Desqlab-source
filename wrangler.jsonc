@@ -16,7 +16,11 @@
   "keep_vars": true,
   // the model that grades (also file import, topic grouping and translation). Set here, not in the dashboard: each
   // deploy writes this value. Before changing it, compare the points: tests/grading/compare.mjs
-  "vars": { "CLAUDE_MODEL": "claude-opus-5-6" },
+  "vars": {
+    "CLAUDE_MODEL": "claude-opus-5-6",
+    // Desqlab AI for everyone who signs in, within the daily limits (docs/cloud.md); "off" takes it away from all
+    "TUTOR": "all"
+  },
   // page, styles and editor bundle are served by the Worker itself (built by cloud/build-assets.js)
   "build": { "command": "node cloud/build-assets.js" },
   "assets": { "directory": "./.cloud-assets", "binding": "ASSETS", "run_worker_first": true },

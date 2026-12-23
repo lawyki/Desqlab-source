@@ -1,25 +1,32 @@
 // Desqlab AI: the tutor in the bottom right corner. Three sizes of one thing:
 //   the mark   a small round button that stays out of the way
-//   the line   pointing at it (or tabbing to it) slides out a field to write in; a tap opens the chat at once
+//   the line   pointing at it (or tabbing to it) runs out a tape to write on; a tap opens the chat at once
 //   the chat   Enter opens a small panel at the side, over the page and never in its way
+// The mark can be dragged anywhere (public/magnet.js); the line and the chat open from where it is.
 // A reply is a few designed cards (public/tutor-parts.js), not a text. What the tutor may say is decided on the
-// server (server/tutor.mjs); this file draws it. The chat lives in this tab only (sessionStorage).
+// server (server/tutor.mjs); this file draws it. The conversations live in this browser only (public/tutor-history.js).
 //
 // Everything written by a person or the model goes in through textContent, KaTeX or esc().
 import { cleanParts } from './tutor-parts.js'
 import { COURSES, courseOf } from './courses.js'
 import * as C from './cplx.js'
-import { createMagnet } from './magnet.js'
+import { grouped, historyIn, placeOf } from './tutor-history.js'
+import { createMagnet, createShape, createTape } from './magnet.js'
 import { attachPlane, fitCanvas, phaseRows, phaseOverlay, screenColours } from './vizui.js'
+import { drawRoots } from './tutor-roots.js'
 import { t } from './i18n.js'
 
-const KEY = 'desq-tutor-chat'
+const KEY = 'desq-tutor-chat' // the conversation open in this tab (sessionStorage)
+const BIG_KEY = 'desq-tutor-big'
+const PLACE_KEY = 'desq-tutor-at'
 const MAX_KEPT = 40
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 const svg = (d) => `<svg class="ic" viewBox="0 0 16 16" aria-hidden="true">${d}</svg>`
 const I = {
   send: svg('<path d="M8 13V3.5M4 7.2 8 3.2l4 4"/>'), stop: svg('<rect x="5" y="5" width="6" height="6" rx="1" fill="currentColor"/>'), close: svg('<path d="m4 4 8 8M12 4l-8 8"/>'),
-  fresh: svg('<path d="M13 8a5 5 0 1 1-1.6-3.7M13 2.5v2.6h-2.6"/>'), hint: svg('<path d="M6 12.5h4M6.6 14.3h2.8M5.6 10.4C4.4 9.5 3.8 8.3 3.8 7a4.2 4.2 0 0 1 8.4 0c0 1.3-.6 2.5-1.8 3.4-.3.2-.4.5-.4.9v1.2H6v-1.2c0-.4-.1-.7-.4-.9z"/>'),
+  past: svg('<path d="M3.2 5.6A5.4 5.4 0 1 1 2.6 8.4M3 2.8v2.9h2.9M8 5v3.2l2.2 1.4"/>'), pen: svg('<path d="M8 3.2v9.6M3.2 8h9.6"/>'),
+  size: svg('<path d="M9.4 3h3.6v3.6M13 3 9 7M6.6 13H3V9.4M3 13l4-4"/><path d="M13 6.6H9.4V3M9.4 6.6l3.6-3.6M3 9.4h3.6V13M6.6 9.4 3 13"/>'), hint: svg('<path d="M6 12.5h4M6.6 14.3h2.8M5.6 10.4C4.4 9.5 3.8 8.3 3.8 7a4.2 4.2 0 0 1 8.4 0c0 1.3-.6 2.5-1.8 3.4-.3.2-.4.5-.4.9v1.2H6v-1.2c0-.4-.1-.7-.4-.9z"/>'),
+  spot: svg('<path d="M3 8h8.6M8 4.4 11.6 8 8 11.6"/>'),
   look: svg('<circle cx="7" cy="7" r="4"/><path d="m10 10 3.5 3.5"/>'), good: svg('<path d="m3.5 8.5 3 3 6-7"/>'), go: svg('<path d="M3.5 8h9M8.8 4.3 12.5 8l-3.7 3.7"/>'),
   sheet: svg('<path d="M3.5 2.5h9v11h-9zM6 5.5h4M6 8h4M6 10.5h2.5"/>'), setting: svg('<path d="M2.5 5h7M12.5 5h1M2.5 11h1M6.5 11h7"/><circle cx="11" cy="5" r="1.5"/><circle cx="5" cy="11" r="1.5"/>'),
   put: svg('<path d="M8 2.5v7M5 6.8l3 3 3-3M3 13h10"/>'), plan: svg('<path d="M7 4h6.5M7 8h6.5M7 12h4"/><path d="m2.3 4 .9.9 1.6-1.8"/><circle cx="3.4" cy="8" r=".9"/><circle cx="3.4" cy="12" r=".9"/>'),
@@ -75,9 +82,15 @@ export function rangeOf(fns, from, to) {
 
 // ---------------------------------------------------------------- the tutor
 // act: what a card can do in the app, { go, task, sheet, setting, insert, visual, topic, course }
-// ask(body, onEvent, signal): sends a message; context(text): what is on the page now
-export function createTutor({ ask, context, where, act, katex, phone, still, touch, lang }) {
-  let chat = load()
+// ask(body, onEvent, signal): sends a message; context(text): what is on the page now; who: the account
+// editor(host, { change, enter }): the editor of the answers in a box of the chat, { text, set, focus, formula }
+export function createTutor({ ask, context, where, act, katex, phone, still, touch, lang, editor, who }) {
+  const past = historyIn(localStorage, who)
+  const clean = (list) => (Array.isArray(list) ? list : []).map((m) => (m.role === 'user' ? { role: 'user', text: String(m.text || '') } : { role: 'assistant', parts: cleanParts(m.parts) })).filter((m) => m.text || m.parts?.length)
+  const blank = () => ({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), at: Date.now(), title: '', place: null, messages: [] })
+  let now = load() // { id, at, title, place, messages }
+  let chat = now.messages
+  let pen = null // what the student writes with: the editor of the answers, or on a touch screen a plain field
   let el = null
   let busy = null // { stop } while a reply is on its way
   let shown = true
@@ -85,22 +98,36 @@ export function createTutor({ ask, context, where, act, katex, phone, still, tou
   let spin = 0
   let restFocus = null
   let magnet = null
+  let rollIn = null
+  let shape = null
+  let at = { x: 0, y: 0 } // where the mark stands: its share of the way from the right and from the bottom edge
   const missing = new Set() // tasks of the chat's cards that are not here (yet): after a reload the chat is drawn first
   const taskRow = (id) => act.taskRow(id) || (missing.add(id), null)
   const $ = (s) => el.querySelector(s)
 
+  // a tab goes on with its own conversation after a reload; a new tab begins a new one
   function load() {
     try {
-      return (JSON.parse(sessionStorage.getItem(KEY)) || []).map((m) => (m.role === 'user' ? { role: 'user', text: String(m.text || '') } : { role: 'assistant', parts: cleanParts(m.parts) })).filter((m) => m.text || m.parts?.length)
-    } catch {
-      return []
-    }
+      const c = past.get(sessionStorage.getItem(KEY))
+      if (c) return { ...c, messages: clean(c.messages) }
+    } catch {}
+    return blank()
+  }
+  function show(c) {
+    now = c
+    chat = c.messages
+    try {
+      chat.length ? sessionStorage.setItem(KEY, now.id) : sessionStorage.removeItem(KEY)
+    } catch {}
   }
   function keep() {
-    chat = chat.slice(-MAX_KEPT)
-    try {
-      chat.length ? sessionStorage.setItem(KEY, JSON.stringify(chat)) : sessionStorage.removeItem(KEY)
-    } catch {}
+    if (chat.length > MAX_KEPT) chat.splice(0, chat.length - MAX_KEPT)
+    if (!chat.length) return
+    const on = act.about()
+    now.place = placeOf(chat, on, act.topics(), now.place)
+    now.title ||= on.title || chat.find((m) => m.role === 'user')?.text.slice(0, 160) || ''
+    past.save({ ...now, messages: chat })
+    show(now)
   }
 
   function build() {
@@ -109,45 +136,79 @@ export function createTutor({ ask, context, where, act, katex, phone, still, tou
     el.className = 'tutor'
     el.innerHTML = `
       <form class="tu-line" aria-label="Desqlab AI">
-        <span class="tu-ask"><input type="text" name="q" autocomplete="off" maxlength="2000" enterkeyhint="send" aria-label="Ask Desqlab AI" /><span class="tu-ph" aria-hidden="true"></span></span>
-        <button type="button" class="tu-bubble" aria-label="Desqlab AI" aria-expanded="false" aria-controls="tu-panel">${SKIN}${MARK}</button>
+        <span class="tu-ask"><span class="tu-tape"><span class="tu-print"><i class="tu-ticks" aria-hidden="true"></i><input type="text" name="q" autocomplete="off" maxlength="2000" enterkeyhint="send" aria-label="Ask Desqlab AI" /><span class="tu-ph" aria-hidden="true"></span></span></span></span>
+        <button type="button" class="tu-bubble" aria-label="Desqlab AI" aria-description="Drag it, or press the arrow keys, to move it" aria-expanded="false" aria-controls="tu-panel">${SKIN}${MARK}</button>
       </form>
-      <section class="tu-panel" id="tu-panel" role="dialog" aria-label="Desqlab AI" inert>
+      <section class="tu-panel" id="tu-panel" role="dialog" aria-label="Desqlab AI" inert><div class="tu-body">
         <header class="tu-head">
           <span class="tu-face">${MARK}</span>
-          <span class="tu-name"><b translate="no">Desqlab AI</b><small>Hints, never answers</small></span>
-          <button type="button" class="ibtn" data-tu="fresh" aria-label="Start a new chat">${I.fresh}</button>
+          <span class="tu-name"><b class="wm" translate="no">Desq<i>lab</i><span class="tu-ai" role="img" aria-label="AI"></span></b><small>Hints, never answers</small></span>
+          <button type="button" class="ibtn" data-tu="past" aria-label="Conversations" aria-expanded="false">${I.past}</button>
+          <button type="button" class="ibtn tu-size" data-tu="size" aria-label="Bigger window" aria-pressed="false">${I.size}</button>
           <button type="button" class="ibtn" data-tu="close" aria-label="Close the chat">${I.close}</button>
         </header>
         <div class="tu-log" role="log" aria-live="polite" tabindex="0" aria-label="The chat"></div>
+        <div class="tu-past" role="region" tabindex="-1" aria-label="Conversations" hidden></div>
         <form class="tu-write">
           <div class="tu-sees" hidden><span>This:</span><b translate="no"></b></div>
-          <div class="tu-field"><textarea name="q" rows="1" maxlength="4000" enterkeyhint="send" aria-label="Write to Desqlab AI"></textarea><button type="submit" class="tu-send" aria-label="Send">${I.send}${I.stop}</button></div>
+          <div class="tu-field"><div class="tu-pen"></div><button type="submit" class="tu-send" aria-label="Send">${I.send}${I.stop}</button></div>
           <p class="tu-note">An AI, and it can be wrong. It reads the task you have open.</p>
+          <a class="tu-report" href="mailto:contact@desqlab.com">Report a reply</a>
         </form>
-      </section>`
+      </div></section>
+      <i class="tu-room" aria-hidden="true"></i>`
     document.body.append(el)
     const line = $('.tu-line')
     const input = line.elements.q
     let away = 0
+    let quiet = 0 // pressed or just put down: until then the pointer being on it runs no line out
+    const roll = (on) => {
+      el.classList.toggle('peek', on)
+      tape.set(on)
+    }
     const peek = (on) => {
       clearTimeout(away)
       if (on && (phone() || isOpen())) return
-      if (on) el.classList.add('peek')
+      if (on) roll(true)
       // a slip of the pointer does not close it, and words already written keep it open
-      else away = setTimeout(() => !line.contains(document.activeElement) && !input.value && el.classList.remove('peek'), 320)
+      else away = setTimeout(() => !line.contains(document.activeElement) && !input.value && roll(false), 320)
     }
-    line.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && peek(true))
-    line.addEventListener('pointerleave', () => peek(false))
+    line.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && performance.now() > quiet && peek(true))
+    line.addEventListener('pointerleave', () => {
+      if (quiet === Infinity) quiet = 0
+      peek(false)
+    })
     line.addEventListener('focusin', (e) => e.target.matches(':focus-visible') && peek(true))
     line.addEventListener('focusout', () => peek(false))
+    setPlace(readPlace())
+    magnet = createMagnet({
+      line, button: $('.tu-bubble'), off: () => !shown || isOpen(), calm: () => el.classList.contains('peek'), still, place: () => at,
+      room: () => {
+        const s = getComputedStyle($('.tu-room'))
+        return { x: parseFloat(s.width), y: parseFloat(s.height) }
+      },
+      // pressed: the tape runs back in, so the mark can be carried
+      grab: () => {
+        quiet = Infinity
+        clearTimeout(away)
+        roll(false)
+      },
+      moved: (to) => {
+        quiet = performance.now() + 900
+        setPlace(to, true)
+      },
+    })
+    const tape = createTape({ tape: $('.tu-tape'), print: $('.tu-print'), ring: $('.tu-bubble .tu-ring'), left: () => at.x > 0.5, still, kick: (x) => magnet.kick(x) })
+    rollIn = () => roll(false)
+    shape = createShape({ panel: $('.tu-panel'), body: $('.tu-body'), line, ring: $('.tu-bubble .tu-ring'), out: () => tape.share(), left: () => at.x > 0.5, still, kick: (x) => magnet.kick(x) })
     $('.tu-bubble').addEventListener('click', () => open({ text: input.value }))
     line.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return
       e.stopPropagation()
       input.value = ''
+      line.classList.remove('has')
       document.activeElement.blur()
-      el.classList.remove('peek')
+      roll(false)
     })
     line.addEventListener('submit', (e) => {
       e.preventDefault()
@@ -156,30 +217,37 @@ export function createTutor({ ask, context, where, act, katex, phone, still, tou
       open()
       if (text) send(text, input)
     })
-    input.addEventListener('input', () => line.classList.toggle('has', Boolean(input.value)))
+    input.addEventListener('input', () => {
+      line.classList.toggle('has', Boolean(input.value))
+      // two spaces are a formula here too: the chat opens with one begun, after the words so far
+      if (!/ {2}$/.test(input.value) || !pen.formula || !act.doubleSpace()) return
+      const text = input.value.trimEnd()
+      input.value = ''
+      open({ text: text && `${text} `, formula: true })
+    })
 
     const write = $('.tu-write')
-    const area = write.elements.q
-    area.addEventListener('input', grow)
-    // Enter sends, Shift+Enter is a new line; the Enter that ends a composed character (IME) does neither
-    area.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return
-      e.preventDefault()
-      if (!busy) write.requestSubmit()
-    })
+    const enter = () => !busy && write.requestSubmit()
+    pen = (!touch() && editor?.($('.tu-pen'), { enter })) || plainPen($('.tu-pen'), enter)
     write.addEventListener('submit', (e) => {
       e.preventDefault()
+      // the keys of the symbol bar are buttons of this form too
+      if (e.submitter && !e.submitter.matches('.tu-send')) return
       if (busy) return busy.stop()
-      const text = area.value.trim()
-      if (!text) return area.focus()
-      area.value = ''
-      grow()
+      const text = pen.text().trim()
+      if (!text) return pen.focus()
+      pen.set('')
       send(text)
     })
     $('.tu-panel').addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return
       e.stopPropagation()
-      close()
+      looking() ? look(false) : close()
+    })
+    // the last reply goes into a mail the student sees and sends, or not; Desq itself keeps nothing
+    $('.tu-report').addEventListener('click', (e) => {
+      const said = chat.findLast((m) => m.role === 'assistant')?.parts.flatMap((p) => Object.entries(p).filter(([k, v]) => k !== 'kind' && typeof v !== 'boolean').map(([, v]) => [v].flat().join('\n'))).join('\n') || ''
+      e.currentTarget.href = `mailto:contact@desqlab.com?subject=${encodeURIComponent('Desqlab AI')}&body=${encodeURIComponent(`${t('What was wrong with it?')}\n\n\n---\n${said.slice(0, 1200)}`)}`
     })
     $('.tu-panel').addEventListener('click', (e) => {
       const b = e.target.closest('[data-tu]')
@@ -187,24 +255,58 @@ export function createTutor({ ask, context, where, act, katex, phone, still, tou
       const what = b.dataset.tu
       if (what === 'close') close()
       else if (what === 'fresh') fresh()
+      else if (what === 'past') look(!looking())
+      else if (what === 'size') size(!el.classList.contains('big'))
       else if (what === 'say') {
         send(b.dataset.say || b.textContent, b)
         // the button goes away, so the keys go to the field (Esc still closes the chat)
-        if (!touch()) $('.tu-write textarea').focus({ preventScroll: true })
+        if (!touch()) pen.focus()
       }
       else if (what === 'courses') pickCourse()
       else if (what === 'again') retry()
     })
-    magnet = createMagnet({ line, button: $('.tu-bubble'), off: () => !shown || isOpen() || still(), calm: () => el.classList.contains('peek') })
+    if (localStorage.getItem(BIG_KEY)) size(true, false)
     renderLog()
     rotate()
     setInterval(() => !document.hidden && shown && rotate(), 5200)
   }
-  function grow() {
-    const a = $('.tu-write textarea')
-    if (CSS.supports('field-sizing', 'content')) return
-    a.style.height = 'auto'
-    a.style.height = `${Math.min(a.scrollHeight, 132)}px`
+  // ------------------------------------------------ where the mark stands; the style sheet does the rest
+  function readPlace() {
+    const [x, y] = (localStorage.getItem(PLACE_KEY) || '').split(' ').map(Number)
+    return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? { x, y } : { x: 0, y: 0 }
+  }
+  function setPlace(to, keepIt = false) {
+    at = to
+    el.style.setProperty('--fx', at.x)
+    el.style.setProperty('--fy', at.y)
+    el.classList.toggle('left', at.x > 0.5)
+    el.classList.toggle('away', Boolean(at.x || at.y))
+    if (!keepIt) return
+    try {
+      at.x || at.y ? localStorage.setItem(PLACE_KEY, `${at.x.toFixed(3)} ${at.y.toFixed(3)}`) : localStorage.removeItem(PLACE_KEY)
+    } catch {}
+  }
+  // Enter sends, Shift+Enter is a new line; the Enter that ends a composed character (IME) does neither
+  function plainPen(host, enter) {
+    host.innerHTML = '<textarea name="q" rows="1" maxlength="4000" enterkeyhint="send" aria-label="Write to Desqlab AI"></textarea>'
+    const a = host.firstChild
+    const grow = () => {
+      if (CSS.supports('field-sizing', 'content')) return
+      a.style.height = 'auto'
+      a.style.height = `${Math.min(a.scrollHeight, 132)}px`
+    }
+    a.addEventListener('input', grow)
+    a.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return
+      e.preventDefault()
+      enter()
+    })
+    return {
+      text: () => a.value,
+      set: (v) => ((a.value = v), grow()),
+      focus: () => a.focus({ preventScroll: true }),
+      hint: (v) => (a.placeholder = v),
+    }
   }
 
   // ------------------------------------------------ the suggestions change one at a time
@@ -240,26 +342,29 @@ export function createTutor({ ask, context, where, act, katex, phone, still, tou
 
   // ------------------------------------------------ open and close
   const isOpen = () => Boolean(el?.classList.contains('open'))
-  function open({ text = '' } = {}) {
+  function open({ text = '', formula = false } = {}) {
     if (!el || isOpen()) return
     magnet.letGo()
     restFocus = document.activeElement?.closest?.('#tutor') ? null : document.activeElement
-    el.classList.remove('peek')
     el.classList.add('open')
+    shape.play(true)
+    rollIn()
     $('.tu-panel').inert = false
     $('.tu-line').inert = true
     $('.tu-bubble').setAttribute('aria-expanded', 'true')
     katex().catch(() => {})
     sees()
     if (!chat.length) renderLog()
-    const a = $('.tu-write textarea')
-    if (text) a.value = text
+    if (text || formula) pen.set(text)
     // on a phone the keyboard waits until the field is tapped, so the suggestions can be read
-    if (!touch()) a.focus({ preventScroll: true })
+    if (!touch()) pen.focus()
+    if (formula) pen.formula?.()
     bottom(true)
   }
   function close() {
     if (!isOpen()) return
+    look(false)
+    shape.play(false)
     el.classList.remove('open')
     $('.tu-panel').inert = true
     $('.tu-line').inert = false
@@ -267,18 +372,115 @@ export function createTutor({ ask, context, where, act, katex, phone, still, tou
     if (restFocus?.isConnected && restFocus !== document.body) restFocus.focus({ preventScroll: true })
     else document.activeElement?.blur()
   }
-  function fresh() {
+  // a conversation takes the place of the one on the page, which stays in the list
+  function turnTo(c) {
     busy?.stop()
-    chat = []
-    keep()
+    busy = null
+    el.classList.remove('busy')
+    $('.tu-send').setAttribute('aria-label', 'Send')
+    show(c)
+    look(false)
     renderLog()
-    if (!touch()) $('.tu-write textarea').focus()
+    if (!touch()) pen.focus()
+  }
+  const fresh = () => turnTo(chat.length ? blank() : now)
+  // a bigger window for a big screen: it grows from its corner, and what was said keeps to the bottom
+  function size(big, move = true) {
+    const b = $('.tu-size')
+    const go = () => {
+      el.classList.toggle('big', big)
+      b.setAttribute('aria-pressed', String(big))
+      b.setAttribute('aria-label', big ? 'Smaller window' : 'Bigger window')
+      bottom(true)
+    }
+    if (!move) return go()
+    shape.resize(go, big)
+    try {
+      big ? localStorage.setItem(BIG_KEY, '1') : localStorage.removeItem(BIG_KEY)
+    } catch {}
+  }
+
+  // ------------------------------------------------ the conversations, in place of the chat
+  const looking = () => !$('.tu-past').hidden
+  function look(on) {
+    if (on === looking()) return
+    $('.tu-past').hidden = !on
+    log().hidden = on
+    $('.tu-write').hidden = on
+    const b = $('[data-tu="past"]')
+    b.setAttribute('aria-expanded', String(on))
+    b.setAttribute('aria-label', on ? 'Back to the chat' : 'Conversations')
+    if (on) renderPast()
+    else bottom(true)
+    if (on && !touch()) $('.tu-past .tu-new').focus({ preventScroll: true })
+  }
+  const dayOf = (at) => {
+    const d = new Date(at)
+    const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 864e5)
+    const loc = lang() === 'fi' ? 'fi-FI' : 'en-GB'
+    return days === 0 ? d.toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit' }) : days === 1 ? t('Yesterday') : d.toLocaleDateString(loc, { day: 'numeric', month: 'short' })
+  }
+  function renderPast() {
+    const box = $('.tu-past')
+    const list = past.all()
+    box.innerHTML = `<button type="button" class="tu-chip tu-new" data-tu="fresh"><span>${I.pen}<span>New conversation</span></span></button>`
+    if (!list.length) box.append(Object.assign(document.createElement('p'), { className: 'tu-none', textContent: 'Your conversations gather here, sorted by course and topic.' }))
+    for (const g of grouped(list)) {
+      const c = courseOf(g.course)
+      const sec = document.createElement('section')
+      const h = document.createElement('h3')
+      if (c) h.append(plain('b', '', c.id), plain('span', '', lang() === 'fi' ? c.fi : c.en))
+      else h.append(label(g.lobby ? act.lobbyName(g.lobby) : 'Miscellaneous'))
+      sec.append(h)
+      for (const x of g.chats) sec.append(pastRow(x))
+      box.append(sec)
+    }
+    if (list.length) box.append(Object.assign(document.createElement('p'), { className: 'tu-none', textContent: 'Kept in this browser only. Signing out clears them.' }))
+    box.scrollTop = 0
+  }
+  function pastRow(x) {
+    const d = document.createElement('div')
+    d.className = `tu-chat${x.id === now.id ? ' here' : ''}`
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.className = 'tu-chatgo'
+    if (x.id === now.id) b.setAttribute('aria-current', 'true')
+    const name = plain('span', 'tu-chatname', '')
+    writeText(name, String(x.title))
+    const sub = document.createElement('small')
+    const topic = x.place?.topic ? act.topicName(x.place.topic) : ''
+    if (topic) sub.append(Object.assign(document.createElement('span'), { textContent: topic }), ' · ')
+    sub.append(plain('time', '', dayOf(x.at)))
+    b.append(name, sub)
+    b.addEventListener('click', () => turnTo({ ...x, messages: clean(x.messages) }))
+    const del = document.createElement('button')
+    del.type = 'button'
+    del.className = 'ibtn'
+    del.setAttribute('aria-label', 'Delete the conversation')
+    del.innerHTML = I.close
+    // gone at once, and back with one press while the list is open
+    del.addEventListener('click', () => {
+      past.remove(x.id)
+      if (x.id === now.id) busy?.stop(), show(blank()), renderLog()
+      const gone = document.createElement('div')
+      gone.className = 'tu-chat gone'
+      gone.innerHTML = '<span>Deleted</span><button type="button" class="btn small">Undo</button>'
+      gone.lastChild.addEventListener('click', () => {
+        past.save(x)
+        gone.replaceWith(d)
+        d.classList.remove('here')
+      })
+      d.replaceWith(gone)
+      gone.lastChild.focus({ preventScroll: true })
+    })
+    d.append(b, del)
+    return d
   }
   // the task that "this" means
   function sees() {
     if (!el) return
     const name = where().name
-    $('.tu-write textarea').placeholder = t(name ? 'Ask, or just say “this”' : 'Ask anything')
+    pen.hint(t(name ? 'Ask, or just say “this”' : 'Ask anything'))
     $('.tu-sees').hidden = !name
     $('.tu-sees b').textContent = name || ''
   }
@@ -329,7 +531,9 @@ export function createTutor({ ask, context, where, act, katex, phone, still, tou
     if (!text) return
     const place = (from || $('.tu-field')).getBoundingClientRect()
     if (!chat.length || log().querySelector('.tu-start, .tu-courses')) log().replaceChildren()
+    look(false)
     chat.push({ role: 'user', text })
+    now.at = Date.now()
     keep()
     const mine = addUser(text)
     fly(mine, place)
@@ -366,6 +570,7 @@ export function createTutor({ ask, context, where, act, katex, phone, still, tou
       if (!parts?.length) throw new Error('Desqlab AI could not answer. Try again.')
       await Promise.race([katex().catch(() => {}), new Promise((r) => setTimeout(r, 2500))])
       if (busy !== mine) return
+      if (body.taskId) for (const p of parts) if (p.kind === 'spot') p.on = body.taskId
       chat.push({ role: 'assistant', parts })
       keep()
       wait.remove()
@@ -556,6 +761,8 @@ export function createTutor({ ask, context, where, act, katex, phone, still, tou
     }
     if (p.kind === 'graph') return graphCard(p, live)
     if (p.kind === 'visual') return visualCard(p)
+    if (p.kind === 'roots') return rootsCard(p, live)
+    if (p.kind === 'spot') return spotLine(p, live)
     if (p.kind === 'go') {
       if (p.open && live) setTimeout(() => act.go(p.place, p.point), 350)
       return row('go', p.open ? I.good : I.go, label(PLACE_NAME[p.place]), p.open ? t('I opened it for you') : '', () => act.go(p.place, p.point))
@@ -848,6 +1055,30 @@ export function createTutor({ ask, context, where, act, katex, phone, still, tou
     repaint.set(d, paint)
     return d
   }
+  // "Part a of your task": the reply has moved to the task, and that part of the page lights up
+  function spotLine(p, live) {
+    if (!p.on || (live && !act.hasSpot(p.label))) return null
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.className = 'tu-spot'
+    b.innerHTML = I.spot
+    b.append(plain('span', '', p.label ? t('Part {0} of your task').replace('{0}', p.label) : t('Your task')))
+    b.addEventListener('click', () => {
+      if (getComputedStyle($('.tu-panel')).getPropertyValue('--tu-sheet').trim() === '1') close() // on a phone the chat covers the task
+      act.spot(p.on, p.label)
+    })
+    if (live) setTimeout(() => act.spot(p.on, p.label, true), still() ? 0 : 450)
+    return b
+  }
+  // the roots of a quadratic, in the plane they live in
+  function rootsCard(p, live) {
+    const d = card('roots', `<div class="tu-fig"><canvas tabindex="0" role="img"></canvas></div>
+      <label class="tu-lift"><span>Lift the curve</span><input type="range" min="-45" max="45" value="0"></label>
+      <div class="tu-keys"><span class="tu-key k0">Real x</span><span class="tu-key k2">Complex x</span><span class="tu-key k1 pt">Roots</span></div>`)
+    if (p.note) d.append(words('p', 'tu-sub', p.note))
+    repaint.set(d, drawRoots(d, p, { live, still, words: t }).paint)
+    return d
+  }
   // a small phase portrait (for "planes" too: the colours of the same function), and the way to the full page
   function visualCard(p) {
     let fn
@@ -910,12 +1141,13 @@ export function createTutor({ ask, context, where, act, katex, phone, still, tou
   new MutationObserver(() => repaint.forEach((paint, d) => (d.isConnected ? paint() : repaint.delete(d)))).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
 
   // on: offered here at all (the setting, the server); held: an exam is running
-  function sync({ on, held }) {
+  function sync({ on, held, bar }) {
     shown = on && !held
     if (shown && !el) build()
     if (!el) return
     if (!shown) magnet.letGo(), close(), busy?.stop()
     el.classList.toggle('hidden', !shown)
+    el.classList.toggle('bar', Boolean(bar))
     document.body.classList.toggle('has-tutor', shown)
     sees()
     if (!busy && [...missing].some((id) => act.taskRow(id))) missing.clear(), renderLog()

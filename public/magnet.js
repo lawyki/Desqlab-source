@@ -4,7 +4,8 @@
 //   the skin   bends: the side that faces the pointer swells towards it, the waist narrows
 //   the dots   drift like filings, the ones nearest to the pointer the furthest
 // Out of reach the hold breaks, and each swings back in its own time. At rest nothing runs and nothing is measured.
-// The arithmetic is plain and tested in Node; only createMagnet touches the page.
+// The mark can also be carried somewhere else, and the line to write in runs out of it like a tape.
+// The arithmetic is plain and tested in Node; only createMagnet, createTape and createShape touch the page.
 
 export const REACH = 140
 const R = 26 // of the button, in its own 52 x 52 box
@@ -58,8 +59,9 @@ export function skin(bx, by) {
   return d + 'Z'
 }
 
-// A point on a spring. step() moves it on by dt seconds towards (tx, ty) and says whether it is still moving
-export function spring(stiff, damp) {
+// A point on a spring. step() moves it on by dt seconds towards (tx, ty) and says whether it is still
+// moving. fine: how small a movement counts, 1 for pixels
+export function spring(stiff, damp, fine = 1) {
   const s = { x: 0, y: 0, vx: 0, vy: 0 }
   s.step = (tx, ty, dt) => {
     const n = Math.max(1, Math.ceil(dt * 240)) // small steps: the same swing at 60 and at 144 frames
@@ -70,7 +72,7 @@ export function spring(stiff, damp) {
       s.x += s.vx * h
       s.y += s.vy * h
     }
-    if (Math.hypot(tx - s.x, ty - s.y) > 0.04 || Math.hypot(s.vx, s.vy) > 0.6) return true
+    if (Math.hypot(tx - s.x, ty - s.y) > 0.04 * fine || Math.hypot(s.vx, s.vy) > 0.6 * fine) return true
     s.x = tx
     s.y = ty
     s.vx = s.vy = 0
@@ -79,17 +81,34 @@ export function spring(stiff, damp) {
   return s
 }
 
-// line: what stays in place, with the mark at its right end. off(): no pull now. calm(): the line is out, so gently
-export function createMagnet({ line, button, off, calm }) {
+// How a flung or dropped mark comes to rest: at is where it was let go, as the share of the free space from the right
+// and from the bottom edge, room that space in pixels, v its speed. It glides on a little, and an edge within reach
+// takes it, so it is never left a few pixels off. (0, 0) is its first place, the bottom right corner.
+const EDGE = 60
+export function landing(at, room, v = { x: 0, y: 0 }) {
+  const one = (share, px, speed) => {
+    if (px < 1) return 0
+    const d = Math.min(Math.max(share * px - speed * 0.09, 0), px)
+    return d < EDGE ? 0 : px - d < EDGE ? 1 : Math.round((d / px) * 1000) / 1000
+  }
+  return { x: one(at.x, room.x, v.x), y: one(at.y, room.y, v.y) }
+}
+
+// line: what stays in place, with the mark at its end. off(): no pull now. calm(): the tape is out, so gently
+// place(): where the mark is, { x, y } as in landing(). room(): the free space, { x, y }. still(): no motion
+// grab(): the mark is pressed. moved(at): it was put somewhere else, and has to be drawn there when this returns
+export function createMagnet({ line, button, off, calm, still, place, room, grab, moved }) {
   const paths = button.querySelectorAll('.tu-skin path')
   const mid = button.querySelector('.tu-mid')
   const dots = [...button.querySelectorAll('.tu-ring circle')]
   const body = spring(210, 15)
+  const carried = spring(900, 46) // in the hand: close behind the pointer
   const swollen = spring(170, 9)
   const drift = spring(120, 8.5)
   let to = [0, 0]
   let bend = [0, 0]
   let quiet = false
+  let drag = null // { id, x, y: where it was pressed, min, max: how far it may go, on: it moves }
   let last = 0
   let frame = 0
 
@@ -105,34 +124,295 @@ export function createMagnet({ line, button, off, calm }) {
   function tick(now) {
     const dt = Math.min((now - last) / 1000, 0.05)
     last = now
-    const moving = [body.step(...to, dt), swollen.step(...bend, dt), drift.step(...(quiet ? [0, 0] : bend.map((v) => v * 0.42)), dt)].some(Boolean)
+    let moving
+    if (drag?.on) {
+      Object.assign(carried, { x: body.x, y: body.y, vx: body.vx, vy: body.vy })
+      moving = carried.step(...to, dt)
+      Object.assign(body, { x: carried.x, y: carried.y, vx: carried.vx, vy: carried.vy })
+    } else moving = body.step(...to, dt)
+    // on the way somewhere it is a drop: drawn out behind, and the dots lag
+    const fast = Math.hypot(body.vx, body.vy)
+    const tail = fast > 60 ? -Math.min((fast - 60) * 0.011, 13) / fast : 0
+    const skinTo = [bend[0] + body.vx * tail, bend[1] + body.vy * tail]
+    const more = [swollen.step(...skinTo, dt), drift.step(...(quiet ? [0, 0] : skinTo.map((v) => v * 0.42)), dt)].some(Boolean)
     draw()
-    frame = moving ? requestAnimationFrame(tick) : 0
+    frame = moving || more ? requestAnimationFrame(tick) : 0
+  }
+  function run() {
+    if (frame) return
+    last = performance.now()
+    frame = requestAnimationFrame(tick)
   }
   function aim(a, b, q = false) {
     to = a
     bend = b
     quiet = q
-    if (frame) return
-    last = performance.now()
-    frame = requestAnimationFrame(tick)
+    run()
   }
-  const resting = () => !to[0] && !to[1] && !bend[0] && !bend[1]
-  const letGo = () => resting() || aim([0, 0], [0, 0])
+  function rest() {
+    for (const s of [body, swollen, drift]) s.x = s.y = s.vx = s.vy = 0
+    to = [0, 0]
+    bend = [0, 0]
+    draw()
+  }
+  const letGo = () => {
+    if (!drag && (to[0] || to[1] || bend[0] || bend[1])) aim([0, 0], [0, 0])
+  }
   function pull(e) {
-    if (e.pointerType !== 'mouse') return
+    if (e.pointerType !== 'mouse' || drag) return
     // most of the page is far away: nothing is measured there, nor while something is dragged
-    if (e.buttons || e.clientX < innerWidth - 320 || e.clientY < innerHeight - 380 || off()) return letGo()
+    const at = place()
+    const far = (v, size, share) => Math.abs(v - (size - 46 - share * (size - 92))) > REACH + 100
+    if (e.buttons || far(e.clientX, innerWidth, at.x) || far(e.clientY, innerHeight, at.y) || off() || still()) return letGo()
     const r = line.getBoundingClientRect()
-    const x = e.clientX - (r.right - r.height / 2)
+    const x = e.clientX - (at.x > 0.5 ? r.left + r.height / 2 : r.right - r.height / 2)
     const y = e.clientY - (r.top + r.height / 2)
     if (Math.hypot(x, y) >= REACH) return letGo()
     const q = calm()
     const part = q ? 0.3 : 1
-    aim(lean(x, y).map((v) => v * part), swell(x, y).map((v) => v * part), q) // with the line out the ring is turned: the dots rest
+    aim(lean(x, y).map((v) => v * part), swell(x, y).map((v) => v * part), q) // with the tape out the ring is turned: the dots rest
   }
   window.addEventListener('pointermove', pull, { passive: true })
   document.documentElement.addEventListener('pointerleave', letGo)
+
+  // ------------------------------------------------ carried to another place
+  // the speed of the hand as it lets go, in pixels a second: none when it had stopped first
+  const flung = (trail, now) => {
+    const [a, b] = [trail[0], trail.at(-1)]
+    if (!b || now - b[0] > 70 || b[0] - a[0] < 8) return { x: 0, y: 0 }
+    const s = (b[0] - a[0]) / 1000
+    return { x: (b[1] - a[1]) / s, y: (b[2] - a[2]) / s }
+  }
+  let swallow = false // the click at the end of a drag opens nothing
+  // moves the mark's place and keeps it where it is seen, so that the spring takes it the rest of the way
+  function put(at) {
+    const was = place()
+    const r = room()
+    moved(at)
+    if (still()) return rest()
+    body.x += (at.x - was.x) * r.x
+    body.y += (at.y - was.y) * r.y
+    aim([0, 0], [0, 0])
+  }
+  button.addEventListener('pointerdown', (e) => {
+    swallow = false
+    if (e.button !== 0 || !e.isPrimary || off()) return
+    grab()
+    const at = place()
+    const r = room()
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, slack: e.pointerType === 'mouse' ? 5 : 9, min: [(at.x - 1) * r.x, (at.y - 1) * r.y], max: [at.x * r.x, at.y * r.y], from: [body.x, body.y], trail: [] }
+    button.setPointerCapture(e.pointerId)
+  })
+  button.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== drag?.id) return
+    const d = [e.clientX - drag.x, e.clientY - drag.y]
+    if (!drag.on) {
+      if (Math.hypot(...d) < drag.slack) return
+      drag.on = true
+      button.classList.add('carried')
+    }
+    drag.trail = [...drag.trail.filter((m) => e.timeStamp - m[0] < 90), [e.timeStamp, e.clientX, e.clientY]]
+    to = d.map((v, i) => Math.min(Math.max(v + drag.from[i], drag.min[i]), drag.max[i]))
+    bend = [0, 0]
+    if (!still()) return run()
+    rest()
+    ;[body.x, body.y] = to = d.map((v, i) => Math.min(Math.max(v, drag.min[i]), drag.max[i]))
+    draw()
+  })
+  button.addEventListener('lostpointercapture', (e) => {
+    const d = drag
+    drag = null
+    button.classList.remove('carried')
+    if (!d?.on) return letGo()
+    swallow = true
+    const at = place()
+    const r = room()
+    put(landing({ x: at.x - (r.x && to[0] / r.x), y: at.y - (r.y && to[1] / r.y) }, r, flung(d.trail, e.timeStamp)))
+  })
+  // before the button's own click
+  button.addEventListener('click', (e) => {
+    if (!swallow || !e.detail) return
+    swallow = false
+    e.stopImmediatePropagation()
+  })
+  // the arrow keys do the same in steps
+  button.addEventListener('keydown', (e) => {
+    const step = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key]
+    if (!step || e.ctrlKey || e.metaKey || e.altKey || off()) return
+    e.preventDefault()
+    e.stopPropagation()
+    grab()
+    const at = place()
+    const r = room()
+    const one = (share, px, dir) => (px < 1 ? 0 : Math.min(Math.max(share + (dir * 48) / px, 0), 1))
+    put({ x: one(at.x, r.x, step[0]), y: one(at.y, r.y, step[1]) })
+  })
   draw()
-  return { letGo }
+  return {
+    letGo,
+    // a push, in pixels a second: the tape shooting out and snapping in is felt in the mark
+    kick(x, y = 0) {
+      if (still()) return
+      body.vx += x
+      body.vy += y
+      run()
+    },
+  }
+}
+
+// ---------------------------------------------------------------- the tape
+// The line to write in is a tape on a reel, and the mark is the reel: it turns as the tape runs out, what is written
+// on the tape travels with its end, and it can turn back at any point on the way. One number, how much is out, moves
+// all of it. SLACK: a little more tape than needed, for the swing past the end.
+export const SLACK = 14
+export function createTape({ tape, print, ring, left, still, kick }) {
+  const s = spring(230, 21.5, 0.02) // it goes from 0 to 1, not over pixels
+  let on = false
+  let long = 0
+  let last = 0
+  let frame = 0
+  function draw() {
+    const out = Math.max(s.x, 0)
+    const hidden = Math.max((1 - out) * long + SLACK, 0)
+    const way = left() ? -1 : 1 // the mark is at the left end: the tape runs to the right
+    tape.style.visibility = out > 0.002 ? 'visible' : ''
+    tape.style.clipPath = `inset(0 ${way < 0 ? hidden.toFixed(1) : 0}px 0 ${way > 0 ? hidden.toFixed(1) : 0}px round 26px)`
+    print.style.translate = `${(way * (1 - out) * long).toFixed(1)}px 0`
+    print.style.setProperty('--fast', Math.min(Math.abs(s.vx) / 5, 1).toFixed(2))
+    ring.style.rotate = `${(-way * out * 120).toFixed(1)}deg` // a third of a turn: the six dots end where dots were
+  }
+  function tick(now) {
+    const dt = Math.min((now - last) / 1000, 0.05)
+    last = now
+    const moving = s.step(on ? 1 : 0, 0, dt)
+    if (!on && s.x < 0) {
+      s.x = s.vx = 0
+      if (!still()) kick((left() ? -1 : 1) * 130) // the end snaps into the reel
+    }
+    draw()
+    frame = moving && (on || s.x > 0) ? requestAnimationFrame(tick) : 0
+  }
+  return {
+    share: () => s.x,
+    set(v) {
+      if (v === on) return
+      on = v
+      if (!s.x) long = tape.getBoundingClientRect().width - tape.getBoundingClientRect().height - SLACK
+      if (still()) {
+        s.x = on ? 1 : 0
+        s.vx = 0
+        return draw()
+      }
+      if (on) kick((left() ? -1 : 1) * 90) // and pushes off when it shoots out
+      if (frame) return
+      last = performance.now()
+      frame = requestAnimationFrame(tick)
+    },
+  }
+}
+
+// ---------------------------------------------------------------- the window
+// It comes out of the mark and goes back into it the way the tape does: open, the tape runs out and unrolls into the
+// window; closed, the window is pressed down to a strip as high as the mark, and the strip is drawn into the reel.
+// Only the clip and the transforms move, over a window laid out once. panel: the box in place; body: what is cut.
+// line: where the mark stands; out(): how much of the tape is out; left(): the mark is on the left half
+const PRESS = 'cubic-bezier(0.5, 0, 0.15, 1)'
+const REEL = 'cubic-bezier(0.6, 0, 0.85, 0.45)'
+const OUT = 'cubic-bezier(0.16, 1, 0.3, 1)'
+export function createShape({ panel, body, line, ring, out, left, still, kick }) {
+  const root = panel.parentElement
+  let running = []
+  const box = (n) => ({ x: n.offsetLeft, y: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight })
+  const cut = (t, r, b, l, round) => `inset(${t.toFixed(1)}px ${r.toFixed(1)}px ${b.toFixed(1)}px ${l.toFixed(1)}px round ${round})`
+  const corner = () => getComputedStyle(body).borderTopLeftRadius
+  // on a phone the chat is a sheet that slides, which the style sheet does
+  const off = () => still() || getComputedStyle(panel).getPropertyValue('--tu-sheet').trim() === '1'
+  function stop() {
+    for (const a of running) a.cancel()
+    running = []
+    root.classList.remove('moving')
+  }
+  function run(list, then) {
+    root.classList.add('moving')
+    running = list.filter(([n]) => n).map(([n, frames, opt]) => n.animate(frames, { fill: 'both', ...opt }))
+    const mine = running
+    running[0].finished.then(() => {
+      if (running !== mine) return
+      then?.()
+      stop()
+    }, () => {})
+  }
+  const inner = () => [...body.children].filter((n) => !n.hidden && !n.matches('.tu-head'))
+  const head = () => body.querySelector('.tu-head')
+  const buttons = () => [...head().querySelectorAll('.ibtn')]
+  const now = () => (running.length ? getComputedStyle(body).clipPath : '')
+
+  function play(open) {
+    if (off()) return stop()
+    const p = box(panel)
+    const m = box(line)
+    const s = m.h
+    const mx = left() ? m.x : m.x + m.w - s
+    const [t, r, b, l] = [m.y - p.y, p.x + p.w - mx - s, p.y + p.h - m.y - s, mx - p.x]
+    const pill = `${s / 2}px`
+    const full = cut(0, 0, 0, 0, corner())
+    const strip = cut(t, 0, b, 0, pill)
+    const seen = now()
+    const share = Math.min(Math.max(out(), 0), 1)
+    stop()
+    const way = left() ? -1 : 1
+    const down = `translate(0px, ${(t + s / 2 - head().offsetHeight / 2).toFixed(1)}px)`
+    const gone = `translate(${way * (left() ? r : l)}px, ${(t + s / 2 - head().offsetHeight / 2).toFixed(1)}px)`
+    if (open) {
+      const from = seen || cut(t, r * (1 - share), b, l * (1 - share), pill)
+      const at = seen ? 0.12 : 0.24 * (1 - share) + 0.02
+      const time = { duration: 620 }
+      run([
+        [body, [{ clipPath: from, easing: 'ease-out' }, { clipPath: seen ? from : strip, offset: at, easing: OUT }, { clipPath: full }], time],
+        [head(), [{ transform: seen ? down : gone, easing: 'ease-out' }, { transform: down, offset: at, easing: OUT }, { transform: 'none' }], time],
+        ...[...inner(), ...buttons()].map((n) => [n, [{ opacity: 0 }, { opacity: 0, offset: at + 0.12 }, { opacity: 1, offset: Math.min(at + 0.5, 1) }, { opacity: 1 }], time]),
+      ])
+      kick(way * 90)
+      return
+    }
+    const time = { duration: 540 }
+    const mid = 0.58
+    run([
+      [body, [{ clipPath: seen || full, easing: PRESS }, { clipPath: strip, offset: mid, easing: REEL }, { clipPath: cut(t, r, b, l, pill) }], time],
+      [head(), [{ transform: 'none', easing: PRESS }, { transform: down, offset: mid, easing: REEL }, { transform: gone }], time],
+      ...[...inner(), ...buttons()].map((n) => [n, [{ opacity: 1 }, { opacity: 0, offset: 0.16 }, { opacity: 0 }], time]),
+      [ring, [{ rotate: `${-way * 120}deg` }, { rotate: `${-way * 120}deg`, offset: mid, easing: REEL }, { rotate: '0deg' }], time],
+    ], () => kick(way * 150)) // the end snaps into the reel
+  }
+
+  // another size: change() lays it out, and the window is cut to the smaller one before or after that. Its name and
+  // its buttons keep to their corners on the way
+  function resize(change, bigger) {
+    if (off()) return change()
+    stop()
+    const a = box(panel)
+    if (bigger) change()
+    const big = bigger ? box(panel) : a
+    // the smaller size is known only once it is laid out
+    let small = a
+    if (!bigger) {
+      change()
+      small = box(panel)
+      root.classList.add('big')
+    }
+    const [x, y] = [small.x - big.x, small.y - big.y]
+    const r = big.x + big.w - small.x - small.w
+    const inside = cut(y, r, big.y + big.h - small.y - small.h, x, corner())
+    const two = [{ clipPath: inside }, { clipPath: cut(0, 0, 0, 0, corner()) }]
+    const name = [{ transform: `translate(${x}px, ${y}px)` }, { transform: 'none' }]
+    const keys = [{ transform: `translate(${-x - r}px, 0px)` }, { transform: 'none' }]
+    const dir = (f) => (bigger ? f : [...f].reverse())
+    const time = { duration: bigger ? 460 : 340, easing: bigger ? OUT : PRESS }
+    run([[body, dir(two), time], [head(), dir(name), time], ...buttons().map((n) => [n, dir(keys), time]), ...inner().map((n) => [n, bigger ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0, offset: 0.5 }, { opacity: 0 }], time])], () => {
+      if (bigger) return
+      root.classList.remove('big')
+      for (const n of inner()) n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180 })
+    })
+  }
+  return { play, resize, stop }
 }

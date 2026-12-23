@@ -50,6 +50,8 @@ import * as CalendarUi from './calendarui.js'
 import * as TouchNav from './touchnav.js'
 import * as Morph from './morph.js'
 import { createTutor } from './tutor.js'
+import { forgetAll } from './tutor-history.js'
+import { createPen } from './tutor-pen.js'
 import { courseOf } from './courses.js'
 
 const $ = (sel) => document.querySelector(sel)
@@ -249,6 +251,7 @@ const auth = {
     try {
       localStorage.removeItem('desq-was-signed-in')
       localStorage.removeItem('desq-name')
+      forgetAll(localStorage)
     } catch {}
     try {
       google.accounts.id.disableAutoSelect()
@@ -4191,7 +4194,7 @@ const badgeSize = typeof ResizeObserver === 'function' ? new ResizeObserver(() =
 let lastEditorHost = null
 document.addEventListener('focusin', (e) => {
   const h = e.target.closest?.('.editor-host')
-  if (h) lastEditorHost = h
+  if (h && !h.closest('#tutor')) lastEditorHost = h // not the box one writes to the tutor in
 })
 function ribbonEditor() {
   const host = lastEditorHost && document.body.contains(lastEditorHost) && !lastEditorHost.classList.contains('hidden') ? lastEditorHost : $('#answer-host')
@@ -8840,7 +8843,11 @@ function paletteSettings(scope = 'palette') {
       rows: [
         ...(state.config?.tutor && member
           ? [{ id: 'tutor', label: 'Desqlab AI', desc: 'The tutor in the corner. It helps you find the answer and never gives it', svg: ICONS.spark || ICONS.steps, words: 'ai chat chatbot tutor bubble claude help assistant',
-              control: sw(tutorOn(), (on) => { setPref(TUTOR_KEY, on ? '' : 'off'); tutorSync() }) }]
+              control: sw(tutorOn(), (on) => { setPref(TUTOR_KEY, on ? '' : 'off'); tutorSync() }) },
+            ...(tutorOn() && !touchOnly()
+              ? [{ id: 'tutorbar', label: 'LaTeX shortcuts in Desqlab AI', desc: 'Symbols and templates while you write to it. Two spaces open a formula either way', svg: ICONS.formula || ICONS.steps, words: 'ai latex formula symbols templates toolbar bar',
+                  control: sw(pref(TUTOR_BAR_KEY) === '1', (on) => { setPref(TUTOR_BAR_KEY, on ? '1' : ''); tutorSync() }) }]
+              : [])]
           : []),
         { id: 'guide', label: 'Marking guidelines', desc: 'Show them open under the task', svg: ICONS.steps, words: 'rubric points answer key', control: quick('guide'), off: q.guide?.avail ? '' : inTask },
         ...(member
@@ -8908,7 +8915,7 @@ function paletteSettings(scope = 'palette') {
   return sections
 }
 // every look-and-feel choice of this browser back to the default (not the notebook, not the sign-in)
-const PREF_KEYS = ['desq-theme', 'desq-size', 'desq-viz-look', 'desq-viz-look-lock', 'desq-viz-gpu', 'desq-lang', 'desq-motion', 'desq-double-space', 'desq-free-scroll', 'desq-templates', 'desq-latex-source', 'desq-source-side', 'desq-sidebar', 'desq-goal', 'desq-formula-open', 'desq-nudges', 'desq-nudges-quiet', 'desq-tutor', 'desq-tutor-course']
+const PREF_KEYS = ['desq-theme', 'desq-size', 'desq-viz-look', 'desq-viz-look-lock', 'desq-viz-gpu', 'desq-lang', 'desq-motion', 'desq-double-space', 'desq-free-scroll', 'desq-templates', 'desq-latex-source', 'desq-source-side', 'desq-sidebar', 'desq-goal', 'desq-formula-open', 'desq-nudges', 'desq-nudges-quiet', 'desq-tutor', 'desq-tutor-course', 'desq-tutor-at', 'desq-tutor-big', 'desq-tutor-bar']
 function resetPrefs() {
   if (!confirm('Reset the settings of this browser? Theme, language, writing and layout choices go back to the defaults. Your tasks stay as they are.')) return
   for (const k of PREF_KEYS) setPref(k, '')
@@ -9787,15 +9794,16 @@ async function init() {
 // the marking guidelines, and nothing about a Review task that Review itself does not show.
 const TUTOR_KEY = 'desq-tutor' // 'off' takes it away
 const TUTOR_COURSE_KEY = 'desq-tutor-course'
+const TUTOR_BAR_KEY = 'desq-tutor-bar' // '1' shows the symbol bar while writing to it
 const tutorOn = () => pref(TUTOR_KEY) !== 'off'
 let tutor = null
 function tutorSync() {
   if (!state.config?.tutor || !state.member) return
   tutor ||= createTutor({
     ask: tutorAsk, context: tutorContext, where: tutorWhere, act: tutorAct, katex: loadKatex, phone: isPhone, touch: touchOnly, still: () => stillOn() || matchMedia('(prefers-reduced-motion: reduce)').matches,
-    lang: () => (state.lang === 'fi' ? 'fi' : 'en'),
+    lang: () => (state.lang === 'fi' ? 'fi' : 'en'), who: state.config.user || '', editor: (host, on) => createPen(host, { ...on, base: BASE }),
   })
-  tutor.sync({ on: tutorOn(), held: Sets.tutorHeld(state.sets, state.view === 'task' ? state.current?.id : '') })
+  tutor.sync({ on: tutorOn(), bar: pref(TUTOR_BAR_KEY) === '1', held: Sets.tutorHeld(state.sets, state.view === 'task' ? state.current?.id : '') })
 }
 async function tutorAsk(body, onEvent, signal, retried = false) {
   const token = auth.token()
@@ -9881,7 +9889,24 @@ function courseProgress(id) {
 }
 const TUTOR_PLACES = { today: '', lobbies: 'lobbies', review: 'review', progress: 'progress', exams: 'exams', visualizers: 'visualizers', connections: 'connections', settings: 'settings', trash: 'trash', help: 'about' }
 const TUTOR_POINTS = { drive: '#conn-drive a[data-drive], #conn-drive h2', claude: '#connector:not(.hidden) #connector-copy, #conn-claude-h' }
+const spotOf = (label) => {
+  if (!label) return $('#prompt-block')
+  const p = (state.parts || []).find((x) => String(x.label).toLowerCase() === label)
+  return p ? document.querySelector(`#parts .part[data-part="${CSS.escape(p.id)}"]`) : null
+}
 const tutorAct = {
+  doubleSpace: doubleSpaceOn,
+  lobbyName: lobbyTitle,
+  topicName: (id) => topicTitle(...id.split('/')),
+  // what a conversation is about, for the list of them. A Review task is not named, nor where it is from
+  about() {
+    const t = tutorTask()
+    const chosen = pref(TUTOR_COURSE_KEY) || ''
+    if (!t || reviewBlind(t)) return { chosen }
+    const set = docOpen() ? null : setOfCurrent()
+    return { title: nameOf(t), task: Boolean(set), lobby: set?.lobby || '', topic: set?.lobby ? `${set.lobby}/${set.topic}` : '', course: set?.course || '', chosen }
+  },
+  topics: () => knownLobbies().flatMap((l) => l.topics.map((x) => ({ id: `${l.id}/${x.id}`, names: [...new Set([x.title, I18n.t(x.title)])] }))),
   go(place, point) {
     if (!(place in TUTOR_PLACES)) return
     if (here() !== TUTOR_PLACES[place]) place === 'today' ? goHome() : navTo(TUTOR_PLACES[place])
@@ -9899,6 +9924,20 @@ const tutorAct = {
     }, 700)
   },
   task: (id) => rowOf(id) && navTo(id),
+  // a part of the open task ('' is the task itself): is it there, and light it up for a moment
+  hasSpot: (label) => Boolean(tutorTask() && !docOpen() && spotOf(label)),
+  spot(id, label, soft = false) {
+    if (tutorTask()?.id !== id) return !soft && rowOf(id) && (navTo(id), setTimeout(() => tutorAct.spot(id, label, true), 900))
+    const a = !docOpen() && spotOf(label)
+    if (!a) return
+    // the page moves only when the beginning of that part cannot be seen
+    document.querySelector('.tu-lit')?.classList.remove('tu-lit')
+    a.classList.add('tu-lit')
+    const top = a.getBoundingClientRect().top
+    if (top < 120 || top > innerHeight - 140) a.scrollIntoView({ block: 'start', behavior: stillOn() ? 'instant' : 'smooth' })
+    clearTimeout(tutorAct.lit)
+    tutorAct.lit = setTimeout(() => a.classList.remove('tu-lit'), 3600)
+  },
   topic: (id) => goLink(`lobby=${id}`),
   course: (id) => setPref(TUTOR_COURSE_KEY, id),
   progress: courseProgress,

@@ -9,6 +9,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 python3
      texlive-latex-base texlive-latex-recommended texlive-fonts-recommended texlive-lang-european \
      texlive-pictures texlive-latex-extra texlive-science poppler-utils \
   && rm -rf /var/lib/apt/lists/* /usr/share/doc/texlive* /usr/share/texlive/texmf-dist/doc
+# One person's compile must not look into another's: pdfTeX can put any file into a PDF, and /proc/<number>/cwd leads
+# into the folder of a compile that runs at the same time. Linux closes that door for a program its user may run but not
+# read, so these are made so. The container check of the gate asks for it (tests/container/check.mjs).
+RUN chmod 711 "$(readlink -f /usr/bin/pdftex)" "$(readlink -f /usr/bin/pdftocairo)" "$(readlink -f /usr/bin/pdftoppm)"
 WORKDIR /app
 COPY requirements.txt ./
 RUN python3 -m venv .venv && .venv/bin/pip install --no-cache-dir -r requirements.txt

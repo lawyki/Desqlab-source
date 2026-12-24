@@ -665,7 +665,9 @@ async function inlineImages(env, list) {
   return list
 }
 
-async function callCompute(env, path, body) {
+// asIs: an answer that went well is handed on without being read. A big deck's PDF and pages are some 40 MB, and
+// reading and writing them anew would take several times that of the 128 MB this Worker shares among its requests.
+async function callCompute(env, path, body, { asIs = false } = {}) {
   const res = await compute(env).fetch(
     new Request('http://container' + path, {
       method: 'POST',
@@ -675,6 +677,7 @@ async function callCompute(env, path, body) {
       body: JSON.stringify(body),
     }),
   )
+  if (asIs && res.ok) return new Response(res.body, { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
   const data = await res.json().catch(() => ({}))
   if (res.status === 429) throw new LimitError(data.error || 'The server is busy. Try again in a moment.')
   if (!res.ok) throw new Error(data.error || `compute ${res.status}`)
@@ -1040,7 +1043,7 @@ async function slidesRoute(env, body) {
   const deck = cleanDeck({ tex: body?.tex, look: body?.look })
   if (!deck) return json({ ok: false, error: 'There are no slides in this LaTeX.' })
   try {
-    return json(await callCompute(env, '/internal/slides', { ...deck, only: Number.isInteger(body.only) ? body.only : undefined, handout: body.handout === true, pages: body.pages !== false }))
+    return await callCompute(env, '/internal/slides', { ...deck, only: Number.isInteger(body.only) ? body.only : undefined, handout: body.handout === true, pages: body.pages !== false }, { asIs: true })
   } catch (e) {
     // for some minutes after a deploy the container before this one still answers, and it knows no slides
     if (/compute 404/.test(String(e?.message))) return json({ error: 'Desq is being updated. Try again in a few minutes.' }, 503)

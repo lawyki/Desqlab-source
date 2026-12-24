@@ -20,10 +20,28 @@ export const MAX_SLIDES = 120
 const blank = (s) => s.replace(/[^\n]/g, ' ')
 // The same text, same length, with comments and verbatim listings blanked: what a search for commands may look at
 export function masked(tex) {
-  return String(tex)
-    .replace(/\\begin\{(verbatim\*?|lstlisting|minted|semiverbatim|comment)\}([\s\S]*?)(?=\\end\{\1\})/g, (m, env, inside) => m.slice(0, m.length - inside.length) + blank(inside))
+  return blankListings(String(tex))
     .replace(/\\(?:verb\*?|lstinline(?:\[[^\]\n]*\])?)([^A-Za-z\s*{])([^\n]*?)\1/g, blank)
     .replace(/(\\(?:\\|%))|%[^\n]*/g, (m, kept) => kept || blank(m))
+}
+// what stands between \begin{verbatim} and its \end. One that never ends is looked for once, not once for each \begin.
+function blankListings(s) {
+  const RE = /\\begin\{(verbatim\*?|lstlisting|minted|semiverbatim|comment)\}/g
+  const endless = new Set()
+  let out = ''
+  let done = 0
+  for (let x; (x = RE.exec(s)); ) {
+    if (endless.has(x[1])) continue
+    const from = x.index + x[0].length
+    const to = s.indexOf(`\\end{${x[1]}}`, from)
+    if (to < 0) {
+      endless.add(x[1])
+      continue
+    }
+    out += s.slice(done, from) + blank(s.slice(from, to))
+    done = RE.lastIndex = to
+  }
+  return out + s.slice(done)
 }
 const PAIR = { '{': '}', '[': ']', '<': '>' }
 // the end of the group that opens at i ({…}, […] or <…>, braces inside it balanced), or -1
@@ -80,12 +98,20 @@ export function plain(tex) {
 }
 
 // ---------------------------------------------------------------- what was pasted
+// the spaces at the end of a line (a pattern for them takes minutes on one long run of spaces)
+const cutLine = (l) => {
+  let n = l.length
+  while (n && (l[n - 1] === ' ' || l[n - 1] === '\t')) n--
+  return l.slice(0, n)
+}
 const tidyTex = (s) =>
   String(s ?? '')
     .replace(/\r\n?/g, '\n')
     .replace(/[\u200b\u200c\u200d\ufeff\u2060-\u2064]/g, '')
     .replace(/[\u00a0\u202f]/g, ' ')
-    .replace(/[ \t]+$/gm, '')
+    .split('\n')
+    .map(cutLine)
+    .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
 const FRAME = /\\begin\s*\{frame\}|\\frame(?![A-Za-z])|\\maketitle(?![A-Za-z])/
@@ -143,7 +169,10 @@ export function splitDeck(tex) {
         end = sec >= 0 ? f.at + sec : next
         end = f.at + s.slice(f.at, end).trimEnd().length
         // comments between two slides belong to neither
-        for (let cut; (cut = s.slice(f.at, end).match(/\n[ \t]*%[^\n]*$/)); ) end = f.at + s.slice(f.at, f.at + cut.index).trimEnd().length
+        for (let nl; (nl = s.lastIndexOf('\n', end - 1)) > f.at && s.slice(nl, end).trimStart().startsWith('%'); ) {
+          end = nl
+          while (end > f.at && /\s/.test(s[end - 1])) end--
+        }
       }
     } else if (f.kind === 'cmd') {
       const args = argsAt(m, f.at + f.len)

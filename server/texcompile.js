@@ -5,6 +5,8 @@
 // (shell_escape f), reading and writing only inside that folder and the TeX tree (openin_any / openout_any p:
 // no absolute paths, no "..", no dot files), an environment with nothing in it but PATH (no API key), a time limit,
 // limits on memory and file size, and at most two runs at once. public/typeset.js checkBody is the wall before it.
+// pdfTeX's own \pdfobj and \pdfximage do not keep to openin_any: checkBody refuses them, and in the container one
+// compile cannot open another's folder through /proc (Dockerfile, "chmod 711").
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
@@ -17,6 +19,7 @@ const TIMEOUT_MS = 20000
 const MAX_PAGES = 40 // a longer PDF is refused: no answer is that long
 const PREVIEW_PAGES = 12
 const PREVIEW_DPI = 110
+const MAX_PDF = 16 * 1024 * 1024 // the pictures of a page may weigh 12 MB together
 
 let available = null
 function texAvailable() {
@@ -68,6 +71,28 @@ function run(cmd, args, { cwd, timeout }) {
   })
 }
 
+// What pdflatex wrote down about its run. A document can fill its log up to the file limit: the first 4 MB and the end
+// are read, and the end is where the page count is.
+const LOG_START = 4 * 1024 * 1024
+const LOG_END = 256 * 1024
+function readTexLog(dir) {
+  try {
+    const fd = fs.openSync(path.join(dir, 'main.log'), 'r')
+    try {
+      const { size } = fs.fstatSync(fd)
+      const part = (from, length) => {
+        const b = Buffer.alloc(length)
+        return b.toString('latin1', 0, fs.readSync(fd, b, 0, length, from))
+      }
+      return size <= LOG_START + LOG_END ? part(0, size) : part(0, LOG_START) + '\n' + part(size - LOG_END, LOG_END)
+    } finally {
+      fs.closeSync(fd)
+    }
+  } catch {
+    return ''
+  }
+}
+
 // an empty folder for one compile, gone when it is done; people take turns
 const inTexFolder = (who, work) =>
   line.run(who, async () => {
@@ -94,13 +119,11 @@ async function compileLatex(document, pictures = [], who = '') {
       if (kind) fs.writeFileSync(path.join(dir, `pic-${n}.${kind}`), p.bytes)
     }
     const r = await run('pdflatex', ['-interaction=nonstopmode', '-halt-on-error', '-no-shell-escape', '-file-line-error', 'main.tex'], { cwd: dir, timeout: TIMEOUT_MS })
-    let log = ''
-    try {
-      log = fs.readFileSync(path.join(dir, 'main.log'), 'latin1')
-    } catch {}
+    const log = readTexLog(dir)
     if (r.timedOut) return { ok: false, error: 'Compiling took too long (over 20 s) and was stopped.', log: log || r.out }
     const pdfFile = path.join(dir, 'main.pdf')
     if (r.code !== 0 || !fs.existsSync(pdfFile)) return { ok: false, error: 'The LaTeX did not compile.', log: log || r.out }
+    if (fs.statSync(pdfFile).size > MAX_PDF) return { ok: false, error: 'The PDF is too large.', log: '' }
     const pageCount = Number((log.match(/Output written on main\.pdf \((\d+) pages?/) || [])[1]) || 1
     if (pageCount > MAX_PAGES) return { ok: false, error: `The PDF has ${pageCount} pages; at most ${MAX_PAGES} are made.`, log: '' }
     const pdf = fs.readFileSync(pdfFile)
@@ -123,4 +146,4 @@ function compiledJson(r) {
 // pictures as JSON carries them: [{ n, data (base64) }] -> [{ n, bytes }]
 const picturesFromJson = (list) => (Array.isArray(list) ? list : []).filter((p) => p && typeof p.data === 'string').map((p) => ({ n: Number(p.n), bytes: Buffer.from(p.data, 'base64') }))
 
-module.exports = { compileLatex, compiledJson, texAvailable, picturesFromJson, inTexFolder, runTex: run }
+module.exports = { compileLatex, compiledJson, texAvailable, picturesFromJson, inTexFolder, runTex: run, readTexLog }

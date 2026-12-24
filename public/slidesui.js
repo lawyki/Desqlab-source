@@ -309,7 +309,7 @@ function paintNotes() {
   }
   const e = madeSlide()?.error
   if (ui.fail && madeSlide()) rows.unshift(['', esc(ui.fail)])
-  if (e?.refused) rows.push(['', 'Desq does not run LaTeX that reads or writes files. The slide shows only its title.'])
+  if (e?.refused) rows.push(['', 'Desq does not run LaTeX that reads or writes files or makes commands out of text. The slide shows only its title.'])
   else if (e?.token?.startsWith('\\')) rows.push([e.token, 'is not a command Desq knows. The slide is made without it.'])
   else if (e?.empty) rows.push(['', 'LaTeX could not make this slide. It shows only its title until its LaTeX is put right.'])
   else if (e) rows.push([e.message, 'LaTeX had trouble with this slide. Look at it before you show it.'])

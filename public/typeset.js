@@ -157,17 +157,37 @@ export function stampOf(task, lang = 'en') {
 
 // ---------------------------------------------------------------- the LaTeX that may be compiled
 // The body is written by Claude (from text a visitor typed) or by hand, so it is checked before pdflatex sees it.
-// pdflatex itself runs with no shell, and may read and write only inside its own empty folder (openin_any and
-// openout_any "p"); this check is the second wall: no reading or writing files, no PDF actions or raw PDF code,
-// no changing what characters mean (the way to spell a forbidden command without writing it), no preamble.
+// pdflatex itself runs with no shell, and \input and \openin reach only its own empty folder (openin_any and
+// openout_any "p"). \pdfobj and \pdfximage do not keep to that rule, so this check is the wall before them: no reading
+// or writing files, no PDF actions or raw PDF code, no changing what characters mean, no preamble. And no command
+// whose name is not written out (\csuse{…}, \begin{…} around a command's name, \string written to a file and read
+// back): that is how a forbidden command is spelled without writing it. The last wall is the container: one person's
+// compile cannot look into another's (Dockerfile, "chmod 711"), and there is nothing secret in it to read.
+// Every pattern here takes time in proportion to the text: no nested repeats.
+const READS = 'input|include|includeonly|InputIfFileExists|IfFileExists|endinput|includegraphics|pgfimage|pgfdeclareimage|pgfuseimage|lstinputlisting|tcbinputlisting|tcbinput|verbatiminput|[BL]?VerbatimInput'
+const FILES = 'openin|openout|read|readline|write|immediate|closein|closeout|newwrite|newread|VerbatimOut|tcbwritetemp|tcbwritetmp'
+const RAW = 'special|pdf[A-Za-z]*|directlua|latelua|luaexec|XeTeX[A-Za-z]*|shipout|output'
+const CODES = 'csname|catcode|lccode|uccode|sfcode|mathcode|delcode|endlinechar|escapechar|newlinechar|scantokens|makeatletter|ExplSyntaxOn|ProvidesExpl(?:Package|File|Class)|everyjob|everypar|everymath|everydisplay|everyeof'
+// makes a command out of its name, or text out of a command (etoolbox, LaTeX's own \UseName). \csc and \csch are maths.
+const NAMES = 'cs[gex]?def|cslet|csletcs|letcs|csuse|cs[gex]?(?:app|pre)to|csundef|cs(?:num|dim|glue|mu)g?def|csexpandonce|csshow|csmeaning|csstring|[A-Za-z]*listcs[A-Za-z]*|UseName|ExpandArgs|x?(?:patch|(?:app|pre)to)cmd|ifpatchable|string|detokenize|meaning'
+const PREAMBLE = 'documentclass|usepackage|RequirePackage(?:WithOptions)?|LoadClass(?:WithOptions)?|NeedsTeXFormat|ProvidesPackage'
+const command = (names) => new RegExp(`\\\\(?:${names})(?![A-Za-z])`)
 export const FORBIDDEN = [
-  [/\\(?:input|include|includeonly|InputIfFileExists|IfFileExists|endinput|includegraphics|lstinputlisting|verbatiminput|[BL]?VerbatimInput)(?![A-Za-z])/, 'reading files'],
-  [/\\(?:openin|openout|read|readline|write|immediate|closein|closeout|newwrite|newread)(?![A-Za-z])/, 'reading or writing files'],
+  [command(READS), 'reading files'],
+  [/\\use(?:tikz|pgfplots)library\s*[{[][^}\]]{0,400}\bexternal\b|(?<![A-Za-z\\])graphics\s{0,9}(?:\[[^\]{}]{0,200}\]\s{0,9})?\{|\b(?:watermark graphics|fill(?: [a-z]+)? image)\s*=/, 'reading files'],
+  [command(FILES), 'reading or writing files'],
   [/\\begin\s*\{\s*filecontents\*?\s*\}/, 'writing files'],
-  [/\\(?:special|pdf[A-Za-z]*|directlua|latelua|luaexec|XeTeX[A-Za-z]*|shipout|output)(?![A-Za-z])/, 'raw PDF code'],
-  [/\\(?:csname|catcode|lccode|uccode|sfcode|mathcode|delcode|endlinechar|escapechar|newlinechar|scantokens|makeatletter|ExplSyntaxOn|everyjob|everypar|everymath|everydisplay|everyeof)(?![A-Za-z])/, 'changing how LaTeX reads'],
+  [command(RAW), 'raw PDF code'],
+  [command(CODES), 'changing how LaTeX reads'],
   [/\^\^/, 'character codes (^^)'],
-  [/\\(?:documentclass|usepackage|RequirePackage|LoadClass|NeedsTeXFormat|ProvidesPackage)(?![A-Za-z])|\\(?:begin|end)\s*\{\s*document\s*\}/, 'a preamble (Desq writes its own)'],
+  // fancyvrb: another character than \ to begin a command with. \\\{\} is the usual setting, and changes nothing.
+  [/commandchars(?!\s{0,9}=\s{0,9}\{?\s{0,9}\\\\\\\{\\\})/, 'changing how LaTeX reads'],
+  [command(NAMES), 'commands made from a name'],
+  [/\/\.is if(?![A-Za-z])/, 'commands made from a name'],
+  // \begin{name} runs \name
+  [new RegExp(`\\\\begin\\s*\\{\\s*(?:${[READS, FILES, RAW, CODES, NAMES, PREAMBLE, 'begin|end'].join('|')})\\*?\\s*\\}`), 'commands run as an environment'],
+  [/\\begin(?![A-Za-z])(?!\s*\{[^\\{}#~%$&^_:@\n]{1,60}\})/, 'an environment without a plain name'],
+  [new RegExp(`\\\\(?:${PREAMBLE})(?![A-Za-z])|\\\\(?:begin|end)\\s*\\{\\s*document\\s*\\}`), 'a preamble (Desq writes its own)'],
 ]
 // null when the body may be compiled, otherwise why not
 export function checkBody(body) {

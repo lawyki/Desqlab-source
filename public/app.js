@@ -9672,7 +9672,7 @@ function paletteSettings(scope = 'palette') {
   return sections
 }
 // every look-and-feel choice of this browser back to the default (not the notebook, not the sign-in)
-const PREF_KEYS = ['desq-theme', 'desq-size', 'desq-viz-look', 'desq-viz-look-lock', 'desq-viz-gpu', 'desq-lang', 'desq-motion', 'desq-double-space', 'desq-free-scroll', 'desq-templates', 'desq-latex-source', 'desq-source-side', 'desq-sidebar', 'desq-goal', 'desq-formula-open', 'desq-nudges', 'desq-nudges-quiet', 'desq-tutor', 'desq-tutor-course', 'desq-tutor-at', 'desq-tutor-big', 'desq-tutor-bar']
+const PREF_KEYS = ['desq-theme', 'desq-size', 'desq-viz-look', 'desq-viz-look-lock', 'desq-viz-gpu', 'desq-viz-advanced', 'desq-lang', 'desq-motion', 'desq-double-space', 'desq-free-scroll', 'desq-templates', 'desq-latex-source', 'desq-source-side', 'desq-sidebar', 'desq-goal', 'desq-formula-open', 'desq-nudges', 'desq-nudges-quiet', 'desq-tutor', 'desq-tutor-course', 'desq-tutor-at', 'desq-tutor-big', 'desq-tutor-bar']
 function resetPrefs() {
   if (!confirm('Reset the settings of this browser? Theme, language, writing and layout choices go back to the defaults. Your tasks stay as they are.')) return
   for (const k of PREF_KEYS) setPref(k, '')

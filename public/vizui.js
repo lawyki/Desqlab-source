@@ -28,6 +28,26 @@ const EXAMPLES = {
   // grid: the grid an example is best seen with (round: circles about 0 and rays), r: the half-height of the left view
   planes: [{ src: 'z^2' }, { src: '1/z', grid: 'round', r: 2.45 }, { src: 'e^z' }, { src: '(z - 1/2)/(1 - z/2)', grid: 'round', r: 1.3, wr: 1.3 }, { src: 'z + 1/z', grid: 'round', r: 2.45 }, { src: 'sin z' }],
 }
+// The examples of the Advanced mode, in place of the first ones. cx, cy: where the picture is centred; note: what to
+// look for, shown while the example is on.
+const ADVANCED = {
+  phase: [
+    { src: 'ζ(z)', cx: -4, cy: 14, r: 18, note: 'The zeros stacked above $\\frac{1}{2}$ are the ones the Riemann hypothesis is about.' },
+    { src: 'Γ(z)', cx: -1, r: 5, note: 'A pole at $0$, $-1$, $-2$ and so on, and not a single zero.' },
+    { src: '℘(z)', r: 1.6, note: 'One tile, repeated for ever to the right and upwards.' },
+    { src: 'e^(1/z)', r: 0.6, note: 'Closer to $0$ it runs through almost every value, again and again.' },
+    { src: 'sum(k = 0..∞, z^(2^k))', r: 1.15, note: 'The unit circle is a wall: this function cannot be continued past it anywhere.' },
+    { src: 'prod(k = 1..∞, 1 − z^k)', r: 1.15, note: 'The factor $1 - z^k$ puts $k$ zeros on the unit circle. Together they fill it.' },
+  ],
+  planes: [
+    { src: 'sum(k = 1..∞, 1 / k^z)' },
+    { src: 'Γ(z)', note: 'It turns factorials into a function of every $z$: $\\Gamma(z + 1) = z!$' },
+    { src: 'W(z)', wr: 2.6, note: 'It undoes $w e^w$. The grid tears open along the cut on the negative real axis.' },
+    { src: 'erf(z)', wr: 3, note: 'The area under the bell curve $e^{-z^2}$, carried over to complex numbers.' },
+    { src: '℘(z)', r: 0.6, wr: 14, at: { x: 0.25, y: 0.2 }, note: 'The grid is one tile, and $\\wp$ spreads it over the whole plane twice.' },
+    { src: 'sum(k = 0..4, z^k / k!)', note: 'The first five terms of $e^z$. Raise the $4$ and watch the grid close in on $e^z$.' },
+  ],
+}
 const DEFAULTS = { tab: 'planes', phase: { src: '(z^2 - 1)/(z^2 + 1)', bands: true, lines: true }, planes: { src: 'z^2', t: 1, grid: 'square' } }
 const PHASE_HOME = { x: 0.5, y: 1.2 } // where the points stand while nobody moves them
 const PLANES_HOME = { x: 1, y: 0.75 }
@@ -77,15 +97,20 @@ export const tickTex = (v, step) => (step >= 0.5 ? numTex(v) : C.fmtNum(v, clamp
 // The same mark on the imaginary axis: i, not 1i
 export const tickTexI = (v, step) => { const s = tickTex(v, step); return s === '1' ? 'i' : s === '-1' || s === '−1' ? '-i' : s + 'i' }
 const ORDER = { 2: 'double', 3: 'triple' }
-function points(list, r, number) {
+// a long list shows the ones nearest to the middle of the picture, and says how many more there are
+const LISTED = 8
+function points(list, view, number, more) {
+  const { r } = view
   if (!list) return '…'
   if (!list.length) return 'none in view'
   if (list.length >= 40) return 'more than fit here'
   const places = Math.max(3, placesFor(r))
-  return list.map((p) => number(complexTex(p.re, p.im, places)) + (p.order > 1 ? ` (${ORDER[p.order] || 'order ' + p.order})` : '')).join(', ')
+  const far = (p) => Math.hypot(p.re - view.cx, p.im - view.cy)
+  const some = list.length <= LISTED + 1 ? list : [...list].sort((a, b) => far(a) - far(b)).slice(0, LISTED).sort((a, b) => a.re - b.re || a.im - b.im)
+  return some.map((p) => number(complexTex(p.re, p.im, places)) + (p.order > 1 ? ` (${ORDER[p.order] || 'order ' + p.order})` : '')).join(', ') + (some.length < list.length ? more(list.length - some.length) : '')
 }
-const pointsText = (list, r) => points(list, r, mathText)
-const pointsHtml = (list, r) => points(list, r, mathHtml)
+const pointsText = (list, view) => points(list, view, mathText, (n) => ` and ${n} more`)
+const pointsHtml = (list, view) => points(list, view, mathHtml, (n) => ` <span>and ${n} more</span>`)
 
 // ---------------------------------------------------------------- the formula field (every view has one)
 // Two ways to write: Editor (the formula editor of the answers: what you type is drawn as you type it) and LaTeX
@@ -110,6 +135,32 @@ const TEX_KEYS = [
   ['\\sin', '\\sin ', 5],
   ['\\cos', '\\cos ', 5],
 ]
+// the second row of keys, in the Advanced mode
+const MORE_KEYS = [
+  ['\\sum', '\\sum_{k=1}^{\\infty}', 18],
+  ['\\prod', '\\prod_{k=1}^{\\infty}', 19],
+  ['\\infty', '\\infty ', 7],
+  ['k!', 'k!', 2],
+  ['\\zeta', '\\zeta (z)', 9],
+  ['\\Gamma', '\\Gamma (z)', 10],
+]
+// Advanced: other examples and more keys, for every formula field that has them (Two planes and Phase portrait). What
+// a field can read is the same in both modes.
+const ADV_KEY = 'desq-viz-advanced'
+const advanced = { on: (() => {
+  try {
+    return localStorage.getItem(ADV_KEY) === '1'
+  } catch (e) {
+    return false
+  }
+})(), boxes: new Set() }
+function setAdvanced(on) {
+  advanced.on = on
+  try {
+    localStorage.setItem(ADV_KEY, on ? '1' : '0')
+  } catch (e) {}
+  for (const paint of advanced.boxes) paint()
+}
 // what a key asks of the formula editor: a command that takes the selection in, or leaves its box empty to type in
 const KEY_CMDS = [[/^\\frac/, '\\frac'], [/^\\sqrt/, '\\sqrt'], [/^\\left\|/, '|'], [/^\\overline/, '\\overline']]
 function pressKey(mf, put) {
@@ -134,7 +185,9 @@ const texOf = (tree) => C.toTex(tree).replace(/\\left\(/g, '(').replace(/\\right
 
 // { el, set(src), value(), tree() }; onChange(fn, tree, src, extra) is called for every formula that could be read.
 // read(src) -> tree (C.parse by default); prefix: what stands before the field ('f(z) =')
-export function formulaBox({ id, examples = [], formulaSrc, onChange, read: readTree = (s) => C.parse(s), prefix = 'f(z) =', label = 'f(z), a formula in z', exampleText = null, keys = TEX_KEYS, hint = '', names = null }) {
+export function formulaBox({ id, examples: first = [], more = [], formulaSrc, onChange, read: readTree = (s) => C.parse(s), prefix = 'f(z) =', label = 'f(z), a formula in z', exampleText = null, keys: firstKeys = TEX_KEYS, hint = '', names = null }) {
+  const examples = [...first, ...more]
+  const keys = more.length ? [...firstKeys, ...MORE_KEYS] : firstKeys
   // names: how z and c are shown ({ z: 'x', c: 'r' } for a sequence on the real line)
   const asTex = (t) => (names ? C.named(names, () => C.toTex(t)) : C.toTex(t))
   const asTexField = (t) => (names ? C.named(names, () => texOf(t)) : texOf(t))
@@ -144,9 +197,10 @@ export function formulaBox({ id, examples = [], formulaSrc, onChange, read: read
       <label class="viz-field" for="${id}"><span class="viz-fz" aria-hidden="true">${mathHtml(prefix)}</span><span class="viz-mqbox"><span class="viz-mq"></span><img class="viz-set" alt="" /></span><input id="${id}" type="text" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="${esc(label)}" aria-describedby="${id}-say" /></label>
       <div class="seg viz-mode" role="group" aria-label="Write the formula as"><button type="button" data-mode="plain" title="The formula editor, as in an answer: z^2 turns into a power, / into a fraction">Editor</button><button type="button" data-mode="tex" title="LaTeX: \\frac{z^2-1}{z^2+1}">LaTeX</button></div>
     </div>
-    <div class="viz-keys-tex" role="group" aria-label="LaTeX commands" hidden>${keys.map((k, i) => `<button type="button" class="viz-key" data-key="${i}" title="${esc(k[1].trim())}" aria-label="Insert ${esc(k[1].trim())}"><img alt="" src="${esc(formulaSrc(k[0]))}" /></button>`).join('')}</div>
+    <div class="viz-keys-tex" role="group" aria-label="LaTeX commands" hidden>${keys.map((k, i) => `<button type="button" class="viz-key${i < firstKeys.length ? '' : ' more'}" data-key="${i}" title="${esc(k[1].trim())}" aria-label="Insert ${esc(k[1].trim())}"><img alt="" src="${esc(formulaSrc(k[0]))}" /></button>`).join('')}</div>
     <div class="viz-say" id="${id}-say" role="status"></div>
-    ${examples.length ? `<div class="viz-chips" role="group" aria-label="Examples">${examples.map((e, i) => `<button type="button" class="viz-chip" data-ex="${i}" ${exampleText ? `>${esc(exampleText(e))}` : `aria-label="${esc(asText(readTree(e.src)))}"><img alt="${esc(asText(readTree(e.src)))}" src="${esc(formulaSrc(asTex(readTree(e.src))))}" />`}</button>`).join('')}</div>` : ''}
+    <p class="viz-hint viz-note" hidden></p>
+    ${examples.length ? `<div class="viz-chips" role="group" aria-label="Examples">${examples.map((e, i) => `<button type="button" class="viz-chip${i < first.length ? '' : ' more'}" data-ex="${i}" ${exampleText ? `>${esc(exampleText(e))}` : `aria-label="${esc(asText(readTree(e.src)))}"><img alt="${esc(asText(readTree(e.src)))}" src="${esc(formulaSrc(asTex(readTree(e.src))))}" />`}</button>`).join('')}</div>` : ''}
     ${hint ? richTag(hint, 'p', 'class="viz-hint viz-fhint"') : ''}
   </div>`)
   const input = el.querySelector('input')
@@ -160,8 +214,9 @@ export function formulaBox({ id, examples = [], formulaSrc, onChange, read: read
     try {
       mf = MQ.MathField(mqHost, {
         spaceBehavesLikeTab: false,
-        autoCommands: 'pi sqrt',
-        autoOperatorNames: 'sin cos tan cot sinh cosh tanh ln log exp arg Re Im Log',
+        autoCommands: 'pi sqrt sum prod infty zeta Gamma wp',
+        sumStartsWithNEquals: false,
+        autoOperatorNames: 'sin cos tan cot sinh cosh tanh ln log exp arg Re Im Log erf',
         handlers: { edit: () => editorOn() && writing() && typed(), enter: () => mf.blur() },
       })
     } catch (e) {
@@ -281,12 +336,16 @@ export function formulaBox({ id, examples = [], formulaSrc, onChange, read: read
   let lastTex = null
   let tree = null
   let late = 0 // an unfinished formula says what is missing only after a pause, not between two keys
-  const wrong = (message) => {
+  const note = el.querySelector('.viz-note')
+  let mended = null // a formula that is one change away from being read: { tree, v }
+  const wrong = (message, e = null) => {
     clearTimeout(late)
     late = 0
     el.classList.add('bad')
     input.setAttribute('aria-invalid', 'true')
-    say.innerHTML = richTag(message, 'span', 'class="viz-err"')
+    mended = e?.fix || null
+    note.hidden = true
+    say.innerHTML = richTag(message, 'span', 'class="viz-err"') + (mended ? `<button type="button" class="viz-chip viz-fix">${richTag(`Start at $${e.start} = 1$`)}</button>` : '')
     lastTex = null
     if (mf) rest()
   }
@@ -300,8 +359,8 @@ export function formulaBox({ id, examples = [], formulaSrc, onChange, read: read
       t = readTree(unwrap(src))
     } catch (e) {
       if (!(e instanceof C.FormulaError)) throw e
-      if (editorOn() && writing() && !el.classList.contains('bad')) late = setTimeout(wrong, 900, e.message)
-      else wrong(e.message)
+      if (editorOn() && writing() && !el.classList.contains('bad')) late = setTimeout(wrong, 900, e.message, e)
+      else wrong(e.message, e)
       return
     }
     tree = t
@@ -320,15 +379,26 @@ export function formulaBox({ id, examples = [], formulaSrc, onChange, read: read
       say.querySelector('img').addEventListener('error', (ev) => ev.target.replaceWith(frag(`<span class="viz-textf">${esc(text)}</span>`)))
     }
     const norm = C.toText(t)
+    let about = ''
     el.querySelectorAll('.viz-chip[data-ex]').forEach((b, i) => {
       let same = false
       try {
         same = C.toText(readTree(examples[i].src)) === norm
       } catch (e) {}
       b.setAttribute('aria-pressed', String(same))
+      if (same) about ||= examples[i].note || ''
     })
+    about ||= drawnAs(t)
+    note.hidden = !about
+    if (about) setRich(note, about)
     onChange(C.compile(t), t, src, extra)
   }
+  say.addEventListener('mousedown', (e) => e.target.closest('.viz-fix') && e.preventDefault())
+  say.addEventListener('click', (e) => {
+    if (!e.target.closest('.viz-fix') || !mended) return
+    if (writing()) mf.blur()
+    box.set(asTexField(mended))
+  })
   // the field in the way of writing that is on: a formula that reads is turned over, one that doesn't is left
   const shown = (src) => {
     if (!texMode.on) {
@@ -441,7 +511,19 @@ export function formulaBox({ id, examples = [], formulaSrc, onChange, read: read
     box.set(ex.src, { example: ex })
   })
   paintMode()
+  if (more.length) {
+    const paint = () => el.classList.toggle('adv', advanced.on)
+    advanced.boxes.add(paint)
+    paint()
+  }
   return box
+}
+// what to say under a formula with an endless sum: where the picture shows more than the sum, or less
+function drawnAs(tree) {
+  const n = C.noteOf(tree)
+  if (!n) return ''
+  if (n.kind === 'endless') return n.sum ? 'Blank where the sum does not converge.' : 'Blank where the product does not converge.'
+  return n.s === 'z' ? 'The sum converges only where $\\operatorname{Re} z > 1$. The rest of the picture is its continuation, $\\zeta(z)$.' : 'Where the sum does not converge, the picture shows its continuation with $\\zeta$.'
 }
 
 // ---------------------------------------------------------------- pointers on a plane
@@ -1033,7 +1115,7 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
         <button type="button" role="tab" id="viz-tab-series" data-viz-tab="series" aria-controls="viz-series">Series</button>
         <button type="button" role="tab" id="viz-tab-phase" data-viz-tab="phase" aria-controls="viz-phase">Phase portrait</button>
       </div>
-      <div class="viz-lookbox"><span data-slot="look"></span></div>
+      <div class="viz-lookbox"><div class="seg viz-adv" role="group" aria-label="Formulas"><button type="button" data-adv="0">Basic</button><button type="button" data-adv="1" title="Sums, products and special functions">Advanced</button></div><span data-slot="look"></span></div>
     </div>
     <section class="viz viz-phase" id="viz-phase" role="tabpanel" aria-labelledby="viz-tab-phase" hidden>
       <div class="viz-fig">
@@ -1126,6 +1208,14 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
   }
   looked()
   host.querySelector('[data-slot="look"]').replaceWith(lookSwitch())
+  const advSwitch = host.querySelector('.viz-adv')
+  const paintAdv = () => advSwitch.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.adv === '1') === advanced.on)))
+  advanced.boxes.add(paintAdv)
+  paintAdv()
+  advSwitch.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-adv]')
+    if (b) setAdvanced(b.dataset.adv === '1')
+  })
   let col = screenColours(host)
 
   // ------------------------------------------------ phase portrait
@@ -1137,7 +1227,8 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
     fn: null,
     tree: null,
     view: { cx: 0, cy: 0, r: 2.4 },
-    home: 2.4,
+    home: { cx: 0, cy: 0, r: 2.4 },
+    ms: 0, // how long one point of this function takes
     probe: { ...PHASE_HOME },
     zp: null,
     snap: null,
@@ -1173,19 +1264,23 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
   // it now belongs (so a zoom or a drag never shows a blank or a blur first)
   function phaseBackdrop(ctx, W) {
     const lut = lutFor(col.dark)
-    const w = Math.max(48, Math.round(W / 5))
+    // (a function that takes long is drawn coarser, so that moving stays smooth)
+    const w = clamp(Math.round(Math.sqrt(26 / ph.ms)), 48, Math.max(48, Math.round(W / 5)))
+    const t0 = performance.now()
     ph.low.width = ph.low.height = w
     // Night has its light in the lines, so its quick picture keeps them (soft at this size)
     ph.low.getContext('2d').putImageData(phaseRows(ph.fn, ph.view, w, 0, w, lut, { bands: ph.bands, lines: col.dark && ph.lines, night: col.dark, k: w / W }, ph.buf), 0, 0)
+    ph.ms = 0.5 * ph.ms + (0.5 * (performance.now() - t0)) / (w * w)
     ctx.imageSmoothingEnabled = true
     ctx.imageSmoothingQuality = 'high'
+    ctx.clearRect(0, 0, W, W) // (where the function has no value the picture is empty)
     ctx.drawImage(ph.low, 0, 0, W, W)
     drawSnap(ctx, ph.snap, ph.view, W)
   }
   // a step of a zoom or a drag: only the quick picture (the sharp one waits until the view rests)
   function phaseFrame() {
     if (!shown || tab !== 'phase' || !ph.fn) return
-    const f = fitCanvas(ph.base, 2.2e6, 2)
+    const f = fitCanvas(ph.base, ph.fn.cost > 60 ? 7e5 : 2.2e6, 2)
     if (!f) return
     host.dataset.vizJob = String(++ph.job)
     phaseBackdrop(ph.base.getContext('2d'), f.w)
@@ -1194,7 +1289,7 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
   // the quick picture now; the sharp one in slices, so typing, dragging and zooming never wait for it
   function phaseDraw({ sharpSoon = true } = {}) {
     if (!shown || tab !== 'phase' || !ph.fn) return
-    const f = fitCanvas(ph.base, 2.2e6, 2) // two samples a side even on a plain screen, so band edges are not jagged
+    const f = fitCanvas(ph.base, ph.fn.cost > 60 ? 7e5 : 2.2e6, 2) // two samples a side even on a plain screen, so band edges are not jagged
     if (!f) return
     const job = ++ph.job
     host.dataset.vizJob = String(job) // with vizSharp below: the tests see when the sharp picture of the last change is up
@@ -1212,7 +1307,7 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
     const nctx = next.getContext('2d')
     const sharp = () => {
       let row = 0
-      const rows = Math.max(8, Math.round(60000 / W))
+      const rows = clamp(Math.round(Math.min(60000, 10 / ph.ms) / W), 2, W)
       const slice = () => {
         if (job !== ph.job) return
         const t0 = performance.now()
@@ -1224,6 +1319,9 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
         if (row < W) requestAnimationFrame(slice)
         else
           fadeIn(ctx, next, W, W, () => {
+            // the quick picture under it goes: it would show where the sharp one is empty
+            ctx.clearRect(0, 0, W, W)
+            ctx.drawImage(next, 0, 0)
             ph.snap = takeSnap(ph.base, view, ph.snap)
             host.dataset.vizSharp = String(job)
           }, () => job === ph.job)
@@ -1237,9 +1335,9 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
     ph.zpTimer = setTimeout(() => {
       if (job !== ph.job) return
       ph.zp = C.findZerosPoles(ph.fn, ph.view)
-      pr('zeros').innerHTML = pointsHtml(ph.zp.zeros, ph.view.r)
-      pr('poles').innerHTML = pointsHtml(ph.zp.poles, ph.view.r)
-      ph.over.setAttribute('aria-label', `Phase portrait of f(z) = ${C.toText(ph.tree)}. Zeros: ${pointsText(ph.zp.zeros, ph.view.r)}. Poles: ${pointsText(ph.zp.poles, ph.view.r)}. Arrow keys move the point, plus and minus zoom, 0 resets the view.`)
+      pr('zeros').innerHTML = pointsHtml(ph.zp.zeros, ph.view)
+      pr('poles').innerHTML = pointsHtml(ph.zp.poles, ph.view)
+      ph.over.setAttribute('aria-label', `Phase portrait of f(z) = ${C.toText(ph.tree)}. Zeros: ${pointsText(ph.zp.zeros, ph.view)}. Poles: ${pointsText(ph.zp.poles, ph.view)}. Arrow keys move the point, plus and minus zoom, 0 resets the view.`)
       phaseOver()
     }, sharpSoon ? 30 : 160)
   }
@@ -1283,7 +1381,7 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
     },
   })
   const phaseZoom = (factor, at) => phaseGlide.zoom(factor, at)
-  const phaseHome = () => phaseGlide.to({ cx: 0, cy: 0, r: ph.home })
+  const phaseHome = () => phaseGlide.to({ ...ph.home })
   let panRest = 0
   attachPlane(ph.over, {
     reading: (on) => {
@@ -1379,7 +1477,15 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
     const cv = document.createElement('canvas')
     cv.width = cv.height = S
     const ctx = cv.getContext('2d')
-    ctx.putImageData(phaseRows(ph.fn, ph.view, S, 0, S, lutFor(night), { bands: ph.bands, lines: ph.lines, k: S / 600, night }, {}), 0, 0)
+    ctx.fillStyle = cols.panel // under the points where the function has no value
+    ctx.fillRect(0, 0, S, S)
+    // a function that takes long is worked out with fewer points and drawn up to size, so the page never stalls
+    const n = clamp(Math.round(Math.sqrt(1500 / ph.ms)), 360, S)
+    const pic = document.createElement('canvas')
+    pic.width = pic.height = n
+    pic.getContext('2d').putImageData(phaseRows(ph.fn, ph.view, n, 0, n, lutFor(night), { bands: ph.bands, lines: ph.lines, k: n / 600, night }, {}), 0, 0)
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(pic, 0, 0, S, S)
     const top = document.createElement('canvas')
     top.width = top.height = S
     phaseOverlay(top.getContext('2d'), S, S / 600, ph.view, cols, { zp: ph.zp || C.findZerosPoles(ph.fn, ph.view), label })
@@ -1392,20 +1498,23 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
     if (a === 'copy') copyPicture(phasePicture(), toast)
     else pickMenu(e.target.closest('[data-a]'), SAVE_LOOKS, (look) => savePicture(phasePicture(look), fileName(look === 'paper' ? 'phase' : `phase-${look}`, ph.tree)))
   })
+  const homeOf = (ex) => ({ cx: ex?.cx || 0, cy: ex?.cy || 0, r: ex?.r || 2.4 })
   const phaseBox = formulaBox({
     id: 'viz-f-phase',
     examples: EXAMPLES.phase,
+    more: ADVANCED.phase,
     formulaSrc,
     onChange: (fn, tree, src, extra) => {
       ph.fn = fn
       ph.tree = tree
+      ph.ms = 4e-5 * fn.cost
       ph.src = src
       ph.zp = null
       ph.snap = null
       phaseGlide.stop()
       if (extra?.example) {
-        ph.home = extra.example.r
-        ph.view = { cx: 0, cy: 0, r: ph.home }
+        ph.home = homeOf(extra.example)
+        ph.view = { ...ph.home }
         ph.probe = { ...PHASE_HOME }
       }
       pr('zeros').textContent = pr('poles').textContent = '…'
@@ -1415,8 +1524,8 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
     },
   })
   pEl.querySelector('[data-slot="formula"]').replaceWith(phaseBox.el)
-  ph.home = EXAMPLES.phase.find((e) => e.src === ph.src)?.r || 2.4
-  ph.view.r = ph.home
+  ph.home = homeOf([...EXAMPLES.phase, ...ADVANCED.phase].find((e) => e.src === ph.src))
+  ph.view = { ...ph.home }
 
   // ------------------------------------------------ two planes
   const qEl = host.querySelector('#viz-planes')
@@ -1477,8 +1586,9 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
   const bend = (x, y, fx, fy, mx, my, n) => {
     const t = pl.t
     for (let j = 0; j < n; j++) {
-      mx[j] = x[j] + t * (fx[j] - x[j])
-      my[j] = y[j] + t * (fy[j] - y[j])
+      // (a point without a value is on the plain grid, and gone as soon as the grid bends)
+      mx[j] = t === 0 ? x[j] : x[j] + t * (fx[j] - x[j])
+      my[j] = t === 0 ? y[j] : y[j] + t * (fy[j] - y[j])
     }
   }
   // a new formula: for a moment every dot travels from where the old f put it to where the new one does
@@ -1505,6 +1615,7 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
       const m = pl.morph
       const t = pl.t
       for (let j = 0; j < d.n; j++) {
+        if (!Number.isFinite(m.re[j])) continue
         pl.img.mx[j] += left * (d.x[j] + t * (m.re[j] - d.x[j]) - pl.img.mx[j])
         pl.img.my[j] += left * (d.y[j] + t * (m.im[j] - d.y[j]) - pl.img.my[j])
       }
@@ -1515,7 +1626,7 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
         c.my[j] += left * (c.y[j] + t * (ofy[j] - c.y[j]) - c.my[j])
       }
       const ow = m.fn.at(pl.probe.x, pl.probe.y)
-      w = [w[0] + left * (ow[0] - w[0]), w[1] + left * (ow[1] - w[1])]
+      if (Number.isFinite(ow[0])) w = [w[0] + left * (ow[0] - w[0]), w[1] + left * (ow[1] - w[1])]
     }
     drawPlane(ctxZ, W, H, k, pl.zv, colours, { px: d.x, py: d.y, kind: d.kind, n: d.n, circle: { x: c.x, y: c.y, n: c.n }, centre: [pl.probe.x, pl.probe.y], clear })
     drawPlane(ctxW, W, H, k, rightView(), colours, { px: pl.img.mx, py: pl.img.my, kind: d.kind, n: d.n, circle: { x: c.mx, y: c.my, n: c.n }, centre: [pl.probe.x + pl.t * (w[0] - pl.probe.x), pl.probe.y + pl.t * (w[1] - pl.probe.y)], clear, ox })
@@ -1699,6 +1810,7 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
   const planesBox = formulaBox({
     id: 'viz-f-planes',
     examples: EXAMPLES.planes,
+    more: ADVANCED.planes,
     formulaSrc,
     onChange: (fn, tree, src, extra) => {
       const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -1716,7 +1828,7 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
         pl.wr = ex.wr || 4.4
         pl.grid = ex.grid || 'square'
         // the point starts where its picture stays in sight: inside the unit disc for the round examples
-        pl.home = ex.grid === 'round' ? { x: 0.42 * pl.zv.r, y: 0.3 * pl.zv.r } : PLANES_HOME
+        pl.home = ex.at || (ex.grid === 'round' ? { x: 0.42 * pl.zv.r, y: 0.3 * pl.zv.r } : PLANES_HOME)
         pl.probe = { ...pl.home }
         gridShown()
       }
@@ -1763,6 +1875,7 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
       b.setAttribute('aria-selected', String(on))
       b.tabIndex = on ? 0 : -1
     })
+    advSwitch.hidden = tab !== 'phase' && tab !== 'planes' // the other tabs have no such formulas
     pEl.hidden = tab !== 'phase'
     qEl.hidden = tab !== 'planes'
     iEl.hidden = tab !== 'iter'

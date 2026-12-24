@@ -8,7 +8,11 @@
 //   findZerosPoles(fn, view)       -> { zeros: [{ re, im, order }], poles: [...] }
 //
 // What a formula may hold: numbers (0.5 or 0,5), z, i, e, pi; + - * / ^ and brackets; products written side by side
-// (2z, iz, z(z + 1)); sin cos tan sinh cosh tanh exp ln log (= ln) lg sqrt abs arg Re Im conj; |z| and \overline{z}.
+// (2z, iz, z(z + 1)); sin cos tan sinh cosh tanh exp ln log (= ln) lg sqrt abs arg Re Im conj; |z| and \overline{z};
+// k! and z!; ζ Γ ℘ W erf (public/special.js); sums and products, \sum_{k=1}^{\infty} \frac{1}{k^z} or, on one line,
+// sum(k = 1..∞, 1 / k^z), with the letters k n m j p for what is counted.
+
+import * as S from './special.js'
 
 export class FormulaError extends Error {
   constructor(message, at) {
@@ -19,18 +23,26 @@ export class FormulaError extends Error {
 }
 
 // ---------------------------------------------------------------- reading
-const FUNCS = ['sinh', 'cosh', 'tanh', 'sqrt', 'conj', 'sin', 'cos', 'tan', 'exp', 'abs', 'arg', 'log', 'ln', 'lg', 're', 'im']
+const FUNCS = ['zeta', 'gamma', 'erf', 'wp', 'sinh', 'cosh', 'tanh', 'sqrt', 'conj', 'sin', 'cos', 'tan', 'exp', 'abs', 'arg', 'log', 'ln', 'lg', 're', 'im']
 const NAMES = [...FUNCS, 'pi', 'z', 'i', 'e']
 const NAMES_C = [...NAMES, 'c']
+// what a sum or a product may count with; these letters are read only in a formula that has one
+const INDEX = ['k', 'n', 'm', 'j', 'p']
+const BIG = /\\(?:sum|prod)(?![a-zA-Z])|∑|∏|Σ|Π|(?:sum|prod)\s*\(/
+const SIGNS = { ζ: 'zeta', Γ: 'gamma', '℘': 'wp', '√': 'sqrt' }
+// functions that are always written with brackets: ζ(z), W(z)
+const CALLED = new Set(['zeta', 'gamma', 'wp', 'lambert', 'erf'])
 const SUPER = { '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4', '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9', '⁻': '-', 'ⁿ': 'n' }
 // LaTeX commands that only space or size things
 const SKIP = new Set(['left', 'right', 'big', 'Big', 'bigl', 'bigr', 'Bigl', 'Bigr', 'displaystyle', 'textstyle', 'quad', 'qquad', 'limits', 'nolimits'])
-const CMD_FUNC = { sin: 'sin', cos: 'cos', tan: 'tan', sinh: 'sinh', cosh: 'cosh', tanh: 'tanh', exp: 'exp', ln: 'ln', log: 'log', lg: 'lg', arg: 'arg', Re: 're', Im: 'im', operatornameRe: 're' }
+const CMD_FUNC = { sin: 'sin', cos: 'cos', tan: 'tan', sinh: 'sinh', cosh: 'cosh', tanh: 'tanh', exp: 'exp', ln: 'ln', log: 'log', lg: 'lg', arg: 'arg', Re: 're', Im: 'im', zeta: 'zeta', Gamma: 'gamma', wp: 'wp', erf: 'erf' }
 
 // the text as a list of tokens: { k, v?, at }
 //   k: num | name (z i e pi) | fn | op (+ - * / ^) | ( | ) | bar | lbar | rbar | frac | root | over
 function tokens(src, names = NAMES) {
   const s = String(src ?? '')
+  const big = BIG.test(s)
+  if (big) names = [...FUNCS, 'sum', 'prod', ...names.filter((n) => !FUNCS.includes(n)), ...INDEX]
   const out = []
   let i = 0
   const push = (k, v, at) => out.push({ k, v, at })
@@ -38,13 +50,17 @@ function tokens(src, names = NAMES) {
   const letters = (run, at) => {
     let j = 0
     while (j < run.length) {
+      if (run[j] === 'W') {
+        push('fn', 'lambert', at + j++)
+        continue
+      }
       const rest = run.slice(j).toLowerCase()
       const name = names.find((n) => rest.startsWith(n))
       if (!name) {
         const ch = run[j]
         throw new FormulaError(ch.toLowerCase() === 'x' ? 'The variable here is z, not x.' : `I can't read “${ch}” here. ${names.includes('c') ? 'The letters here are z and c.' : 'The variable is z.'}`, at + j)
       }
-      push(FUNCS.includes(name) ? 'fn' : 'name', name, at + j)
+      push(FUNCS.includes(name) ? 'fn' : name === 'sum' || name === 'prod' ? 'big' : 'name', name, at + j)
       j += name.length
     }
   }
@@ -52,6 +68,12 @@ function tokens(src, names = NAMES) {
     const ch = s[i]
     const at = i
     if (/\s/.test(ch) || ch === '​' || ch === ' ') {
+      i++
+    } else if (big && (s.startsWith('..', i) || ch === '…')) {
+      while (s[i] === '.' || s[i] === '…') i++
+      push('dots', null, at)
+    } else if (big && ch === ',' && !(/[0-9]/.test(s[i - 1] || '') && /[0-9]/.test(s[i + 1] || ''))) {
+      push('comma', null, at)
       i++
     } else if (/[0-9]/.test(ch) || ((ch === '.' || ch === ',') && /[0-9]/.test(s[i + 1] || ''))) {
       // a number; a comma between digits is a decimal comma ("{,}" is how LaTeX writes it)
@@ -75,6 +97,8 @@ function tokens(src, names = NAMES) {
       else if (cmd === 'sqrt') push('root', null, at)
       else if (cmd === 'overline' || cmd === 'bar') push('over', null, at)
       else if (cmd === 'pi') push('name', 'pi', at)
+      else if (cmd === 'sum' || cmd === 'prod') push('big', cmd, at)
+      else if (cmd === 'infty') push('inf', null, at)
       else if (cmd === 'lvert') push('lbar', null, at)
       else if (cmd === 'rvert') push('rbar', null, at)
       else if (cmd === 'vert' || cmd === 'mid' || cmd === '|') push('bar', null, at)
@@ -114,8 +138,24 @@ function tokens(src, names = NAMES) {
     } else if (ch === 'π') {
       push('name', 'pi', at)
       i++
-    } else if (ch === '√') {
-      push('fn', 'sqrt', at)
+    } else if (SIGNS[ch]) {
+      push('fn', SIGNS[ch], at)
+      i++
+    } else if ('∑∏ΣΠ'.includes(ch)) {
+      push('big', ch === '∑' || ch === 'Σ' ? 'sum' : 'prod', at)
+      i++
+    } else if (ch === '∞') {
+      push('inf', null, at)
+      i++
+    } else if (ch === '!') {
+      push('fact', null, at)
+      i++
+    } else if (big && (ch === '_' || ch === '=')) {
+      push(ch === '_' ? 'sub' : 'eq', null, at)
+      i++
+    } else if (ch === 'ᶻ' || ch === 'ⁱ') {
+      push('op', '^', at)
+      push('name', ch === 'ᶻ' ? 'z' : 'i', at)
       i++
     } else if (SUPER[ch] != null) {
       // z² is z^2
@@ -138,6 +178,7 @@ function tokens(src, names = NAMES) {
   return out
 }
 
+const SAID = { inf: '∞', fact: '!', sub: '_', eq: '=', dots: '..', comma: ',' }
 const num = (v, raw) => ({ t: 'num', v, raw: raw ?? null })
 const bin = (t, a, b) => ({ t, a, b })
 const fnOf = (name, a) => ({ t: 'fn', name, a })
@@ -145,6 +186,7 @@ const fnOf = (name, a) => ({ t: 'fn', name, a })
 // The formula as a tree:
 //   { t: 'num', v } | { t: 'z' } | { t: 'i' } | { t: 'const', name: 'pi' | 'e' } | { t: 'neg', a }
 //   { t: 'add' | 'sub' | 'mul' | 'div' | 'pow', a, b } | { t: 'fn', name, a }
+//   { t: 'sum' | 'prod', v: 'k', lo, hi, a } (lo and hi: whole numbers or ±Infinity) | { t: 'idx', v: 'k' }
 // opts.c: the letter c is a second variable too (the iterations: z ↦ z² + c)
 export function parse(src, { c = false } = {}) {
   // "f(z) = …" and "w = …" say the same as what follows; the start is blanked so places in the text stay true
@@ -152,10 +194,13 @@ export function parse(src, { c = false } = {}) {
   const toks = tokens(text, c ? NAMES_C : NAMES)
   if (!toks.length) throw new FormulaError('Type a function of z, for example $z^2 - 1$.', 0)
   let p = 0
+  const counting = [] // the letters of the sums and products around this place
+  let mend = null // a sum that has to begin at 1 instead of 0
+  let endless = 0 // how many of those have no last term
   let bars = 0 // how many |...| are open: a bar then closes before it opens
   const peek = () => toks[p]
   const end = () => new FormulaError('Something is missing at the end.', text.length)
-  const said = (tok) => (tok.k === 'op' ? tok.v : tok.k === 'num' ? tok.v : tok.k === 'name' || tok.k === 'fn' ? tok.v : tok.k === '(' || tok.k === ')' ? tok.v || tok.k : '|')
+  const said = (tok) => (tok.k === 'op' ? tok.v : tok.k === 'num' ? tok.v : tok.k === 'name' || tok.k === 'fn' ? tok.v : tok.k === '(' || tok.k === ')' ? tok.v || tok.k : SAID[tok.k] || (tok.k === 'big' ? (tok.v === 'sum' ? '∑' : '∏') : '|'))
   const need = (k, what) => {
     const tok = peek()
     if (!tok) throw new FormulaError(what, text.length)
@@ -164,7 +209,7 @@ export function parse(src, { c = false } = {}) {
     return tok
   }
   // does a new factor start here (for a product written side by side)?
-  const starts = (tok) => !!tok && (tok.k === 'num' || tok.k === 'name' || tok.k === 'fn' || tok.k === '(' || tok.k === 'frac' || tok.k === 'root' || tok.k === 'over' || tok.k === 'lbar' || (tok.k === 'bar' && bars === 0))
+  const starts = (tok) => !!tok && (tok.k === 'num' || tok.k === 'name' || tok.k === 'fn' || tok.k === '(' || tok.k === 'frac' || tok.k === 'root' || tok.k === 'over' || tok.k === 'big' || tok.k === 'lbar' || (tok.k === 'bar' && bars === 0))
 
   function expr() {
     let a = term()
@@ -202,6 +247,7 @@ export function parse(src, { c = false } = {}) {
   // a ^ b, where b may carry its own sign and power: z^-2, 2^z^2 = 2^(z^2)
   function power() {
     const a = primary()
+    if (a.t === 'sum' || a.t === 'prod') return a // its last factor has taken the power
     const tok = peek()
     if (tok?.k === 'op' && tok.v === '^') {
       p++
@@ -234,7 +280,7 @@ export function parse(src, { c = false } = {}) {
     let a = unarySmall()
     for (;;) {
       const tok = peek()
-      if (tok && tok.k !== 'fn' && starts(tok)) a = bin('mul', a, power())
+      if (tok && tok.k !== 'fn' && tok.k !== 'big' && starts(tok)) a = bin('mul', a, power())
       else return a
     }
   }
@@ -259,7 +305,87 @@ export function parse(src, { c = false } = {}) {
     p++
     return a
   }
-  function primary({ single = false } = {}) {
+  // the sign of a sum or a product, its limits and what is added: everything up to the next + or −
+  function counted() {
+    const sign = toks[p++]
+    const what = sign.v === 'sum' ? 'sum' : 'product'
+    const limits = what === 'sum' ? 'A sum needs its limits, for example $\\sum_{k=1}^{\\infty}$.' : 'A product needs its limits, for example $\\prod_{k=1}^{5}$.'
+    const plain = peek()?.k === '('
+    let v = null
+    let lo = null
+    let hi = null
+    const start = () => {
+      const tok = need('name', limits)
+      if (!INDEX.includes(tok.v)) throw new FormulaError('Count with one of the letters $k$, $n$, $m$, $j$, $p$.', tok.at)
+      v = tok.v
+      need('eq', limits)
+      lo = limit()
+    }
+    if (plain) {
+      p++
+      start()
+      need('dots', limits)
+      hi = limit()
+      need('comma', limits)
+    } else {
+      for (let part = 0; part < 2; part++) {
+        const tok = peek()
+        if (tok?.k === 'sub' && lo == null) {
+          p++
+          need('(', limits)
+          start()
+          need(')', limits)
+        } else if (tok?.k === 'op' && tok.v === '^' && hi == null) {
+          p++
+          if (peek()?.k === '(') {
+            p++
+            hi = limit()
+            need(')', limits)
+          } else hi = limit(true)
+        }
+      }
+      if (lo == null || hi == null) throw new FormulaError(limits, sign.at)
+    }
+    if (lo === Infinity || hi === -Infinity || hi < lo) throw new FormulaError('The last number comes before the first one.', sign.at)
+    const open = hi - lo === Infinity
+    if (!open && hi - lo >= MOST) throw new FormulaError('That is too many terms to draw. Up to $1000$ work, or $\\infty$.', sign.at)
+    if (open && endless) throw new FormulaError('Only one of the sums and products inside each other can go on to $\\infty$.', sign.at)
+    if (!peek()) throw new FormulaError(what === 'sum' ? 'What is added is missing after the sum sign.' : 'What is multiplied is missing after the product sign.', text.length)
+    counting.push(v)
+    if (open) endless++
+    const a = plain ? expr() : term()
+    if (open) endless--
+    counting.pop()
+    if (plain) need(')', 'A bracket is not closed.')
+    const node = { t: sign.v, v, lo, hi, a }
+    if (lo === 0 && !counting.length && emptyAtZero(node)) {
+      // 1/k^z from k = 0: read on as if it began at 1, and say so at the end (parse() gives the mended formula too)
+      node.lo = 1
+      mend ||= { v, at: sign.at }
+    }
+    return node
+  }
+  function limit(one = false) {
+    const at = peek()?.at ?? text.length
+    let s = 1
+    while (peek()?.k === 'op' && (peek().v === '-' || peek().v === '+')) if (toks[p++].v === '-') s = -s
+    if (peek()?.k === 'inf') return p++, s * Infinity
+    if (!peek()) throw end()
+    const n = one ? primary({ single: true }) : expr()
+    const v = fixed(n) ? s * compile(n).at(0, 0)[0] : NaN
+    if (!Number.isInteger(v)) throw new FormulaError('The limits are whole numbers or $\\infty$.', at)
+    return v
+  }
+  // n! and z!
+  function primary(opts) {
+    let a = bare(opts)
+    while (peek()?.k === 'fact') {
+      p++
+      a = fnOf('fact', a)
+    }
+    return a
+  }
+  function bare({ single = false } = {}) {
     const tok = peek()
     if (!tok) throw end()
     if (tok.k === 'num') {
@@ -269,9 +395,16 @@ export function parse(src, { c = false } = {}) {
     }
     if (tok.k === 'name') {
       p++
+      if (INDEX.includes(tok.v)) {
+        if (!counting.includes(tok.v)) throw new FormulaError(`“${tok.v}” has a value only after its own sum or product sign.`, tok.at)
+        return { t: 'idx', v: tok.v }
+      }
       return tok.v === 'z' ? { t: 'z' } : tok.v === 'i' ? { t: 'i' } : tok.v === 'c' ? { t: 'c' } : { t: 'const', name: tok.v }
     }
     if (tok.k === '(') return group()
+    if (tok.k === 'big') return counted()
+    if (tok.k === 'inf') throw new FormulaError('$\\infty$ can only be the end of a sum or a product.', tok.at)
+    if (tok.k === 'eq') throw new FormulaError('Write only the right-hand side, without “f(z) =”.', tok.at)
     if (tok.k === 'frac') {
       p++
       return bin('div', group(), group())
@@ -321,17 +454,76 @@ export function parse(src, { c = false } = {}) {
 
   const tree = expr()
   const left = peek()
+  if (left?.k === 'eq') throw new FormulaError('Write only the right-hand side, without “f(z) =”.', left.at)
   if (left) throw new FormulaError(left.k === ')' ? 'A bracket closes here that was never opened.' : left.k === 'bar' || left.k === 'rbar' ? 'A “|” closes here that was never opened.' : `I can't read “${said(left)}” here.`, left.at)
+  if (mend) {
+    const e = new FormulaError(`The term at $${mend.v} = 0$ has no value.`, mend.at)
+    e.fix = tree
+    e.start = mend.v
+    throw e
+  }
   return tree
 }
+// Has the term k = 0 no value, whatever z is? (Or, in a sum drawn as ζ, not for every z.)
+function emptyAtZero(n) {
+  const fn = compile({ ...n, hi: 0 })
+  const bad = [[0.37, 0.61], [-0.71, -0.43]].filter(([x, y]) => !fn.at(x, y).every(Number.isFinite)).length
+  return bad === 2 || (bad === 1 && Boolean(asZeta({ ...n, lo: 1 })))
+}
 
+const MOST = 1000 // terms of a sum with an end
 // does the formula use z at all?
 export const usesZ = (n) => !!n && (n.t === 'z' || usesZ(n.a) || usesZ(n.b))
 
+// a number: no z, no c and nothing that is being counted
+const fixed = (n) => !n || (n.t !== 'z' && n.t !== 'c' && n.t !== 'idx' && n.t !== 'sum' && n.t !== 'prod' && fixed(n.a) && fixed(n.b))
+// the same for every point of the picture (it may change from term to term)
+const even = (n) => !n || (n.t !== 'z' && n.t !== 'c' && even(n.a) && even(n.b))
+const counts = (n, v) => !!n && (n.t === 'idx' ? n.v === v : !((n.t === 'sum' || n.t === 'prod') && n.v === v) && (counts(n.a, v) || counts(n.b, v)))
+
+// A term that is c · k^(−s), with c and s free of k: { c, s }, else null. Added up over all k ≥ 1 it is c · ζ(s).
+function powerOf(n, v) {
+  const one = num(1, '1')
+  const zero = num(0, '0')
+  if (!counts(n, v)) return { c: n, s: zero }
+  if (n.t === 'idx') return { c: one, s: { t: 'neg', a: one } }
+  if (n.t === 'pow' && n.a.t === 'idx' && !counts(n.b, v)) return { c: one, s: n.b.t === 'neg' ? n.b.a : { t: 'neg', a: n.b } }
+  if (n.t === 'neg') {
+    const a = powerOf(n.a, v)
+    return a && { c: { t: 'neg', a: a.c }, s: a.s }
+  }
+  if (n.t !== 'mul' && n.t !== 'div') return null
+  const a = powerOf(n.a, v)
+  const b = a && powerOf(n.b, v)
+  if (!b) return null
+  const is = (m, w) => m.t === 'num' && m.v === w
+  const plus = (x, y) => (is(x, 0) ? y : is(y, 0) ? x : bin('add', x, y))
+  if (n.t === 'mul') return { c: is(a.c, 1) ? b.c : is(b.c, 1) ? a.c : bin('mul', a.c, b.c), s: plus(a.s, b.s) }
+  return { c: is(b.c, 1) ? a.c : bin('div', a.c, b.c), s: plus(a.s, b.s.t === 'neg' ? b.s.a : { t: 'neg', a: b.s }) }
+}
+// An endless sum of c · k^(−s) with z in s: it converges only where Re s > 1, and is drawn as c · ζ(s), which goes on
+// past that line. { c, s } or null.
+const asZeta = (n) => {
+  if (n.t !== 'sum' || n.hi !== Infinity || n.lo < 1) return null
+  const q = powerOf(n.a, n.v)
+  return q && usesZ(q.s) ? q : null
+}
+// What the reader should know about how a formula is drawn: { kind: 'zeta', s: LaTeX } or { kind: 'endless', sum } or null
+export function noteOf(n) {
+  if (!n) return null
+  if (n.t === 'sum' || n.t === 'prod') {
+    const q = asZeta(n)
+    if (q) return { kind: 'zeta', s: toTex(q.s) }
+    if (n.hi - n.lo === Infinity) return { kind: 'endless', sum: n.t === 'sum' }
+  }
+  return noteOf(n.a) || noteOf(n.b)
+}
+
 // ---------------------------------------------------------------- writing it back
 const isSum = (n) => n.t === 'add' || n.t === 'sub'
-const atom = (n) => n.t === 'num' || n.t === 'z' || n.t === 'c' || n.t === 'i' || n.t === 'const'
-const TEX_FN = { sin: '\\sin', cos: '\\cos', tan: '\\tan', sinh: '\\sinh', cosh: '\\cosh', tanh: '\\tanh', ln: '\\ln', log: '\\ln', lg: '\\lg', arg: '\\arg', re: '\\operatorname{Re}', im: '\\operatorname{Im}' }
+const isBig = (n) => n.t === 'sum' || n.t === 'prod'
+const atom = (n) => n.t === 'idx' || n.t === 'num' || n.t === 'z' || n.t === 'c' || n.t === 'i' || n.t === 'const'
+const TEX_FN = { sin: '\\sin', cos: '\\cos', tan: '\\tan', sinh: '\\sinh', cosh: '\\cosh', tanh: '\\tanh', ln: '\\ln', log: '\\ln', lg: '\\lg', arg: '\\arg', re: '\\operatorname{Re}', im: '\\operatorname{Im}', zeta: '\\zeta', gamma: '\\Gamma', wp: '\\wp', lambert: 'W', erf: '\\operatorname{erf}' }
 const texNum = (n) => (n.raw != null ? String(n.raw) : String(n.v)).replace('.', '{,}')
 
 // LaTeX that shows how the formula was understood (fractions as fractions, products side by side)
@@ -359,6 +551,13 @@ export function toTex(n) {
       return 'i'
     case 'const':
       return n.name === 'pi' ? '\\pi' : 'e'
+    case 'idx':
+      return n.v
+    case 'sum':
+    case 'prod': {
+      const end = (v) => (Math.abs(v) === Infinity ? (v < 0 ? '-' : '') + '\\infty' : String(v))
+      return `\\${n.t}_{${n.v}=${end(n.lo)}}^{${end(n.hi)}}${isSum(n.a) || n.a.t === 'neg' ? paren(n.a) : ' ' + toTex(n.a)}`
+    }
     case 'neg':
       return '-' + (isSum(n.a) || n.a.t === 'neg' ? paren(n.a) : toTex(n.a))
     case 'add':
@@ -367,18 +566,18 @@ export function toTex(n) {
       return `${toTex(n.a)}-${isSum(n.b) || n.b.t === 'neg' ? paren(n.b) : toTex(n.b)}`
     case 'mul': {
       const side = (m) => (isSum(m) || m.t === 'neg' ? paren(m) : toTex(m))
-      const a = side(n.a)
-      const b = side(n.b)
       // a number, a fraction or a power of a number after a factor needs the dot: 2 · 3, z · 2^z
       const first = (m) => (m.t === 'mul' || m.t === 'pow' ? first(m.a) : m)
       const last = (m) => (m.t === 'mul' ? last(m.b) : m)
-      const dot = first(n.b).t === 'num' || n.b.t === 'div' || (last(n.a).t === 'fn' && !['abs', 'conj', 'sqrt', 'exp'].includes(last(n.a).name))
+      const a = isBig(last(n.a)) ? paren(n.a) : side(n.a)
+      const b = side(n.b)
+      const dot = first(n.b).t === 'num' || n.b.t === 'div' || (last(n.a).t === 'fn' && !CALLED.has(last(n.a).name) && !['abs', 'conj', 'sqrt', 'exp', 'fact'].includes(last(n.a).name))
       return dot ? `${a}\\cdot ${b}` : `${a}${/[a-zA-Z]$/.test(a) && /^[a-zA-Z]/.test(b) ? ' ' : ''}${b}`
     }
     case 'div':
       return `\\frac{${toTex(n.a)}}{${toTex(n.b)}}`
     case 'pow': {
-      const base = atom(n.a) && !(n.a.t === 'num' && n.a.v < 0) ? toTex(n.a) : n.a.t === 'fn' && (n.a.name === 'abs' || n.a.name === 'conj') ? toTex(n.a) : paren(n.a)
+      const base = atom(n.a) && !(n.a.t === 'num' && n.a.v < 0) ? toTex(n.a) : n.a.t === 'fn' && (n.a.name === 'abs' || n.a.name === 'conj' || CALLED.has(n.a.name)) ? toTex(n.a) : paren(n.a)
       return `${base}^{${toTex(n.b)}}`
     }
     case 'fn': {
@@ -387,7 +586,8 @@ export function toTex(n) {
       if (n.name === 'conj') return `\\overline{${a}}`
       if (n.name === 'sqrt') return `\\sqrt{${a}}`
       if (n.name === 'exp') return `e^{${a}}`
-      return atom(n.a) ? `${TEX_FN[n.name]} ${a}` : `${TEX_FN[n.name]}\\left(${a}\\right)`
+      if (n.name === 'fact') return `${atom(n.a) ? a : paren(n.a)}!`
+      return atom(n.a) && !CALLED.has(n.name) ? `${TEX_FN[n.name]} ${a}` : `${TEX_FN[n.name]}\\left(${a}\\right)`
     }
   }
   return ''
@@ -408,6 +608,13 @@ export function toText(n) {
       return 'i'
     case 'const':
       return n.name === 'pi' ? 'π' : 'e'
+    case 'idx':
+      return n.v
+    case 'sum':
+    case 'prod': {
+      const end = (v) => (v < 0 ? '−' : '') + (Math.abs(v) === Infinity ? '∞' : Math.abs(v))
+      return `${n.t}(${n.v} = ${end(n.lo)}..${end(n.hi)}, ${toText(n.a)})`
+    }
     case 'neg':
       return '−' + (isSum(n.a) || n.a.t === 'neg' ? paren(n.a) : toText(n.a))
     case 'add':
@@ -418,7 +625,7 @@ export function toText(n) {
       const side = (m) => (isSum(m) || m.t === 'neg' || m.t === 'div' ? paren(m) : toText(m))
       const first = (m) => (m.t === 'mul' || m.t === 'pow' ? first(m.a) : m)
       const last = (m) => (m.t === 'mul' ? last(m.b) : m)
-      const dot = first(n.b).t === 'num' || (last(n.a).t === 'fn' && !['abs', 'conj'].includes(last(n.a).name))
+      const dot = first(n.b).t === 'num' || (last(n.a).t === 'fn' && !CALLED.has(last(n.a).name) && !['abs', 'conj', 'fact'].includes(last(n.a).name))
       const a = side(n.a)
       const b = side(n.b)
       // "i Im z", "z sin z": a word after a letter needs air; "2iz" does not
@@ -429,7 +636,7 @@ export function toText(n) {
       return `${side(n.a)} / ${side(n.b)}`
     }
     case 'pow': {
-      const base = atom(n.a) && !(n.a.t === 'num' && n.a.v < 0) ? toText(n.a) : n.a.t === 'fn' && n.a.name === 'abs' ? toText(n.a) : paren(n.a)
+      const base = atom(n.a) && !(n.a.t === 'num' && n.a.v < 0) ? toText(n.a) : n.a.t === 'fn' && (n.a.name === 'abs' || CALLED.has(n.a.name)) ? toText(n.a) : paren(n.a)
       const whole = n.b.t === 'num' && /^[0-9]+$/.test(String(n.b.raw ?? n.b.v)) ? String(n.b.raw ?? n.b.v) : n.b.t === 'neg' && n.b.a.t === 'num' && /^[0-9]+$/.test(String(n.b.a.raw ?? n.b.a.v)) ? '-' + String(n.b.a.raw ?? n.b.a.v) : null
       if (whole != null) return base + [...whole].map((c) => SUP[c]).join('')
       if (n.b.t === 'z' || n.b.t === 'i') return base + (n.b.t === 'z' ? 'ᶻ' : 'ⁱ')
@@ -441,8 +648,9 @@ export function toText(n) {
       if (n.name === 'conj') return `conj(${a})`
       if (n.name === 'sqrt') return `√${atom(n.a) ? a : `(${a})`}`
       if (n.name === 'exp') return n.a.t === 'z' ? 'eᶻ' : `e^${atom(n.a) ? a : `(${a})`}`
-      const name = { re: 'Re', im: 'Im', log: 'ln' }[n.name] || n.name
-      return atom(n.a) ? `${name} ${a}` : `${name}(${a})`
+      if (n.name === 'fact') return `${atom(n.a) ? a : `(${a})`}!`
+      const name = { re: 'Re', im: 'Im', log: 'ln', zeta: 'ζ', gamma: 'Γ', wp: '℘', lambert: 'W' }[n.name] || n.name
+      return atom(n.a) && !CALLED.has(n.name) ? `${name} ${a}` : `${name}(${a})`
     }
   }
   return ''
@@ -454,7 +662,22 @@ export function toText(n) {
 const cosh = Math.cosh
 const sinh = Math.sinh
 
-function buildNode(n, N, input, cin = null) {
+// env: the letters being counted, each a row that holds the number of the term (k: 1, then 2, …)
+function buildNode(n, N, input, cin = null, env = {}) {
+  const node = buildPlain(n, N, input, cin, env)
+  // the same number for every point: worked out once for each term and copied along the row
+  if (!n.a || !even(n)) return node
+  const { re, im } = node
+  const run = node.run
+  node.run = (m) => {
+    run(1)
+    re.fill(re[0], 1, m)
+    im.fill(im[0], 1, m)
+  }
+  node.even = true
+  return node
+}
+function buildPlain(n, N, input, cin, env) {
   const leaf = (re, im) => {
     const out = { re: new Float64Array(N).fill(re), im: new Float64Array(N).fill(im), run() {}, k: [re, im] }
     return out
@@ -464,11 +687,13 @@ function buildNode(n, N, input, cin = null) {
   if (n.t === 'const') return leaf(n.name === 'pi' ? Math.PI : Math.E, 0)
   if (n.t === 'z') return input
   if (n.t === 'c') return cin || leaf(0, 0)
+  if (n.t === 'idx') return env[n.v]
+  if (n.t === 'sum' || n.t === 'prod') return buildCounted(n, N, input, cin, env)
   const out = { re: new Float64Array(N), im: new Float64Array(N), run: null, k: null }
   const R = out.re
   const I = out.im
   if (n.t === 'neg') {
-    const a = buildNode(n.a, N, input, cin)
+    const a = buildNode(n.a, N, input, cin, env)
     out.run = (m) => {
       a.run(m)
       const ar = a.re, ai = a.im
@@ -480,7 +705,7 @@ function buildNode(n, N, input, cin = null) {
     return out
   }
   if (n.t === 'fn') {
-    const a = buildNode(n.a, N, input, cin)
+    const a = buildNode(n.a, N, input, cin, env)
     const each = FN[n.name]
     out.run = (m) => {
       a.run(m)
@@ -488,8 +713,8 @@ function buildNode(n, N, input, cin = null) {
     }
     return out
   }
-  const a = buildNode(n.a, N, input, cin)
-  const b = buildNode(n.b, N, input, cin)
+  const a = buildNode(n.a, N, input, cin, env)
+  const b = buildNode(n.b, N, input, cin, env)
   if (n.t === 'add' || n.t === 'sub') {
     const s = n.t === 'add' ? 1 : -1
     out.run = (m) => {
@@ -524,8 +749,11 @@ function buildNode(n, N, input, cin = null) {
       }
     }
   } else if (n.t === 'pow') {
+    let counted = null
     const whole = b.k && b.k[1] === 0 && Number.isInteger(b.k[0]) && Math.abs(b.k[0]) <= 64 ? b.k[0] : null
-    if (whole != null) {
+    if (b.even) counted = evenPower(a, b, R, I)
+    if (counted) out.run = counted
+    else if (whole != null) {
       // a whole power is repeated multiplication: exact, and with no cut along the negative axis
       const e = Math.abs(whole)
       out.run = (m) => {
@@ -574,6 +802,224 @@ function buildNode(n, N, input, cin = null) {
     }
   }
   return out
+}
+
+// a^b with b the same all along the row and new for each term (z^k, k^2, z^(2^k)): a whole b is repeated
+// multiplication, so there is no cut
+function evenPower(a, b, R, I) {
+  return (m) => {
+    a.run(m)
+    b.run(m)
+    const ar = a.re, ai = a.im, u = b.re[0], v = b.im[0]
+    const whole = v === 0 && Number.isInteger(u)
+    for (let j = 0; j < m; j++) {
+      let x = ar[j], y = ai[j]
+      if (whole) {
+        let pr = 1, pi = 0
+        for (let q = Math.abs(u); q > 0; q = Math.floor(q / 2)) {
+          if (q % 2) {
+            const t = pr * x - pi * y
+            pi = pr * y + pi * x
+            pr = t
+          }
+          const t = x * x - y * y
+          y = 2 * x * y
+          x = t
+        }
+        if (u < 0) {
+          const d = pr * pr + pi * pi
+          pr = pr / d
+          pi = -pi / d
+        }
+        R[j] = pr
+        I[j] = pi
+      } else if (x === 0 && y === 0) {
+        R[j] = u > 0 ? 0 : Infinity
+        I[j] = 0
+      } else {
+        const lr = 0.5 * Math.log(x * x + y * y), li = Math.atan2(y, x), s = Math.exp(u * lr - v * li), t = u * li + v * lr
+        R[j] = s * Math.cos(t)
+        I[j] = s * Math.sin(t)
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------- sums and products
+// With an end: every term. Without one: terms are added until they stop mattering, at most ENDLESS of them; a point
+// that is still moving then gets the rest from how the last sums closed in (a rest like that of a geometric series,
+// or like that of 1/k^p), and one that is not closing in has no value (NaN: it stays blank in the picture). Points
+// that are done leave the row, so a picture costs little where the sum converges quickly.
+const ENDLESS = 256
+const CHECKS = [16, 32, 64, 128, 256]
+function buildCounted(n, N, input, cin, env) {
+  const q = asZeta(n)
+  if (q) {
+    // c · (ζ(s) − the terms before the first one)
+    let z = fnOf('zeta', q.s)
+    if (n.lo > 1) z = bin('sub', z, { t: 'sum', v: n.v, lo: 1, hi: n.lo - 1, a: { t: 'pow', a: { t: 'idx', v: n.v }, b: { t: 'neg', a: q.s } } })
+    return buildNode(bin('mul', q.c, z), N, input, cin, env)
+  }
+  const row = () => new Float64Array(N)
+  const own = { re: row(), im: row(), run() {}, k: null }
+  const ownC = cin && { re: row(), im: row(), run() {}, k: null }
+  const idx = { re: row(), im: row(), run() {}, k: null, even: true }
+  const body = buildNode(n.a, N, own, ownC, { ...env, [n.v]: idx })
+  const out = { re: row(), im: row(), run: null, k: null }
+  const R = out.re, I = out.im
+  const mul = n.t === 'prod'
+  const open = n.hi - n.lo === Infinity
+  const both = n.lo === -Infinity && n.hi === Infinity
+  const ids = new Int32Array(N)
+  const quiet = new Uint8Array(N) // how many terms in a row did not matter; 9: done
+  const sums = CHECKS.map(() => [row(), row()])
+  const tr = row(), ti = row(), ur = row(), ui = row(), half = row(), pace = row() // the last step, the one before, the size half-way, the growth after 32 terms
+  const total = open ? ENDLESS : n.hi - n.lo + 1
+  out.run = (m) => {
+    // the letters of the sums around this one are the same for every point, so only z and c need moving about
+    input.run(m)
+    own.re.set(input.re.subarray(0, m))
+    own.im.set(input.im.subarray(0, m))
+    if (ownC) {
+      ownC.re.set(cin.re.subarray(0, m))
+      ownC.im.set(cin.im.subarray(0, m))
+    }
+    for (let j = 0; j < m; j++) ids[j] = j
+    R.fill(mul ? 1 : 0, 0, m)
+    I.fill(0, 0, m)
+    quiet.fill(0, 0, m)
+    let left = m // points still in the row
+    let done = 0
+    const step = (at, w) => {
+      idx.re.fill(at, 0, w)
+      body.run(w)
+    }
+    for (let t = 0; t < total && left; t++) {
+      const first = both ? t : n.lo === -Infinity ? n.hi - t : n.lo + t
+      for (let side = 0; side < (both && t ? 2 : 1); side++) {
+        step(side ? -t : first, left)
+        const br = body.re, bi = body.im
+        for (let j = 0; j < left; j++) {
+          const o = ids[j]
+          if (quiet[o] === 9) continue
+          const x = R[o], y = I[o]
+          let dx = br[j], dy = bi[j]
+          if (mul) {
+            const u = x * dx - y * dy
+            dy = x * dy + y * dx - y
+            dx = u - x
+          }
+          R[o] = x + dx
+          I[o] = y + dy
+          if (!open) continue
+          if (side) {
+            dx += tr[o]
+            dy += ti[o]
+          } else {
+            ur[o] = tr[o]
+            ui[o] = ti[o]
+          }
+          tr[o] = dx
+          ti[o] = dy
+        }
+      }
+      if (!open) continue
+      for (let j = 0; j < left; j++) {
+        const o = ids[j]
+        if (quiet[o] === 9) continue
+        const d = tr[o] * tr[o] + ti[o] * ti[o], s = R[o] * R[o] + I[o] * I[o]
+        if (!(d < Infinity && s < Infinity)) {
+          R[o] = I[o] = NaN
+          quiet[o] = 9
+          done++
+        } else if (d <= 1e-34 * s) {
+          if (++quiet[o] >= 4 && t >= 8) {
+            quiet[o] = 9
+            done++
+          } else if (quiet[o] === 9) quiet[o] = 8
+        } else quiet[o] = 0
+      }
+      const c = CHECKS.indexOf(t + 1)
+      if (c >= 0)
+        for (let j = 0; j < left; j++) {
+          const o = ids[j]
+          if (quiet[o] === 9) continue
+          sums[c][0][o] = R[o]
+          sums[c][1][o] = I[o]
+          // terms that grow at a steady pace never stop growing (those of z^k/k! grow at first, but slower and slower)
+          if (t === 31 || t === 63) {
+            const g = Math.hypot(tr[o], ti[o]) / Math.hypot(ur[o], ui[o])
+            if (t === 31) pace[o] = g
+            else if (g > 1.02 && g > 0.9 * pace[o]) {
+              R[o] = I[o] = NaN
+              quiet[o] = 9
+              done++
+            }
+          }
+          if (t + 1 === ENDLESS / 2) half[o] = Math.hypot(tr[o], ti[o])
+        }
+      if (done > left / 4) {
+        let w = 0
+        for (let j = 0; j < left; j++) {
+          if (quiet[ids[j]] === 9) continue
+          ids[w] = ids[j]
+          own.re[w] = own.re[j]
+          own.im[w] = own.im[j]
+          if (ownC) {
+            ownC.re[w] = ownC.re[j]
+            ownC.im[w] = ownC.im[j]
+          }
+          w++
+        }
+        left = w
+        done = 0
+      }
+    }
+    if (open) for (let j = 0; j < left; j++) if (quiet[ids[j]] !== 9) rest(ids[j])
+  }
+  // Aitken: where three sums, each with twice as many terms as the one before, are heading
+  const lim = [0, 0]
+  const aitken = (ar, ai, br, bi, cr, ci) => {
+    const ex = cr - br, ey = ci - bi, dx = ex - (br - ar), dy = ey - (bi - ai), d = dx * dx + dy * dy
+    if (d === 0) return (lim[0] = cr), (lim[1] = ci)
+    const sx = ex * ex - ey * ey, sy = 2 * ex * ey
+    lim[0] = cr - (sx * dx + sy * dy) / d
+    lim[1] = ci - (sy * dx - sx * dy) / d
+  }
+  function rest(o) {
+    // the ratio of the last two steps
+    const d = ur[o] * ur[o] + ui[o] * ui[o]
+    const qr = (tr[o] * ur[o] + ti[o] * ui[o]) / d, qi = (ti[o] * ur[o] - tr[o] * ui[o]) / d
+    const away = (1 - qr) * (1 - qr) + qi * qi
+    if (d > 0 && away * ENDLESS * ENDLESS > 20) {
+      // step · q/(1 − q), as in a geometric series
+      if (!(Math.hypot(tr[o], ti[o]) < 0.97 * half[o])) return (R[o] = I[o] = NaN)
+      const x = (qr * (1 - qr) - qi * qi) / away, y = qi / away
+      const gr = tr[o] * x - ti[o] * y, gi = tr[o] * y + ti[o] * x
+      if (Number.isFinite(gr) && gr * gr + gi * gi < 1e4 * (tr[o] * tr[o] + ti[o] * ti[o])) {
+        R[o] += gr
+        I[o] += gi
+      }
+      return
+    }
+    const v = sums.map(([re, im]) => [re[o], im[o]])
+    const gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1])
+    const last = gap(v[4], v[3])
+    if (!(last < 0.97 * gap(v[3], v[2]))) return (R[o] = I[o] = NaN)
+    const A = [0, 1, 2].map((i) => (aitken(...v[i], ...v[i + 1], ...v[i + 2]), [...lim]))
+    const g1 = gap(A[1], A[0]), g2 = gap(A[2], A[1])
+    if (!(g2 < last)) return
+    if (g2 < g1) aitken(...A[0], ...A[1], ...A[2])
+    if (Number.isFinite(lim[0]) && Number.isFinite(lim[1])) [R[o], I[o]] = g2 < g1 ? lim : A[2]
+  }
+  return out
+}
+// About how much work a point is, in terms: 1 for a formula without sums
+export function costOf(n) {
+  if (!n) return 1
+  const inside = Math.max(costOf(n.a), costOf(n.b))
+  if ((n.t === 'sum' || n.t === 'prod') && !asZeta(n)) return inside * Math.min(ENDLESS, n.hi - n.lo + 1)
+  return n.t === 'sum' || (n.t === 'fn' && n.name === 'zeta') ? 8 * inside : inside
 }
 
 // each function, a row at a time: (a.re, a.im) -> (R, I)
@@ -701,6 +1147,14 @@ const FN = {
   },
 }
 FN.log = FN.ln
+for (const [name, f] of Object.entries({ zeta: S.zeta, gamma: S.gamma, wp: S.wp, lambert: S.lambert, erf: S.erf, fact: (x, y) => S.gamma(x + 1, y) }))
+  FN[name] = (ar, ai, R, I, m) => {
+    for (let j = 0; j < m; j++) {
+      f(ar[j], ai[j])
+      R[j] = S.out[0]
+      I[j] = S.out[1]
+    }
+  }
 
 const CHUNK = 4096
 // A tree made ready to run.
@@ -716,6 +1170,7 @@ export function compile(tree) {
   let rows = null
   return {
     tree,
+    cost: costOf(tree),
     at(x, y) {
       one.input.re[0] = x
       one.input.im[0] = y
@@ -795,12 +1250,12 @@ export function winding(fn, cx, cy, rad, steps = 96) {
 // The zeros and poles inside a view { cx, cy, r } (a square of half-width r around the centre).
 // Newton's method from a grid of starting points, on f for zeros and on 1/f for poles; every point it settles on
 // is then checked by counting the turns of f around it, which also gives its order.
-export function findZerosPoles(fn, view, { grid = 26, max = 40 } = {}) {
+export function findZerosPoles(fn, view, { grid = fn.cost > 60 ? 14 : 26, max = 40 } = {}) {
   const { cx, cy, r } = view
   const n = grid * grid
   const hx = 1e-6 * r
   const xs = new Float64Array(n), ys = new Float64Array(n)
-  const fr = new Float64Array(n), fi = new Float64Array(n), gr = new Float64Array(n), gi = new Float64Array(n), tx = new Float64Array(n)
+  const fr = new Float64Array(n), fi = new Float64Array(n), gr = new Float64Array(n), gi = new Float64Array(n), tx = new Float64Array(n), px = new Float64Array(n), py = new Float64Array(n)
   const found = { zeros: [], poles: [] }
   for (const kind of ['zeros', 'poles']) {
     for (let a = 0; a < grid; a++)
@@ -810,14 +1265,21 @@ export function findZerosPoles(fn, view, { grid = 26, max = 40 } = {}) {
         ys[a * grid + b] = cy - 1.15 * r + ((b + 0.61) * 2.3 * r) / grid
       }
     const alive = new Uint8Array(n).fill(1)
-    for (let it = 0; it < 48; it++) {
-      fn.many(xs, ys, n, fr, fi)
-      for (let j = 0; j < n; j++) tx[j] = xs[j] + hx
-      fn.many(tx, ys, n, gr, gi)
-      let moving = 0
-      for (let j = 0; j < n; j++) {
-        if (!alive[j]) continue
-        let ur = fr[j], ui = fi[j], vr = gr[j], vi = gi[j]
+    // only the starts that still move are worked out again
+    let ids = Array.from({ length: n }, (_, j) => j)
+    for (let it = 0; it < 48 && ids.length; it++) {
+      const w = ids.length
+      for (let o = 0; o < w; o++) {
+        px[o] = xs[ids[o]]
+        py[o] = ys[ids[o]]
+        tx[o] = px[o] + hx
+      }
+      fn.many(px, py, w, fr, fi)
+      fn.many(tx, py, w, gr, gi)
+      const moving = []
+      for (let o = 0; o < w; o++) {
+        const j = ids[o]
+        let ur = fr[o], ui = fi[o], vr = gr[o], vi = gi[o]
         if (kind === 'poles') {
           // Newton on 1/f
           let d = ur * ur + ui * ui
@@ -835,9 +1297,9 @@ export function findZerosPoles(fn, view, { grid = 26, max = 40 } = {}) {
         xs[j] -= sx
         ys[j] -= sy
         if (Math.abs(xs[j] - cx) > 3 * r || Math.abs(ys[j] - cy) > 3 * r || !isFinite(xs[j]) || !isFinite(ys[j])) alive[j] = 0
-        else if (Math.hypot(sx, sy) > 1e-12 * r) moving++
+        else if (Math.hypot(sx, sy) > 1e-12 * r) moving.push(j)
       }
-      if (!moving) break
+      ids = moving
     }
     const list = found[kind]
     for (let j = 0; j < n && list.length < max; j++) {
@@ -848,8 +1310,8 @@ export function findZerosPoles(fn, view, { grid = 26, max = 40 } = {}) {
       const turns = winding(fn, x, y, 1e-3 * r)
       if (turns == null || turns === 0 || turns > 0 !== (kind === 'zeros')) continue
       const order = Math.abs(turns)
-      const [px, py] = polish(fn, x, y, order, kind === 'poles', r)
-      list.push({ re: tidy(px, r), im: tidy(py, r), order })
+      const [qx, qy] = polish(fn, x, y, order, kind === 'poles', r)
+      list.push({ re: tidy(qx, r, order), im: tidy(qy, r, order), order })
     }
     list.sort((p, q) => p.re - q.re || p.im - q.im)
   }
@@ -883,9 +1345,10 @@ function polish(fn, x, y, order, pole, r) {
   return [x, y]
 }
 // a value within the error of the search of a round number (to four decimals) is that round number
-const tidy = (v, r) => {
+// (a point of order 2 or more is found less exactly)
+const tidy = (v, r, order = 1) => {
   const q = Math.round(v * 1e4) / 1e4
-  return Math.abs(q - v) < 1e-8 * Math.max(1, r) ? q + 0 : v
+  return Math.abs(q - v) < (order > 1 ? 1e-6 : 1e-8) * Math.max(1, r) ? q + 0 : v
 }
 
 // ---------------------------------------------------------------- numbers in words

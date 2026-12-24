@@ -196,10 +196,10 @@
 :root[data-theme='dark'] [data-look='paper'] :is(.viz-fig, .viz-plane, .sq-bif, .lens-fig, .lens-plane) { --panel: #ffffff; --ink: #0d1721; --ink-2: #36414d; --muted: #56626e; --hover: #eef2f7; --track: #e3e9f0; --accent: #025da1; --viz-2: #c58a00; color-scheme: light; }
 .viz-fig, .viz-plane { transition: background-color 200ms var(--ease); }
 .viz-lookbox { display: flex; align-items: center; gap: 8px; margin-left: auto; }
-.viz-look { padding: 3px; }
-.viz-look button { min-height: 30px; padding: 0 12px; font-size: var(--fs-sm); }
-.viz-look button[aria-pressed='true'] { background: var(--panel); color: var(--ink); box-shadow: var(--sh-1); }
-@media (pointer: coarse) { .viz-look button { min-height: 44px; } }
+.viz-look, .viz-adv { padding: 3px; }
+:is(.viz-look, .viz-adv) button { min-height: 30px; padding: 0 12px; font-size: var(--fs-sm); }
+:is(.viz-look, .viz-adv) button[aria-pressed='true'] { background: var(--panel); color: var(--ink); box-shadow: var(--sh-1); }
+@media (pointer: coarse) { :is(.viz-look, .viz-adv) button { min-height: 44px; } }
 
 /* Save as PNG › a look */
 .viz-menu { position: fixed; z-index: 60; width: 240px; padding: 6px; display: flex; flex-direction: column; gap: 2px; background: var(--panel); border-radius: var(--r-pop); box-shadow: var(--sh-pop); animation: viz-menu 160ms var(--ease) both; }
@@ -339,3 +339,10 @@
 /* a readout that is a sentence, not a row of parts */
 .viz-read dd[data-rich] { display: block; }
 .it-kind button { justify-content: center; }
+
+/* ---- Advanced: other examples in place of the first ones, and more keys in the same row */
+.viz-adv[hidden] { display: none; }
+.viz-formula:not(.adv) .more, .viz-formula.adv .viz-chip[data-ex]:not(.more) { display: none; }
+.viz-note { line-height: 1.5; text-wrap: pretty; }
+.viz-note[hidden] { display: none; }
+.viz-fix { flex: none; color: var(--accent-text); background: var(--accent-soft); }

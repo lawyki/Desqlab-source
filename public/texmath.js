@@ -19,7 +19,8 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 // ---------------------------------------------------------------- reading
 const FNS = new Set(['sin', 'cos', 'tan', 'sinh', 'cosh', 'tanh', 'ln', 'log', 'lg', 'exp', 'arg', 'Re', 'Im'])
-const GREEK = { pi: 'π', alpha: 'α', beta: 'β', theta: 'θ', lambda: 'λ', varphi: 'φ' }
+const GREEK = { pi: 'π', alpha: 'α', beta: 'β', theta: 'θ', lambda: 'λ', varphi: 'φ', zeta: 'ζ' }
+const SIGNS = { sum: '∑', prod: '∏', Gamma: 'Γ', wp: '℘' }
 const RELS = { '=': '=', '<': '<', '>': '>', '↦': '↦', '→': '→', '≤': '≤', '≥': '≥', '≈': '≈', '≠': '≠', '∈': '∈', '∣': '∣', '∉': '∉', '⇔': '⇔', '⇒': '⇒', mapsto: '↦', to: '→', le: '≤', ge: '≥', approx: '≈' }
 const BINS = { '+': '+', '-': '−', '−': '−', '·': '⋅', '*': '⋅', '×': '×', '±': '±', cdot: '⋅', times: '×', pm: '±' }
 const SUPS = { '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4', '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9', '⁻': '−', 'ᶻ': 'z', 'ⁱ': 'i', 'ⁿ': 'n' }
@@ -73,6 +74,7 @@ export function parseMath(src) {
         p = e + 1
         return { k: 'text', s: txt }
       }
+      if (SIGNS[w]) return up(SIGNS[w])
       if (w === 'infty') return up('∞')
       if (w === 'dots' || w === 'ldots' || w === 'cdots') return up('…')
       if (w === 'circ') return up('°')

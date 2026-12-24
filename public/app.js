@@ -53,6 +53,8 @@ import * as CalendarUi from './calendarui.js'
 import * as TouchNav from './touchnav.js'
 import * as Morph from './morph.js'
 import { createTutor } from './tutor.js'
+import { createAnother } from './another.js'
+import { waysModel } from './methods.js'
 import { forgetAll } from './tutor-history.js'
 import { createPen } from './tutor-pen.js'
 import { COURSES, courseOf } from './courses.js'
@@ -391,6 +393,9 @@ const remoteStore = {
   restoreSet: (id) => api('POST', `/api/trash/sets/${id}/restore`),
   searchIndex: () => api('GET', '/api/search-index'),
   progressData: () => api('GET', '/api/progress-data'),
+  // "Another way" (public/another.js): solved tasks with a quicker way. what: hint | later | found
+  quicker: () => (state.config?.ways ? api('GET', '/api/ways') : []),
+  quickerDo: (id, what, body = {}) => api('POST', `/api/ways/${id}/${what}`, body, false, { wait: 90000 }),
   progressTopics: (lang) => api('POST', '/api/progress/topics', { lang }),
   async pasteImage(file) {
     const headers = { 'Content-Type': file.type }
@@ -951,6 +956,7 @@ async function loadTasks() {
   redrawTasks()
   tickExam() // a running exam's timer (also one started in another tab)
   scheduleTitles()
+  if (!state.quicker) loadQuicker()
 }
 // everything on the page that shows the notebook's tasks
 function redrawTasks() {
@@ -3121,7 +3127,7 @@ function bindDrag() {
 }
 
 // ---- the set view
-const VIEWS = { empty: '#empty', task: '#editor-view', set: '#set-view', trash: '#trash-view', search: '#search-view', review: '#review-view', progress: '#progress-view', lobby: '#lobby-view', lobbies: '#lobbies-view', exams: '#exams-view', connect: '#connect-view', settings: '#settings-view', about: '#about-view', viz: '#viz-view' }
+const VIEWS = { empty: '#empty', task: '#editor-view', set: '#set-view', trash: '#trash-view', search: '#search-view', review: '#review-view', progress: '#progress-view', lobby: '#lobby-view', lobbies: '#lobbies-view', exams: '#exams-view', connect: '#connect-view', settings: '#settings-view', about: '#about-view', viz: '#viz-view', way: '#way-view' }
 function showView(name) {
   // leaving a set with an edit not handed over yet (its fields are about to show another set or go away)
   if (setSaveTimer && state.setView) saveSet()
@@ -3138,6 +3144,7 @@ function showView(name) {
   state.trashView = name === 'trash'
   state.searchView = name === 'search'
   state.reviewView = name === 'review'
+  if (name !== 'way') state.wayView = null
   if (name !== 'task') document.body.classList.remove('review-blind')
   state.lobbiesView = name === 'lobbies'
   state.examsView = name === 'exams'
@@ -3249,7 +3256,7 @@ function showLensButton(t) {
 // the sidebar's nav and the phone tab bar mark where you are
 function renderNav() {
   const v = state.view
-  const here = { empty: 'home', set: 'tasks', lobbies: 'lobbies', lobby: 'lobbies', review: 'review', progress: 'progress', exams: 'exams', connect: 'connections', settings: 'settings', about: 'about', viz: 'visualizers' }[v] || ''
+  const here = { empty: 'home', set: 'tasks', lobbies: 'lobbies', lobby: 'lobbies', review: 'review', way: 'review', progress: 'progress', exams: 'exams', connect: 'connections', settings: 'settings', about: 'about', viz: 'visualizers' }[v] || ''
   // the Navigation and Connected panels can sit in either dock (Arrange)
   document.querySelectorAll('#side-nav [data-nav], .sidebar-foot [data-nav]').forEach((a) => {
     const on = a.dataset.nav === here
@@ -3270,6 +3277,7 @@ function renderTopBack() {
   let to = null
   if (state.view === 'lobby') to = state.lobbyTopic ? [`#lobby=${state.lobbyView}`, lobbyTitle(state.lobbyView)] : ['#lobbies', 'Lobbies']
   else if (set) to = set.lobby ? [`#lobby=${set.lobby}`, lobbyTitle(set.lobby)] : ['./', 'Today']
+  else if (state.view === 'way') to = ['#review', 'Review']
   a.hidden = !to
   document.body.classList.toggle('has-back', Boolean(to))
   if (!to) return
@@ -3301,6 +3309,8 @@ function renderCrumb() {
     parts = set?.lobby ? [link('#lobbies', 'Lobbies'), link(`#lobby=${set.lobby}`, lobbyTitle(set.lobby)), `<span>${esc(set.title || 'Untitled set')}</span>`] : [`<span>${esc(set?.title || 'Set')}</span>`]
   } else if (v === 'task' && reviewBlind(state.current)) {
     parts = [link('#review', 'Review'), `<span>Task ${state.review.queue.indexOf(state.current.id) + 1 || 1} of ${state.review.queue.length || 1}</span>`]
+  } else if (v === 'way') {
+    parts = [link('#review', 'Review'), `<span>${esc(nameOf(rowOf(state.wayView) || {}) || 'Another way')}</span>`]
   } else if (v === 'task') {
     const t = state.current
     const set = t ? setOf(rowOf(t.id) || t) : null
@@ -6808,6 +6818,7 @@ function renderGrade(entry, { step = '', found = false, open = false } = {}) {
   })
   if (step) $('#try-note').innerHTML = step === 'try' ? tryNote({ g, points: g.points, max: g.max_points, rich: richText }) : ''
   if (open) toggleFullGrading(true, false)
+  if (t?.way && entry.id && entry.id === all.at(-1)?.id) lockWay(t.id, t.copyOf, entry.id)
   renderGradedVersion()
 }
 // every issue with its fix, the points with their reasons, what would lift the answer further
@@ -7417,12 +7428,14 @@ async function openReview0() {
   renderConflict()
   showView('review')
   setRoute('review')
+  loadQuicker()
   renderList()
   if (isPhone()) setSidebar(false)
   restoreScroll(viewKey())
 }
 const fmtDay = (iso) => new Date(iso).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
 function renderReview() {
+  const quicker = another.panel(quickerModel().review.map((way) => ({ way, task: rowOf(way.id) })))
   const { items, needsTasks, states } = reviewModel()
   const coming = [...states.values()].filter((st) => st.weak && !st.isDue && !needsTasks.includes(st.skill)).sort((a, b) => String(a.due).localeCompare(String(b.due)))
   // Tasks due: one lit panel (it stays still) with the tasks as rows on glass, each a button; "Start" opens the first.
@@ -7433,15 +7446,133 @@ function renderReview() {
         <div class="rv-head"><p class="rv-eye">Due now</p><h2>${plural(rows.length, 'task', 'tasks')} to review</h2><p class="rv-sub">Each is a task you have not seen yet. What it is shows once it is graded.</p>
         <button type="button" class="lit-pill" data-review="${esc(items[0].task.id)}">Start${Lit.CHEV}</button></div>
         <ol class="lit-glass rv-rows" aria-label="Tasks to review">${rows.join('')}</ol></li>`
-    : `<li class="empty-note rv-none"><span class="rv-tick" aria-hidden="true"><svg class="ic" viewBox="0 0 16 16"><path d="M3 8.5 6.5 12 13 4.5"/></svg></span><p>Nothing to review right now.</p><p class="muted">A skill comes here about 3, 7 and then 21 days after a first try that was not done, with a task you have not seen yet.</p></li>
+    : `<li class="empty-note rv-none"><span class="rv-tick" aria-hidden="true"><svg class="ic" viewBox="0 0 16 16"><path d="M3 8.5 6.5 12 13 4.5"/></svg></span><p>Nothing to review right now.</p><p class="muted">A skill comes here about 3, 7 and then 21 days after a first try that was not done, with a task you have not seen yet.</p></li>${quicker ? '' : `
       <li class="rv-lead rv-sample ${Lit.litCls(tone)}" style="${Lit.styleOf(tone)}" aria-label="An example of Review with tasks due">${Lit.artHtml(tone)}
         <span class="rv-tag">Example</span>
         <div class="rv-head"><p class="rv-eye">Due now</p><h2>3 tasks to review</h2><p class="rv-sub">This is how Review looks when skills come back. Each is a task you have not seen yet; what it is shows once it is graded.</p>
         <span class="lit-pill" aria-hidden="true">Start${Lit.CHEV}</span></div>
-        <ol class="lit-glass rv-rows" aria-hidden="true">${[6, 12, 6].map((p, i) => `<li class="review-row"><span class="lit-row"><span class="rv-n">${i + 1}</span><span class="t">Review task ${i + 1}</span><span class="n">${p} p</span>${Lit.CHEV}</span></li>`).join('')}</ol></li>`
+        <ol class="lit-glass rv-rows" aria-hidden="true">${[6, 12, 6].map((p, i) => `<li class="review-row"><span class="lit-row"><span class="rv-n">${i + 1}</span><span class="t">Review task ${i + 1}</span><span class="n">${p} p</span>${Lit.CHEV}</span></li>`).join('')}</ol></li>`}`
   const later = coming.length ? `<li class="rv-later"><p class="eyebrow">Coming up</p><ul>${coming.slice(0, 6).map((st) => `<li><span class="t">${esc(st.skill)}</span><span class="d">${esc(fmtDay(st.due))}</span></li>`).join('')}</ul>${coming.length > 6 ? `<p class="muted small">and ${coming.length - 6} more</p>` : ''}</li>` : ''
   const needs = needsTasks.length ? `<li class="empty-note"><p class="muted small">${plural(needsTasks.length, 'weak skill has', 'weak skills have')} no task left that you have not seen: <a href="#progress">see Progress</a>.</p></li>` : ''
-  $('#review-list').innerHTML = lead + later + needs
+  $('#review-list').innerHTML = lead + quicker + later + needs
+}
+
+// ---------------------------------------------------------------- Another way (public/another.js, server/another.mjs)
+// Solved level III tasks where a quicker way exists. state.quicker: what the server says about them (public/methods.js
+// publicWay), null until it is asked; the quicker way itself is not in it before it is found.
+const wayDay = (iso) => (!iso || new Date(iso).toDateString() === new Date().toDateString() ? 'Today' : DAY_FMT.format(new Date(iso)))
+const wayPlace = (t) => {
+  const set = setOf(t)
+  const lobby = set?.lobby || String(t.packRef || '').split('/')[0] || null
+  return lobby ? { lobby, title: lobbyTitle(lobby), text: `${lobbyTitle(lobby)} · ${Lobbies.levelShort(Learning.levelOf(t, set))}` } : { lobby: null, title: '', text: '' }
+}
+const another = createAnother({ esc, rich: richText, name: (t) => nameOf(t) || 'Untitled task', place: wayPlace, glyph: glyphHtml, area: areaOf, day: wayDay, plural: (n, one, many) => plural(n, one, many) })
+const quickerModel = () => waysModel(state.quicker, { has: (id) => { const t = rowOf(id); return Boolean(t && inSpace(t) && !hideScores(setOf(t))) } })
+const quickerOf = (id) => (state.quicker || []).find((w) => w.id === id)
+const secondWays = (id) => Ways.waysOf([...state.tasks, ...(state.ways || [])], id).filter((r) => r.way)
+function keepQuicker(way) {
+  if (way) state.quicker = [...(state.quicker || []).filter((w) => w.id !== way.id), way]
+}
+// asked again each time Review, Progress or a task's page opens; the page is drawn again only when something is new
+let quickerAsked = null
+function loadQuicker() {
+  if (!state.config?.ways || !store.quicker) return Promise.resolve([])
+  quickerAsked ||= store.quicker().then((ways) => {
+    const changed = JSON.stringify(ways) !== JSON.stringify(state.quicker)
+    state.quicker = ways
+    if (changed && state.reviewView) renderReview()
+    if (changed && $('#pg-ways')) $('#pg-ways').innerHTML = methodsHtml()
+    return ways
+  }).catch(() => state.quicker || []).finally(() => (quickerAsked = null))
+  return quickerAsked
+}
+function openWay(id) {
+  return Morph.morph(() => openWay0(id), { view: 'way' })
+}
+async function openWay0(id) {
+  depart()
+  saveScroll()
+  state.current = null
+  state.dirty = false
+  renderConflict()
+  const host = $('#way-view')
+  if (state.wayView !== id) host.innerHTML = '<div class="skeleton-list" aria-label="Loading"><div></div><div></div></div>'
+  showView('way')
+  state.wayView = id
+  setRoute('way=' + id)
+  renderList()
+  renderCrumb()
+  if (isPhone()) setSidebar(false)
+  scroller().scrollTop = 0
+  await renderWay(id)
+}
+async function renderWay(id) {
+  const host = $('#way-view')
+  try {
+    // the lobby's name and colour come with the catalog
+    await Promise.all([quickerOf(id) ? null : loadQuicker(), catalog ? null : loadCatalog().catch(() => {})])
+    const way = quickerOf(id)
+    const row = rowOf(id)
+    if (state.wayView !== id) return
+    if (!way || !row) {
+      host.innerHTML = '<div class="empty-note"><p>There is nothing here to look for.</p><p class="muted"><a href="#review">Back to Review</a></p></div>'
+      return
+    }
+    if (way.found) {
+      const next = quickerModel().review.find((w) => w.id !== id)
+      host.innerHTML = another.foundPage({ way, task: row, next: next ? { way: next, task: rowOf(next.id) } : null })
+      return
+    }
+    const t = await store.get(id)
+    if (state.wayView !== id) return
+    const part = (p) => `<p><b>${esc(p.label)})</b></p>${statementHtml(p.promptHtml, p.promptHtmlFi)}`
+    const statement = safeHtml(statementHtml(t.promptHtml, t.promptHtmlFi) + (t.parts || []).map(part).join(''))
+    host.innerHTML = another.askPage({ way, task: row, statement, tries: secondWays(id).length, tutor: Boolean(state.config?.tutor) })
+  } catch (e) {
+    if (state.wayView === id) host.innerHTML = `<div class="error-box">${esc(e.message)}</div>`
+  }
+}
+// the buttons of a task's page
+async function wayAct(what, b) {
+  const id = state.wayView
+  const way = quickerOf(id)
+  if (!way || b.disabled) return
+  if (what === 'tutor') return tutor?.open()
+  b.disabled = true
+  try {
+    if (what === 'try') return await tryAnotherWay(id)
+    const next = await store.quickerDo(id, what)
+    keepQuicker(next)
+    if (what === 'hint' && state.wayView === id) await another.showHint($('#way-view'), { way: next, tries: secondWays(id).length, tutor: Boolean(state.config?.tutor), still: stillOn() || matchMedia('(prefers-reduced-motion: reduce)').matches })
+    if (what === 'later') {
+      if (state.wayView === id) openReview()
+      toast('It comes back in two weeks. Progress has it under Methods.')
+    }
+  } catch (e) {
+    toast(e.message)
+  } finally {
+    b.disabled = false
+  }
+}
+// a second way was graded (public/gradeview.js leaves an empty #way-locked): is it the quicker one? Asked once for
+// each grading; the panel may be drawn many times
+const wayVerdicts = new Map()
+async function lockWay(taskId, rootId, gradingId) {
+  if (!state.config?.ways || !$('#way-locked')) return
+  const slot = () => (state.current?.id === taskId ? $('#way-locked') : null)
+  try {
+    if (!wayVerdicts.has(gradingId)) {
+      if (!quickerOf(rootId)) await loadQuicker()
+      if (!quickerOf(rootId)) return
+      wayVerdicts.set(gradingId, store.quickerDo(rootId, 'found', { taskId }))
+    }
+    const out = await wayVerdicts.get(gradingId)
+    keepQuicker(out.way)
+    if (slot() && out.way) slot().innerHTML = another.verdict(out)
+  } catch (e) {
+    wayVerdicts.delete(gradingId)
+    if (slot()) slot().innerHTML = `<p class="muted small">${esc(e.message)}</p>`
+  }
 }
 // open a Review task: blind until graded; the queue is the one shown when it started
 async function startReview(id) {
@@ -7543,13 +7674,16 @@ async function openProgress0() {
   renderConflict()
   showView('progress')
   setRoute('progress')
+  if (state.quicker) loadQuicker()
   renderList()
   if (isPhone()) setSidebar(false)
   const ready = progressReady()
   if (!ready) restoreScroll(viewKey())
   await settleSaves()
   if (still()) await renderProgress()
-  if (ready && still()) restoreScroll(viewKey())
+  if (state.toMethods && still()) $('#pg-methods')?.scrollIntoView({ block: 'center' })
+  else if (ready && still()) restoreScroll(viewKey())
+  state.toMethods = false
 }
 const pctText = (v) => (v == null ? '–' : `${v}%`)
 const pctClass = (v) => (v == null ? '' : v >= 75 ? 'good' : v >= 45 ? 'mid' : 'low')
@@ -7591,6 +7725,11 @@ function statLine(x) {
   if (x.mechanical) parts.push(mechText(x.mechanical))
   return parts.join('')
 }
+function methodsHtml() {
+  const { found, open } = quickerModel()
+  const withTask = (way) => ({ way, task: rowOf(way.id) })
+  return another.methods({ found: found.map(withTask), open: open.map(withTask) })
+}
 async function renderProgress() {
   const host = $('#progress-body')
   const token = ++progressUi.token
@@ -7598,7 +7737,7 @@ async function renderProgress() {
   let docs
   try {
     // the lobbies' names and topics come with the catalog
-    ;[docs] = await Promise.all([progressDocs(), loadCatalog().catch(() => [])])
+    ;[docs] = await Promise.all([progressDocs(), loadCatalog().catch(() => []), state.quicker ? null : loadQuicker()])
   } catch (e) {
     host.innerHTML = `<div class="error-box">${esc(e.message)}</div>`
     return
@@ -7647,6 +7786,7 @@ async function renderProgress() {
       <section class="pg-sec"><div class="sech"><h2>Most frequent issues</h2><span class="muted small">in each task's latest grading</span></div><div id="pg-issues">${issuesByType(m)}</div></section>
       <section class="pg-side"><div class="sech"><h2>Weak spots</h2><span class="muted small">lowest scores first</span></div>${weak ? `<ul class="list">${weak}</ul>` : '<p class="note">No weak spots: every set done so far averages 75% or more.</p>'}</section>
     </div>
+    <div id="pg-ways">${methodsHtml()}</div>
     <section class="pg-sec pg-bylobby" aria-labelledby="pg-bl-h"><div class="sech"><h2 id="pg-bl-h">By lobby and level</h2><span class="muted small">done of all the tasks, as each lobby counts them</span></div>${plob}</section>`
   const card = (label, value, sub = '', cls = '') => `<div class="pg-card ${cls}"><div class="pg-label">${label}</div><div class="pg-value">${value}</div>${sub ? `<div class="muted small">${sub}</div>` : ''}</div>`
   const cards = [
@@ -9358,6 +9498,8 @@ function bindShell() {
     else tryAgain(state.current.id)
   }
   for (const sel of ['#tab-grade', '#ways']) $(sel).addEventListener('click', (e) => {
+    const way = e.target.closest('button[data-way]') // both ways at a task (public/another.js)
+    if (way) return openWay(way.dataset.way)
     const b = e.target.closest('[data-gv]')
     if (b) gradeAct(b.dataset.gv, b)
   })
@@ -9796,13 +9938,22 @@ function bind() {
     if (e.target.classList?.contains('pg-more')) progressUi.more = e.target.open
   }, true)
   $('#progress-body').addEventListener('click', (e) => {
+    const way = e.target.closest('button[data-way]')
+    if (way) return openWay(way.dataset.way)
     const a = e.target.closest('a[data-task], a[data-set]')
     if (!a || e.metaKey || e.ctrlKey || e.shiftKey) return
     e.preventDefault()
     if (a.dataset.task) openTaskAnywhere(a.dataset.task)
     else openSetAnywhere(a.dataset.set)
   })
+  $('#way-view').onclick = (e) => {
+    const b = e.target.closest('button[data-aw], button[data-way]')
+    if (b) return b.dataset.way ? openWay(b.dataset.way) : wayAct(b.dataset.aw, b)
+    if (e.target.closest('[data-aw="methods"]')) state.toMethods = true
+  }
   $('#review-list').onclick = (e) => {
+    const way = e.target.closest('[data-way]')
+    if (way) return openWay(way.dataset.way)
     const b = e.target.closest('[data-review]')
     if (!b || e.metaKey || e.ctrlKey || e.shiftKey) return
     e.preventDefault()
@@ -10347,6 +10498,10 @@ async function followHash() {
   }
   if (id === 'review') {
     if (!state.reviewView) openReview()
+    return
+  }
+  if (id.startsWith('way=')) {
+    if (state.wayView !== id.slice(4)) openWay(id.slice(4))
     return
   }
   if (id === 'progress') {

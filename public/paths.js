@@ -44,7 +44,7 @@ const PAGE_PATH = { lobbies: 'lobbies', review: 'review', progress: 'progress', 
 const PATH_PAGE = Object.fromEntries(Object.entries(PAGE_PATH).map(([id, p]) => [p, id]))
 const VIZ_TABS = ['planes', 'iter', 'seq', 'series', 'phase']
 // words that are never a lobby code (pages, files and server routes)
-const NOT_CODES = new Set([...Object.values(PAGE_PATH), 'visualizers', 't', 's', 'api', 'images', 'lobby', 'lobby-data', 'packs', 'fonts', 'v', 'internal', 'desq', 'access', 'handoff', 'moved', 'welcome', 'about', 'privacy', 'terms', 'licenses', 'mathquill', 'vendor', 'mcp', 'oauth', 'allow', 'signin'])
+const NOT_CODES = new Set([...Object.values(PAGE_PATH), 'visualizers', 'way', 't', 's', 'api', 'images', 'lobby', 'lobby-data', 'packs', 'fonts', 'v', 'internal', 'desq', 'access', 'handoff', 'moved', 'welcome', 'about', 'privacy', 'terms', 'licenses', 'mathquill', 'vendor', 'mcp', 'oauth', 'allow', 'signin'])
 
 const TASK_ID = /^\d{4}-\d{2}-\d{2}-[a-z0-9]+$/
 const SEG = /^[a-z0-9-]{1,80}$/
@@ -58,6 +58,7 @@ export function isRouteId(id) {
   if (/^visualizers=[a-z]+$/.test(id)) return true
   if (/^lobby=[a-z0-9-]+(\/[a-z0-9-]+)?$/.test(id)) return true
   if (/^set=[A-Za-z0-9._-]+$/.test(id)) return true
+  if (id.startsWith('way=')) return TASK_ID.test(id.slice(4))
   return TASK_ID.test(id)
 }
 
@@ -79,6 +80,8 @@ export function pathOf(id, ctx = {}) {
   if (PAGE_PATH[id]) return '/' + PAGE_PATH[id]
   if (id === 'visualizers') return '/visualizers'
   if (id.startsWith('visualizers=')) return '/visualizers/' + id.slice(12)
+  // another way at a solved task (public/another.js)
+  if (id.startsWith('way=')) return '/way/' + shortId(id.slice(4))
   const sets = ctx.sets || []
   const at = (s) => `/${codeOf(s.lobby)}/${topicSeg(ctx, s.lobby, s.topic)}/${LEVEL_SLUG[s.level] ?? s.level}`
   const placed = (s) => s && s.lobby && s.topic && LEVEL_SLUG[s.level] != null && SEG.test(s.topic)
@@ -109,14 +112,14 @@ export function idOf(path, ctx = {}) {
   const tasks = ctx.tasks || []
   if (PATH_PAGE[a] && segs.length === 1) return PATH_PAGE[a]
   if (a === 'visualizers') return segs.length === 1 ? 'visualizers' : segs.length === 2 && VIZ_TABS.includes(b) ? 'visualizers=' + b : null
-  if (a === 't' || a === 's') {
+  if (a === 't' || a === 's' || a === 'way') {
     if (segs.length !== 2) return null
     if (a === 's') {
       const s = sets.find((x) => matches(x.id, b))
       return s ? 'set=' + s.id : null
     }
     const t = tasks.find((x) => matches(x.id, b))
-    return t ? t.id : null
+    return t ? (a === 'way' ? 'way=' : '') + t.id : null
   }
   if (NOT_CODES.has(a) || segs.length > 4) return null
   const lobby = lobbyOf(a)
@@ -142,7 +145,7 @@ export function isAppPath(path) {
   const [a] = segs
   if (PATH_PAGE[a]) return segs.length === 1
   if (a === 'visualizers') return segs.length <= 2
-  if (a === 't' || a === 's') return segs.length === 2
+  if (a === 't' || a === 's' || a === 'way') return segs.length === 2
   if (NOT_CODES.has(a)) return false
   return Boolean(BY_CODE[a])
 }

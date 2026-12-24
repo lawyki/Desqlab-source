@@ -65,6 +65,7 @@
   <link rel="stylesheet" href="gradeview.css" />
   <link rel="stylesheet" href="phone.css" />
   <link rel="stylesheet" href="tutor.css" />
+  <link rel="stylesheet" href="another.css" />
   <script src="pagesize.js"></script>
   <script src="vendor/rich-text-editor-bundle.js" type="module"></script>
 </head>
@@ -241,11 +242,13 @@
       <div class="review-view view hidden" id="review-view">
         <header class="page-head">
           <h1>Review</h1>
-          <p class="muted lede">Skills you missed on a first try come back here, each with a task you have not seen yet.</p>
+          <p class="muted lede">Skills you missed on a first try come back here, and so do tasks you solved where a quicker way exists.</p>
           <details class="pg-how"><summary>How Review works</summary><p class="muted small">Review tests skills, not tasks. A skill returns about 3, 7 and then 21 days after the miss. Skills, topics and lobbies come mixed, and a task shows only “Review” until you grade it. A task you leave below the bar with Move on keeps its skills here. A skill is mastered once two different tasks, at least a week apart, are done at the first try without help.</p></details>
         </header>
         <ol id="review-list" class="review-list list" aria-label="Tasks to review"></ol>
       </div>
+
+      <div class="way-view view hidden" id="way-view"></div>
 
       <div class="progress-view view hidden" id="progress-view">
         <header class="page-head pg-band lit">

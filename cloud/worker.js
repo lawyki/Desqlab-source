@@ -14,7 +14,7 @@ import {
   SUMMARY_VERSION, lobbySetKey, newId, isReadyMade,
   taskLeanSummary, leanState, plainValues, tutorHeld,
 } from '../public/sets.js'
-import { markHelp, migrateTask, isMechanical } from '../public/learning.js'
+import { markHelp, migrateTask, isMechanical, levelOf } from '../public/learning.js'
 import { dedupeKey, originSetKey, cleanOrigin } from '../public/origins.js'
 import * as DriveToken from './drivetoken.mjs'
 import * as Session from './session.mjs'
@@ -35,6 +35,8 @@ import { leanAction } from '../server/leanflow.mjs'
 import { typesetTask } from '../server/typeset.mjs'
 import { gradeAnswer } from '../server/grade.mjs'
 import { cleanContext } from '../public/ways.js'
+import * as Another from '../server/another.mjs'
+import { WAYS as WAY_RECORDS, publicWay } from '../public/methods.js'
 import { tutorReply, readRequest as readTutorRequest, TutorError, EXAM_CLOSED as TUTOR_EXAM, BODY_MAX as TUTOR_BODY_MAX } from '../server/tutor.mjs'
 import { render as renderFigure } from '../public/figure.js'
 import * as Typeset from '../public/typeset.js'
@@ -691,7 +693,7 @@ async function adoptFinnish(task, body) {
 // guests share the owner's API key: small daily allowances, counted per user and per day. A Google account is free
 // to make, so all guests together have a ceiling for the day as well (GUEST_<KIND>_TOTAL_PER_DAY), counted at the
 // bucket root under meta/used/guests/: the owner's Claude bill has a limit however many accounts sign in.
-const GUEST_TOTALS = { grades: 600, imports: 100, topics: 100, typesets: 300, tutor: 300 }
+const GUEST_TOTALS = { grades: 600, imports: 100, topics: 100, typesets: 300, tutor: 300, ways: 100 }
 class LimitError extends Error {
   status = 429
 }
@@ -717,6 +719,64 @@ async function underDailyLimit(env, kind, limit) {
 const tutorKey = (env) => env.TUTOR_API_KEY || env.ANTHROPIC_API_KEY || (env.DEV_ANTHROPIC_URL ? 'dev' : '')
 // who has it: the owner at first; TUTOR=all everyone signed in, within the limits below; TUTOR=off nobody
 const tutorOpen = (env, isOwner) => Boolean(tutorKey(env)) && env.TUTOR !== 'off' && (isOwner || env.TUTOR === 'all')
+
+// ---------------------------------------------------------------- Another way (server/another.mjs)
+// Solved level III tasks with a quicker way. Who has it: the owner at first; WAYS=all everyone signed in, WAYS=off nobody.
+const waysOpen = (env, isOwner) => Boolean(tutorKey(env)) && env.WAYS !== 'off' && (isOwner || env.WAYS === 'all')
+const waysCall = (env) => ({ apiKey: tutorKey(env), baseUrl: env.DEV_ANTHROPIC_URL })
+const wayRecords = (env, later) => readDerived(env.DATA, { prefix: WAY_RECORDS, name: 'ways', version: codeVersion(env), derive: (r) => r, later })
+
+async function waysApi(path, request, env, later) {
+  if (path === '/api/ways' && request.method === 'GET') {
+    if (!waysOpen(env, env.isOwner)) return json([])
+    return json((await wayRecords(env, later)).map(publicWay).filter(Boolean))
+  }
+  const m = path.match(/^\/api\/ways\/([a-zA-Z0-9-]{1,64})\/(hint|later|found)$/)
+  if (!m || request.method !== 'POST') return json({ error: 'not found' }, 404)
+  if (!waysOpen(env, env.isOwner)) return json({ error: 'not found' }, 404)
+  const [, id, what] = m
+  if (what !== 'found') {
+    const way = await (what === 'hint' ? Another.giveHint : Another.putOff)(env.DATA, id)
+    return way ? json(way) : json({ error: 'not found' }, 404)
+  }
+  // a second solution was graded: is it the quicker way? One Claude call, kept with the record
+  const body = await request.json().catch(() => ({}))
+  const [first, second] = await Promise.all([readTask(env, id), readTask(env, String(body.taskId || ''))])
+  if (!first || !second || second.copyOf !== first.id || !second.way) return json({ error: 'not found' }, 404)
+  if (await Another.needsJudge(env.DATA, first, second)) {
+    const human = await guestNeedsPass(env, request)
+    if (human) return human
+    if (!(await underDailyLimit(env, 'ways', Number(env.GUEST_WAYS_PER_DAY || 10)))) return json({ error: 'Daily limit for comparing two ways reached. It opens again tomorrow.', code: 'limit' }, 429)
+  }
+  return json(await Another.judge(env.DATA, first, second, waysCall(env), { model: env.CLAUDE_MODEL }))
+}
+
+// the night's look, for every notebook that has the feature (called every ten minutes, starts one batch a day)
+async function lookForWays(env, now) {
+  if (!waysOpen(env, true)) return { off: true }
+  const root = env.DATA
+  const book = (prefix) => {
+    const mine = { ...env, DATA: scoped(root, prefix), isOwner: prefix === '', userPrefix: prefix, ROOT_DATA: root }
+    return { prefix, bucket: mine.DATA, rows: () => listTasks(mine), sets: () => listSets(mine), known: () => wayRecords(mine), task: (id) => readTask(mine, id) }
+  }
+  const books = async () => {
+    const out = ['']
+    let cursor
+    while (env.WAYS === 'all') {
+      const page = await root.list({ prefix: 'u/', delimiter: '/', cursor })
+      out.push(...(page.delimitedPrefixes || []))
+      cursor = page.truncated ? page.cursor : undefined
+      if (!cursor) break
+    }
+    // the owner first, then the guests in an order that changes from night to night, so the last ones get their turn
+    const [owner, ...guests] = out
+    const turn = guests.length ? Math.floor(now / 864e5) % guests.length : 0
+    return [owner, ...guests.slice(turn), ...guests.slice(0, turn)].map(book)
+  }
+  const total = Number(env.WAYS_PER_NIGHT || 60)
+  const deps = { books, total, perBook: (prefix) => (prefix === '' ? total : Number(env.GUEST_WAYS_PER_NIGHT || 5)) }
+  return Another.nightLook(root, deps, waysCall(env), { now, model: env.CLAUDE_MODEL, checkModel: env.TUTOR_GUARD_MODEL })
+}
 
 async function tutorApi(request, env, later) {
   if (!tutorOpen(env, env.isOwner)) return json({ error: 'Desqlab AI is not open for this account yet.' }, 403)
@@ -1190,6 +1250,7 @@ async function handleData(path, request, env, ctx) {
     return r.ok ? json(await r.json()) : json({ error: 'not found' }, 404)
   }
   if (path === '/api/tutor' && method === 'POST') return tutorApi(request, env, later)
+  if (path === '/api/ways' || path.startsWith('/api/ways/')) return waysApi(path, request, env, later)
   if (path === '/api/sets' && method === 'GET') return json(await listSets(env, later))
   if (path === '/api/sets' && method === 'POST') {
     const body = await request.json().catch(() => ({}))
@@ -1324,6 +1385,8 @@ async function handleData(path, request, env, ctx) {
     })
     // deleted while Claude was grading: the grading is shown, the task stays in the trash
     if (saved.missing) return json({ ...recordGrading(t, graded, set, undefined, t), after: afterGrading(t, set) })
+    // what the grader noted about a quicker way stays on the server (never in the answer to the page)
+    if (result.priv && waysOpen(env, env.isOwner) && levelOf(saved.task, set) === 'pink') await Another.saveWay(env.DATA, saved.task, entry, result.priv).catch((e) => console.error('another way:', String(e.message || e)))
     return json({ ...entry, after: afterGrading(saved.task, set) })
   }
 
@@ -1939,6 +2002,7 @@ export default {
     const at = new Date(controller.scheduledTime || Date.now())
     if (at.getUTCHours() === 3 && at.getUTCMinutes() < 10) ctx.waitUntil(cleanUp(env.DATA, at.getTime()).then((r) => console.log('clean-up', JSON.stringify(r))).catch((e) => console.error('clean-up failed', String(e.message || e))))
     if (at.getUTCHours() === 3 && at.getUTCMinutes() < 10) ctx.waitUntil(Connector.cleanUpConnector(env, moveConfig(env).origin).catch((e) => console.error('connector clean-up failed', String(e.message || e))))
+    ctx.waitUntil(lookForWays(env, at.getTime()).then((r) => (r.started || r.looked) && console.log('another way', JSON.stringify(r))).catch((e) => console.error('another way failed', String(e.message || e))))
     if (!DriveToken.offlineReady(env)) return
     ctx.waitUntil(
       (async () => {
@@ -2269,6 +2333,7 @@ async function route(request, env, ctx) {
       // Claude can be connected to this account's notebook (cloud/connector.mjs)
       connector: Connector.openFor(env, isOwner),
       tutor: tutorOpen(env, isOwner),
+      ways: waysOpen(env, isOwner),
       calendar: true, // exam days and reviews as a calendar link (cloud/calendar.mjs)
       // Drive sync with no tab open: set up on this server, and connected for this user
       driveOffline: DriveToken.offlineReady(env),

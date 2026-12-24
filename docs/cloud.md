@@ -81,6 +81,15 @@ It works as soon as the Worker has a Claude key. On www.desqlab.com it is open t
 
 After changing the prompt or a model, run `node tests/tutor/ask.mjs` with a key: it begs and tricks the tutor for answers and prints what it says.
 
+## Another way: quicker solutions of solved tasks
+
+Once a night Claude reads the level III tasks that were solved with full points and looks for a clearly quicker way. Review shows two of them at a time. The quicker way itself stays on the server until the student has found it (`server/another.mjs`, records in `meta/ways/`).
+
+1. **Key.** `TUTOR_API_KEY`, or `ANTHROPIC_API_KEY` without it. The night's look goes through the Message Batches API at half the price, and each task is read once.
+2. **Who has it.** `WAYS` in `wrangler.jsonc`: only the owner at first, `all` for everyone who signs in, `off` for nobody.
+3. **Limits.** `WAYS_PER_NIGHT` tasks a night in all (default 60), `GUEST_WAYS_PER_NIGHT` for each guest (default 5). Comparing a second solution with the first: `GUEST_WAYS_PER_DAY` for each guest (default 10), `GUEST_WAYS_TOTAL_PER_DAY` for all of them (default 100).
+4. **Models.** `CLAUDE_MODEL` finds and compares the ways, `TUTOR_GUARD_MODEL` reads each hint before it is kept.
+
 Students under 18 use it. What Anthropic's [guidelines for organizations serving minors](https://support.claude.com/en/articles/9307344) ask for is here:
 
 - **Told it is an AI**: in its name, under the field, in its own words when asked, and on the privacy page.

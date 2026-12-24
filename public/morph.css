@@ -34,12 +34,12 @@ html.dq-morph .tabbar { view-transition-name: dq-bar; }
 html.dq-morph .main > :is(#editor-view, #empty, #search-view, #trash-view):not(.hidden) { animation: dq-grow var(--m-land) var(--out) backwards; transform-origin: var(--ox, 50%) var(--oy, 30%); }
 html.dq-morph[data-go='out'] .main > :is(#editor-view, #empty, #search-view, #trash-view):not(.hidden) { animation-name: dq-settle; }
 /* from page to page nothing travels: the page that comes grows by itself, without the two still pictures (morph.js) */
-html.dq-morph:not(.dq-still) .main.plain > :is(#lobbies-view, #lobby-view, #set-view, #review-view, #progress-view, #exams-view, #connect-view, #settings-view, #about-view):not(.hidden) { animation: dq-grow 0.36s cubic-bezier(0.16, 1, 0.3, 1) backwards; transform-origin: var(--ox, 50%) var(--oy, 30%); }
-html.dq-morph:not(.dq-still)[data-go='out'] .main.plain > :is(#lobbies-view, #lobby-view, #set-view, #review-view, #progress-view, #exams-view, #connect-view, #settings-view, #about-view):not(.hidden) { animation-name: dq-settle; }
+html.dq-morph:not(.dq-still) .main.plain > :is(#lobbies-view, #lobby-view, #set-view, #review-view, #way-view, #progress-view, #exams-view, #connect-view, #settings-view, #about-view):not(.hidden) { animation: dq-grow 0.36s cubic-bezier(0.16, 1, 0.3, 1) backwards; transform-origin: var(--ox, 50%) var(--oy, 30%); }
+html.dq-morph:not(.dq-still)[data-go='out'] .main.plain > :is(#lobbies-view, #lobby-view, #set-view, #review-view, #way-view, #progress-view, #exams-view, #connect-view, #settings-view, #about-view):not(.hidden) { animation-name: dq-settle; }
 @supports (view-transition-name: none) {
   /* the browser carries these pages across as pictures: their own landing would be a second move */
-  html.dq-morph:not(.dq-still) .main:not(.plain) > :is(#lobbies-view, #lobby-view, #set-view, #review-view, #progress-view, #exams-view, #connect-view, #settings-view, #about-view):not(.hidden),
-  html.dq-morph:not(.dq-still) :is(#lobbies-view, #lobby-view, #set-view, #review-view, #progress-view, #exams-view, #connect-view, #settings-view, #about-view) > *,
+  html.dq-morph:not(.dq-still) .main:not(.plain) > :is(#lobbies-view, #lobby-view, #set-view, #review-view, #way-view, #progress-view, #exams-view, #connect-view, #settings-view, #about-view):not(.hidden),
+  html.dq-morph:not(.dq-still) :is(#lobbies-view, #lobby-view, #set-view, #review-view, #way-view, #progress-view, #exams-view, #connect-view, #settings-view, #about-view) > *,
   html.dq-morph:not(.dq-still) :is(#lobby-view, #lobbies-view) :is(.aband, .lobby-card, .asec, .lit-art *) { animation: none !important; }
   html.dq-morph .main { view-transition-name: dq-canvas; }
   /* a card in a section the browser skips (content-visibility in lit.css) cannot travel, so its section is drawn while it

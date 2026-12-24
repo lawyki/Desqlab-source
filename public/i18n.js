@@ -17,8 +17,8 @@ import { machine, translatable } from './mt.js'
 // the texts of each language but English, loaded when it is first chosen: { dict: English → its text, rules, date }
 const PACKS = {
   async fi() {
-    const [m, l, k] = await Promise.all([import('./i18n-fi.js'), import('./i18n-fi-lobbies.js'), import('./i18n-fi-tasks.js')])
-    return { dict: { ...k.FI_TASKS, ...l.FI_LOBBIES, ...m.FI, ...dictFi }, rules: m.RULES || [], date: dateFi }
+    const [m, l, k, o] = await Promise.all([import('./i18n-fi.js'), import('./i18n-fi-lobbies.js'), import('./i18n-fi-tasks.js'), import('./i18n-fi-ai.js')])
+    return { dict: { ...k.FI_TASKS, ...l.FI_LOBBIES, ...o.FI_AI, ...m.FI, ...dictFi }, rules: m.RULES || [], date: dateFi }
   },
 }
 const loaded = {}

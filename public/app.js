@@ -64,6 +64,7 @@ import { createPen } from './tutor-pen.js'
 import { COURSES, courseOf } from './courses.js'
 import * as Profile from './profile.js'
 import * as Account from './account.js'
+import { cleanAi } from './own-ai.js'
 
 const $ = (sel) => document.querySelector(sel)
 
@@ -325,6 +326,7 @@ function bindAccount() {
     // the name is what Google said when this browser signed in (auth.remember)
     who: () => ({ name: pref('desq-name') || '', address: state.config?.user || '' }),
     hasConnector: () => Boolean(state.config?.connector),
+    hasTutor: () => Boolean(state.config?.tutor && tutorOn()),
     googleButton,
     microsoft: goMicrosoft,
     pagesHere: async () => (state.member ? 0 : (await idb.all('tasks')).length),
@@ -354,7 +356,7 @@ function bindAccount() {
       await driveSetup({ quick: true })
       return drive.error || (drive.sync?.folderId ? '' : 'no folder')
     },
-    finished: ({ profile, start }) => {
+    finished: ({ profile, start, own, from }) => {
       if (profile.role === 'teacher') setSpace('assembly')
       if (start === 'sample') return openSample()
       if (start === 'slides') {
@@ -362,6 +364,8 @@ function bindAccount() {
         return SlidesUi.openPaste()
       }
       if (state.view === 'empty' || profile.role === 'teacher') goHome()
+      tutorSync()
+      if (own && tutor) return tutor.meet(own, from)
       toast('Your notebook is ready.')
     },
   })
@@ -9601,6 +9605,10 @@ function paletteSettings(scope = 'palette') {
         ...(state.config?.tutor && member
           ? [{ id: 'tutor', label: 'Desq AI', desc: 'The tutor in the corner. It helps you find the answer and never gives it', svg: ICONS.spark || ICONS.steps, words: 'ai chat chatbot tutor bubble claude help assistant',
               control: sw(tutorOn(), (on) => { setPref(TUTOR_KEY, on ? '' : 'off'); tutorSync() }) },
+            ...(tutorOn()
+              ? [{ id: 'ownai', sub: true, label: 'Your own AI', desc: ownAi.get() ? 'Its name, and what it knows about you' : 'Ada or Alan. It asks what you study and explains at your level', svg: ICONS.user, words: 'ada alan character name level own ai oma tekoäly',
+                  control: { type: 'go', label: 'Open', run: () => (tutorSync(), ownAi.get() ? tutor?.about() : tutor?.choose()) } }]
+              : []),
             ...(tutorOn() && !touchOnly()
               ? [{ id: 'tutorbar', label: 'LaTeX shortcuts in Desq AI', desc: 'Symbols and templates while you write to it. Two spaces open a formula either way', svg: ICONS.formula || ICONS.steps, words: 'ai latex formula symbols templates toolbar bar',
                   control: sw(pref(TUTOR_BAR_KEY) === '1', (on) => { setPref(TUTOR_BAR_KEY, on ? '1' : ''); tutorSync() }) }]
@@ -10666,9 +10674,22 @@ function tutorSync() {
   if (!state.config?.tutor || !state.member) return
   tutor ||= createTutor({
     ask: tutorAsk, lookAt: tutorLook, context: tutorContext, where: tutorWhere, act: tutorAct, katex: loadKatex, phone: isPhone, touch: touchOnly, still: () => stillOn() || matchMedia('(prefers-reduced-motion: reduce)').matches,
-    lang: () => (state.lang === 'fi' ? 'fi' : 'en'), who: state.sample ? 'sample' : state.config.user || '', editor: (host, on) => createPen(host, { ...on, base: BASE }),
+    lang: () => (state.lang === 'fi' ? 'fi' : 'en'), who: state.sample ? 'sample' : state.config.user || '', editor: (host, on) => createPen(host, { ...on, base: BASE }), own: ownAi,
   })
   tutor.sync({ on: tutorOn(), bar: pref(TUTOR_BAR_KEY) === '1', held: Sets.tutorHeld(state.sets, state.view === 'task' ? state.current?.id : '') })
+}
+// the AI the student chose in place of plain Desq AI, and what it knows about them (public/own-ai.js). Shown at once
+// and saved behind it, one save after another; the sample notebook keeps it in the page only
+let aiSaves = Promise.resolve()
+const ownAi = {
+  get: () => state.config?.ai || null,
+  set: (ai) => {
+    state.config.ai = cleanAi(ai)
+    if (state.sample) return
+    aiSaves = aiSaves.then(() => api('PUT', '/api/account', { ai: state.config.ai })).catch(() => toast('Could not save the change. Try again.'))
+  },
+  about: () => ({ national: natl(), long: state.profile.subjects.includes('math') && state.profile.maths.includes('long'), teacher: state.profile.role === 'teacher', course: tutorCourse(), shown: (id) => Profile.showsCourse(state.profile, id) }),
+  national: (on) => natl() !== on && void setProfile({ school: on ? 'fi' : 'none' }),
 }
 async function tutorAsk(body, onEvent, signal, retried = false) {
   const token = auth.token()
@@ -10719,7 +10740,7 @@ const tutorCourseOf = (set) => {
 async function tutorContext(text) {
   const md = tutorTask() ? await loadMd() : null
   const t = tutorTask()
-  const out = { lang: state.lang === 'fi' ? 'fi' : 'en', ...(natl() ? {} : { school: 'none' }), page: PAGE_WORDS[state.view] || state.view, tasks: tutorTasks(text) }
+  const out = { lang: state.lang === 'fi' ? 'fi' : 'en', ...(natl() ? {} : { school: 'none' }), ...(ownAi.get() ? { ai: ownAi.get() } : {}), page: PAGE_WORDS[state.view] || state.view, tasks: tutorTasks(text) }
   const course = courseOf(tutorCourse())
   if (course) out.course = { id: course.id, topics: Object.fromEntries(courseProgress(course.id).topics.map((x) => [x.id, x.live ? `${x.done} of ${x.total} tasks done` : 'no tasks in Desq yet'])) }
   if (!t) return { ...out, screen: tutorScreen() }

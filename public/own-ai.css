@@ -1,0 +1,171 @@
+/* One's own AI, Ada or Alan (public/tutor-own.js, public/faces.js): their colours, the dark they stand on in the chat
+   and in the steps after sign-up, choosing one, the first talk, the quick test and what it knows. One flat surface and
+   one colour each. Loaded after tutor.css. */
+.ada { --own: #ff9a5a; --own-t: #ffb27a; --own-on: #231004; }
+.alan { --own: #4bd3bf; --own-t: #6fe9d6; --own-on: #03211d; }
+
+/* ---- the dark: the same in both themes */
+:root body .tutor.dusk .tu-panel, :root .ac.dusk {
+  --panel: #1a2639; --panel-2: #152033; --hover: #1a2639; --field: #1a2639; --track: #2e3c53; --bg: #0f1826;
+  --ink: #eef4ff; --ink-2: #c0cce1; --muted: #93a4c1; --line: #33425b; --line-strong: #4a5b78;
+  --accent: #8fb4ff; --accent-text: var(--own-t, #a9c5ff); --accent-soft: #1a2639; --accent-line: #3a4d70; --accent-fill: var(--own, #8fb4ff);
+  --ok: #7fe0a8; --ok-soft: #123d2c; --ok-line: #1f5a3a; --warn: #e3b55a; --warn-soft: #34290f; --warn-line: #5c4818; --err: #f08a80; --err-soft: #3a1714; --err-line: #6a2a24;
+  --info: #a9b1ba; --info-soft: #25334a; --purple: #b79af7; --purple-soft: #2a1f45; --mark: #6b5a12; --sh-1: 0 1px 2px rgb(0 0 0 / 0.4); --ctl-border: var(--line-strong);
+  color: var(--ink); color-scheme: dark;
+}
+.dusk .tu-body { background: #0f1826; }
+.dusk .tu-card { background: var(--panel); box-shadow: none; }
+.dusk .tu-text { background: none; }
+.dusk .tu-question { background: var(--panel); }
+.dusk .tu-chip:not(.quiet) { background: var(--panel); }
+.dusk .tu-field { background: var(--panel); box-shadow: none; }
+.dusk .tu-plist, .dusk .tu-course { background: #25334a; }
+.dusk .tu-card .btn { background: #2c3b55; color: var(--ink); }
+.dusk :is(.tu-graph, .tu-visual, .tu-roots) { --k0: #6cb6ff; --k1: #f5a04e; --k2: #b79bff; }
+:root body .tutor.own { --tu-f: var(--own); --tu-on: var(--own-on); }
+
+/* ---- a face */
+.own-face { display: block; width: 100%; aspect-ratio: 1; }
+.own-face canvas { display: block; width: 100%; height: 100%; }
+.tu-face.own { width: 40px; height: 40px; background: none; }
+.tu-face.own.big { width: 96px; height: 96px; }
+.tu-slot { position: absolute; inset: 0; filter: drop-shadow(0 4px 8px rgb(6 12 24 / 0.35)); }
+.tu-slot:empty { display: none; }
+.own .tu-bubble :is(.tu-skin, .tu-mark) { opacity: 0; }
+.own .tu-bubble::before { display: none; }
+.tu-says .tu-face:has(.own-face) { background: none; }
+.own-fly { position: fixed; z-index: 70; display: block; pointer-events: none; }
+
+/* ---- the logo and the name in the head are one button; under the pointer it says where it leads */
+.tu-who { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; margin: -6px 0 -6px -8px; padding: 6px 8px; border: 0; border-radius: var(--r-ctl); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background-color var(--m-move) var(--ease); }
+.tu-who small { display: grid; overflow: hidden; }
+.tu-who small i { grid-area: 1 / 1; overflow: hidden; text-overflow: ellipsis; font-style: normal; white-space: nowrap; transition: transform 420ms var(--out), opacity 250ms; }
+.tu-who small i + i { opacity: 0; transform: translateY(100%); color: var(--accent-text); font-weight: 600; }
+.tu-who:focus-visible { outline: none; box-shadow: var(--ring); }
+.tu-who:focus-visible small i:first-child { opacity: 0; transform: translateY(-100%); }
+.tu-who:focus-visible small i + i { opacity: 1; transform: none; }
+@media (hover: hover) {
+  .tu-who:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+  .tu-who:hover small i:first-child { opacity: 0; transform: translateY(-100%); }
+  .tu-who:hover small i + i { opacity: 1; transform: none; }
+}
+.tu-name b.tu-own { overflow: hidden; font-size: 17px; text-overflow: ellipsis; white-space: nowrap; }
+.tu-own i { margin-left: 7px; padding: 1px 6px; border-radius: 6px; background: color-mix(in srgb, var(--own-t) 16%, transparent); color: var(--own-t); font: 700 11px/1.5 var(--font); vertical-align: 2px; }
+
+/* ---- a page in place of the chat */
+.tu-page { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 4px 18px 18px; overflow-y: auto; overscroll-behavior: contain; }
+.tu-page[hidden] { display: none; }
+.tu-page > * { flex: none; animation: dq-land-s 500ms var(--out) backwards; }
+.tu-page > :nth-child(2) { animation-delay: 50ms; }
+.tu-page > :nth-child(n + 3) { animation-delay: 100ms; }
+.tutor .tu-page h2 { margin: 6px 0 4px; font: 650 23px/1.2 var(--disp); letter-spacing: -0.02em; outline: none; }
+.tu-page > p { color: var(--ink-2); font-size: 14.5px; line-height: 1.5; }
+.own-acts { display: grid; gap: 4px; margin-top: auto; padding-top: 16px; }
+.own-go { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 48px; border: 0; border-radius: var(--r-pill); corner-shape: round; background: var(--own); color: var(--own-on); font: 640 15.5px var(--font); cursor: pointer; transition: transform 250ms var(--out); }
+.own-go.none { background: var(--panel); color: var(--muted); cursor: default; }
+.own-go:not(:disabled):active { transform: scale(0.98); }
+.own-go:focus-visible { outline: 2px solid var(--own-t); outline-offset: 3px; }
+.own-quiet { min-height: 44px; border: 0; border-radius: var(--r-ctl); background: none; color: var(--accent-text); font: 600 14px var(--font); cursor: pointer; }
+.own-quiet:focus-visible { outline: none; box-shadow: var(--ring); }
+
+/* ---- choosing: the one that is pressed grows */
+.own-stage { display: flex; align-items: center; gap: 10px; height: 264px; margin: 4px 0 0; text-align: center; }
+.own-stage label { position: relative; flex: 1 1 0; min-width: 0; cursor: pointer; transition: flex-grow 700ms cubic-bezier(0.3, 0.9, 0.25, 1); }
+.own-stage label:has(:checked) { flex-grow: 2.1; }
+.own-stage input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.own-stage .own-face { max-width: 212px; margin: 0 auto; border-radius: var(--r-card); transition: opacity 400ms; }
+.own-stage :checked + .own-face { max-width: 190px; }
+.own-stage:has(:checked) input:not(:checked) + .own-face { opacity: 0.5; }
+.own-stage :focus-visible + .own-face { outline: 3px solid var(--own-t); outline-offset: 4px; }
+@media (hover: hover) { .own-stage label:hover .own-face { opacity: 1 !important; } }
+.own-stage b { display: block; margin-top: 14px; color: var(--ink); font: 660 20px/1.2 var(--disp); white-space: nowrap; }
+.own-stage small { display: block; margin-top: 2px; color: var(--own-t); font: 600 13.5px var(--font); }
+.own-saying { display: grid; align-content: start; gap: 6px; min-height: 92px; margin: 6px 6px 0; color: var(--ink); text-align: center; text-wrap: balance; }
+.own-saying b { font: 600 18px/1.4 var(--disp); letter-spacing: -0.01em; }
+.own-saying small { color: var(--ink-2); font: 450 14px/1.5 var(--font); }
+.own-saying.dim { align-content: center; color: var(--muted); font-size: 16px; }
+
+/* a low window: choosing fits without scrolling */
+@media (max-height: 760px) {
+  .tu-page .own-stage { height: 186px; margin: 0; }
+  .tu-page .own-stage .own-face { max-width: 108px; }
+  .tu-page .own-stage :checked + .own-face { max-width: 122px; }
+  .tu-page .own-stage b { margin-top: 8px; }
+  .tu-page .own-saying { gap: 3px; min-height: 74px; }
+  .tu-page .own-saying b { font-size: 16.5px; }
+  .tu-page .own-acts { padding-top: 8px; }
+}
+
+/* ---- the first talk */
+.own-talk { display: flex; flex-direction: column; gap: 14px; }
+.own-big { display: block; width: 196px; margin: 0 auto 6px; }
+.own-nr { display: block; margin: 0 0 3px; color: var(--own-t); font: 600 12.5px var(--font); }
+.own-test { padding: 14px; }
+.own-bars { display: flex; gap: 5px; margin: 0 0 14px; }
+.own-bars i { flex: 1; height: 5px; overflow: hidden; border-radius: 5px; background: var(--track); }
+.own-bars i::after { content: ''; display: block; height: 100%; border-radius: inherit; background: var(--own-t); transform: scaleX(0); transform-origin: left; transition: transform 500ms var(--out); }
+.own-bars i.on::after { transform: none; }
+.own-q > * { animation: dq-land-s 420ms var(--out) backwards; }
+.tutor .own-q p { margin: 0 2px 12px; font: 600 16px/1.45 var(--font); text-wrap: pretty; outline: none; }
+.tutor .own-q p:last-child { margin-bottom: 0; }
+.own-opts { display: grid; gap: 7px; }
+.own-opts button { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 46px; padding: 8px 14px; border: 0; border-radius: var(--r-ctl); background: #25334a; color: var(--ink); font: 570 15px/1.35 var(--font); text-align: left; cursor: pointer; transition: background-color 250ms, transform 250ms var(--out), opacity 250ms; }
+.own-opts button:not(:disabled):active { transform: scale(0.985); }
+.own-opts button:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--own-t); }
+@media (hover: hover) { .own-opts button:not(:disabled, .dk):hover { background: #304059; } }
+.own-opts .dk { justify-content: center; min-height: 40px; background: none; color: var(--muted); }
+.own-opts button:disabled { cursor: default; }
+.own-opts.said button:not(.me) { opacity: 0.4; }
+.own-opts .good { background: var(--ok-soft); color: var(--ok); }
+.own-opts .ic { flex: none; width: 16px; height: 16px; }
+.own-level h3 { font: 650 17px/1.3 var(--disp); }
+.own-level > small { color: var(--muted); font-size: 13px; }
+.tutor .own-level input { appearance: none; display: block; width: 100%; height: 44px; margin: 6px 0 0; padding: 0; border: 0; background: none; cursor: pointer; }
+.own-level input::-webkit-slider-runnable-track { height: 6px; border-radius: 6px; background: linear-gradient(90deg, var(--own) calc((var(--v) - 1) * 33.33%), var(--track) 0); }
+.own-level input::-moz-range-track { height: 6px; border-radius: 6px; background: var(--track); }
+.own-level input::-moz-range-progress { height: 6px; border-radius: 6px; background: var(--own); }
+.own-level input::-webkit-slider-thumb { appearance: none; box-sizing: border-box; width: 26px; height: 26px; margin-top: -10px; border: 7px solid var(--own); border-radius: 50%; background: #fff; }
+.own-level input::-moz-range-thumb { box-sizing: border-box; width: 26px; height: 26px; border: 7px solid var(--own); border-radius: 50%; background: #fff; }
+.own-level input:focus-visible { outline: 2px solid var(--own-t); border-radius: 10px; }
+.own-ends { display: flex; justify-content: space-between; margin-top: -4px; color: var(--muted); font-size: 12.5px; }
+.own-sample { min-height: 92px; margin: 14px 0 0; padding: 12px 14px; border-radius: var(--r-ctl); background: #25334a; }
+.own-sample small { display: block; margin-bottom: 3px; color: var(--ink-2); font-size: 12.5px; }
+.own-sample span { display: block; font-size: 14.5px; line-height: 1.5; }
+.own-level .own-go { min-height: 44px; margin-top: 12px; }
+
+/* ---- what it knows, and its name */
+.own-knows { padding: 14px 8px 8px; }
+.tutor .own-knows h3 { margin: 0 8px 6px; font: 650 15px/1.3 var(--disp); }
+.own-fact { display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: 100%; min-height: 48px; padding: 6px 8px; border: 0; border-radius: var(--r-ctl); background: none; color: inherit; font: inherit; text-align: left; transition: background-color 200ms; }
+button.own-fact { cursor: pointer; }
+.own-fact span { flex: 1; display: grid; min-width: 0; line-height: 1.35; }
+.own-fact small { color: var(--muted); font-size: 12.5px; }
+.own-fact b { font-size: 14.5px; font-weight: 600; }
+.own-fact em { color: var(--own-t); font: 600 13px var(--font); }
+.own-fact:focus-visible { outline: none; box-shadow: var(--ring); }
+@media (hover: hover) { button.own-fact:hover { background: #25334a; } }
+.own-top { display: flex; align-items: center; gap: 16px; margin: 4px 0 16px; }
+.own-top .own-face { flex: none; width: 64px; }
+.own-top label { flex: 1; display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 48px; padding: 0 16px; border-radius: var(--r-ctl); background: var(--panel); color: var(--muted); font-size: 14px; }
+.own-top label:focus-within { box-shadow: 0 0 0 2px var(--own-t); }
+.tutor .own-top input { flex: 1; width: 100%; min-width: 0; height: 48px; padding: 0; border: 0; background: none; box-shadow: none; color: var(--ink); font: 600 16px var(--font); outline: none; }
+
+/* ---- the last of the steps after sign-up (public/account.js) */
+:root .ac.dusk .lx-card { width: min(500px, 100%); background: #0f1826; }
+:root .ac.dusk .lx-card .lx-top.aband.lit { height: 52px; background: none; box-shadow: none; }
+.ac.dusk .lx-top > * { display: none; }
+.ac.dusk .lx-in { margin-top: -14px; padding-top: 0; }
+:root .ac.dusk .lx-next.primary { background: var(--own, #1a2639); color: var(--own-on, var(--muted)); box-shadow: none; }
+.ac.dusk .lx-next:disabled { opacity: 1; cursor: default; }
+.ac.dusk .lx-skip { min-height: 44px; color: var(--ink-2); }
+.ac.dusk .own-stage { height: 290px; margin-top: 6px; }
+.ac.dusk .own-stage :checked + .own-face { max-width: 226px; }
+@media (max-width: 480px) { .ac.dusk .own-stage { height: 268px; } .ac.dusk .own-stage :checked + .own-face { max-width: 196px; } }
+@media (max-height: 700px) {
+  .ac.dusk .own-stage { height: 206px; }
+  .ac.dusk .own-stage .own-face { max-width: 120px; }
+  .ac.dusk .own-stage :checked + .own-face { max-width: 138px; }
+  .ac.dusk .own-saying { min-height: 88px; }
+  .ac.dusk .lx-in { margin-top: -34px; }
+  .ac.dusk .lx-dots { margin-block: 6px; }
+}

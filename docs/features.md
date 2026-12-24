@@ -73,6 +73,7 @@ The tutor in the bottom right corner. The mark is a small magnet: it bends and l
 - **The window** can be made bigger, and closing presses it down to a strip that the mark pulls in like a tape (`createShape()` in `public/magnet.js`).
 - **Conversations.** The clock button lists them under their course or lobby, and the rest under "Miscellaneous"; no model is asked for that (`public/tutor-history.js`). New ones begin there. They are kept in this browser only, 100 at most, each account its own, and signing out takes them away.
 - Settings, "Desq AI", turns it off.
+- **Your own AI.** Press the logo in the chat, or choose in the last step after signing up: Ada (likes physics) or Alan (likes maths), each one flat shape with two eyes. The same tutor under the same rules, with a name you can change. It first says what it knows (your course), asks where and what you study and whether you enjoy maths or physics more, and offers a quick test of up to five questions that sets how it explains, from everyday words to rigorous. Every question can be skipped. Its logo then opens what it knows, to change or forget. Without one it is plain Desq AI, also for visitors.
 
 ## Lobbies
 

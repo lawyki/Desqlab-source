@@ -890,6 +890,7 @@ function readImageData(name) {
 // student or teacher, the school's courses and the subjects (public/profile.js); in the cloud: cloud/account.mjs
 const ACCOUNT_FILE = path.join(DATA_DIR, 'account.json')
 const profileModule = import('../public/profile.js')
+const ownAiModule = import('../public/own-ai.js')
 const readAccount = () => {
   try {
     return JSON.parse(fs.readFileSync(ACCOUNT_FILE, 'utf8'))
@@ -900,10 +901,12 @@ const readAccount = () => {
 app.put('/api/account', async (req, res) => {
   if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) return res.status(400).json({ error: 'not an object' })
   const { clean } = await profileModule
+  const { cleanAi } = await ownAiModule
   const profile = clean({ ...readAccount(), ...req.body })
-  fs.writeFileSync(ACCOUNT_FILE + '.tmp', JSON.stringify(profile))
+  const ai = cleanAi('ai' in req.body ? req.body.ai : readAccount()?.ai) // the AI they chose (public/own-ai.js)
+  fs.writeFileSync(ACCOUNT_FILE + '.tmp', JSON.stringify({ ...profile, ...(ai ? { ai } : {}) }))
   fs.renameSync(ACCOUNT_FILE + '.tmp', ACCOUNT_FILE)
-  res.json({ ok: true, profile })
+  res.json({ ok: true, profile, ai })
 })
 
 // the reader's own settings that follow the account (the Arrange layout, quick actions): one small JSON object
@@ -973,6 +976,7 @@ app.get('/api/config', (req, res) => {
     canLean: leanAvailable(),
     canTypeset: texAvailable(),
     profile: readAccount(),
+    ai: readAccount()?.ai || null,
     model: process.env.CLAUDE_MODEL || 'claude-opus-5-6',
   })
 })

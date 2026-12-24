@@ -1,6 +1,6 @@
 // The sign-in card and the few steps that make a notebook. One step is needed (who you are, and Create my notebook,
 // which accepts the Terms); the rest can wait and is always in Connections and Settings.
-//   student: your notebook, your AI, your calendar and files
+//   student: your notebook, your calendar and files, the AI you use, and your own AI in Desq (Ada or Alan)
 //   teacher: your notebook, what Desq does with LaTeX, where to start (Assembly is a teacher's home)
 // The app lends what the steps do (init); the server's side is cloud/account.mjs, the choices are profile.js.
 // The card is a step card like a lobby's introduction (.lx in craft.css, account.css). It is no <dialog>: the person
@@ -8,6 +8,7 @@
 import { t, uiLang } from './i18n.js'
 import * as Lit from './lit.js'
 import { clean, saved, MATHS, TERMS_VERSION } from './profile.js'
+import { goLabel, sayNow, stageHtml } from './tutor-own.js'
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.classList.contains('dq-still')
@@ -44,7 +45,7 @@ const $ = (sel) => el.querySelector(sel)
 export const isOpen = () => Boolean(el)
 
 const teacher = () => s.profile.role === 'teacher'
-const steps = () => ['signin', 'who', ...(teacher() ? ['latex', 'start'] : [...(H.hasConnector() ? ['ai'] : []), 'days'])]
+const steps = () => ['signin', 'who', ...(teacher() ? ['latex', 'start'] : ['days', ...(H.hasConnector() ? ['ai'] : []), ...(H.hasTutor() ? ['own'] : [])])]
 const nth = () => steps().indexOf(s.step)
 
 // ---------------------------------------------------------------- the steps
@@ -119,9 +120,15 @@ const VIEW = {
         ${c?.on && !s.added ? `<span class="pick"><a class="btn small" data-cal="google" translate="no" href="https://calendar.google.com/calendar/render?cid=${encodeURIComponent(webcal)}" target="_blank" rel="noopener noreferrer">Google</a><a class="btn small" data-cal="apple" translate="no" href="${esc(webcal)}">Apple</a><button type="button" class="btn small" data-cal="outlook" translate="no">Outlook</button></span>` : ''}
         ${s.added === 'outlook' ? `<small class="pick">${t('The link is copied. In Outlook, press Add calendar, choose Subscribe from web, paste the link and press Import.')}</small>` : ''}</div>
       <div><img src="google-drive-logo.png" alt=""><span><b translate="no">Google Drive</b><small>${t('A copy of every task as a file you own')}</small></span>${drive.on ? `<span class="st">${DONE}${t('Connected')}</span>` : `<button type="button" class="btn small" data-do="drive" ${s.busy ? 'disabled' : ''}>${t('Connect')}</button>`}</div></div>`,
-      next: 'Open my notebook',
+      next: steps().at(-1) === 'days' ? 'Open my notebook' : 'Next',
     }
   },
+  own: () => ({
+    h: 'Choose your AI',
+    body: `<p class="lx-t">${t('Both are good at maths and physics.')}</p>${stageHtml('own-ai', s.own)}`,
+    next: goLabel(s.own),
+    skip: 'Go straight to my notebook',
+  }),
   latex: () => ({
     h: 'From LaTeX to a finished page',
     body: `<p class="lx-t">${t('Paste what Copilot, ChatGPT or Claude wrote. Desq lays it out and makes the PDF, with no trip to Overleaf.')}</p>
@@ -194,6 +201,8 @@ function draw({ step = false } = {}) {
   const next = $('.lx-next')
   next.hidden = !v.next
   next.classList.toggle('primary', !v.quiet)
+  next.disabled = s.step === 'own' && !s.own
+  wearOwn()
   next.innerHTML = `<span>${t(v.next || '')}</span>${v.quiet ? '' : '<span aria-hidden="true">→</span>'}`
   $('.lx-skip').hidden = !v.skip
   $('.lx-skip').textContent = v.skip ? t(v.skip) : ''
@@ -205,7 +214,7 @@ function draw({ step = false } = {}) {
   if (step) {
     el.scrollTop = 0
     const tile = $('.lx-tile')
-    tile.innerHTML = PIC[s.step]
+    tile.innerHTML = PIC[s.step] || ''
     for (const x of tile.querySelectorAll('path, circle')) {
       x.setAttribute('pathLength', '1')
       x.classList.add('lx-draw')
@@ -217,6 +226,12 @@ function draw({ step = false } = {}) {
   }
   const to = box.offsetHeight
   if (from && to !== from && !still()) box.animate([{ height: from + 'px' }, { height: to + 'px' }], { duration: 480, easing: 'cubic-bezier(.16, 1, .3, 1)' })
+}
+// the step of one's own AI is dark, in the colour of the one that is chosen
+function wearOwn() {
+  const on = s.step === 'own'
+  el.classList.toggle('dusk', on)
+  for (const k of ['ada', 'alan']) el.classList.toggle(k, on && s.own === k)
 }
 function go(step) {
   const dir = steps().indexOf(step) < nth() ? -1 : 1
@@ -243,7 +258,7 @@ export async function open({ step = 'signin', message = '' } = {}) {
     else if (step !== s.step && step === 'who') go('who')
     return
   }
-  s = { step, message, profile: saved(), made: false, pages: 0, bring: true, demo: 'page', start: 'material', ai: '', copied: false, address: '', apps: {}, calendar: null, added: '', busy: false }
+  s = { step, message, profile: saved(), made: false, pages: 0, bring: true, demo: 'page', start: 'material', ai: '', own: '', copied: false, address: '', apps: {}, calendar: null, added: '', busy: false }
   s.pages = await H.pagesHere().catch(() => 0)
   build()
   draw({ step: true })
@@ -310,6 +325,15 @@ function onChange(e) {
     $('.tx').className = 'tx ' + value
     return
   } else if (name === 'start') return void (s.start = value)
+  else if (name === 'own-ai') {
+    s.own = value
+    wearOwn()
+    sayNow(el, value, still())
+    const b = $('.lx-next')
+    b.disabled = false
+    b.firstElementChild.textContent = goLabel(value)
+    return
+  }
   schoolRow()
 }
 
@@ -319,7 +343,7 @@ async function onClick(e) {
   if (!b || el.classList.contains('lx-leave')) return
   const what = b.dataset.do
   if (what === 'back') return goBack()
-  if (what === 'out') return leave()
+  if (what === 'out') return s.step === 'own' ? finish() : leave()
   if (what === 'other') return H.otherAccount()
   if (b.classList.contains('lx-next')) return next(b)
   if (b.dataset.ai && !s.ai) {
@@ -398,9 +422,14 @@ async function next(btn) {
   }
   const to = list[nth() + 1]
   if (to) return go(to)
+  finish(s.step === 'own' ? s.own : '')
+}
+// own: the AI they chose, or '' for Desq AI
+function finish(own = '') {
   const { profile, start } = s
+  const from = own ? $('.own-stage :checked + .own-face')?.getBoundingClientRect() : null
   close()
-  H.finished({ profile, start: profile.role === 'teacher' ? start : '' })
+  H.finished({ profile, start: profile.role === 'teacher' ? start : '', own, from })
 }
 
 // ---------------------------------------------------------------- connected meanwhile

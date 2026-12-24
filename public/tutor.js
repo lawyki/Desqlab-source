@@ -4,7 +4,8 @@
 //   the chat   Enter opens a small panel at the side, over the page and never in its way
 // The mark can be dragged anywhere (public/magnet.js); the line and the chat open from where it is.
 // A reply is a few designed cards (public/tutor-parts.js), not a text. What the tutor may say is decided on the
-// server (server/tutor.mjs); this file draws it. The conversations live in this browser only (public/tutor-history.js).
+// server (server/tutor.mjs); this file draws it. A student can have an AI of their own, Ada or Alan, in its place: a
+// name, a face and what it knows about them (public/tutor-own.js). The conversations live in this browser only (public/tutor-history.js).
 //
 // Everything written by a person or the model goes in through textContent, KaTeX or esc().
 import { cleanParts } from './tutor-parts.js'
@@ -17,6 +18,8 @@ import { drawRoots } from './tutor-roots.js'
 import { bars, pieces } from './tutor-area.js'
 import { drawSolid } from './tutor-solid.js'
 import { startTour, TOURS } from './tutor-tour.js'
+import { createOwn, flyFace } from './tutor-own.js'
+import { faceHtml } from './faces.js'
 import { t } from './i18n.js'
 
 const KEY = 'desq-tutor-chat' // the conversation open in this tab (sessionStorage)
@@ -101,7 +104,7 @@ export function rangeOf(fns, from, to) {
 // act: what a card can do in the app, { go, task, sheet, setting, insert, visual, topic, course }
 // ask(body, onEvent, signal): sends a message; context(text): what is on the page now; who: the account
 // editor(host, { change, enter }): the editor of the answers in a box of the chat, { text, set, focus, formula }
-export function createTutor({ ask, lookAt = () => {}, context, where, act, katex, phone, still, touch, lang, editor, who }) {
+export function createTutor({ ask, lookAt = () => {}, context, where, act, katex, phone, still, touch, lang, editor, who, own: mine }) {
   const past = historyIn(localStorage, who)
   const clean = (list) => (Array.isArray(list) ? list : []).map((m) => (m.role === 'user' ? { role: 'user', text: String(m.text || '') } : { role: 'assistant', parts: cleanParts(m.parts) })).filter((m) => m.text || m.parts?.length)
   const blank = () => ({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), at: Date.now(), title: '', place: null, messages: [] })
@@ -121,6 +124,11 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
   const missing = new Set() // tasks of the chat's cards that are not here (yet): after a reload the chat is drawn first
   const taskRow = (id) => act.taskRow(id) || (missing.add(id), null)
   const $ = (s) => el.querySelector(s)
+  let own = null // the talk and the pages of one's own AI
+  let page = '' // which of its pages is open in place of the chat: 'choose', 'about'
+  const ai = () => mine?.get() || null
+  const nameNow = () => ai()?.name || 'Desq AI'
+  const face = (cls = '') => (ai() ? `<span class="tu-face own${cls}">${faceHtml(ai().who)}</span>` : `<span class="tu-face${cls}">${MARK}</span>`)
 
   // a tab goes on with its own conversation after a reload; a new tab begins a new one
   function load() {
@@ -154,17 +162,17 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
     el.innerHTML = `
       <form class="tu-line" aria-label="Desq AI">
         <span class="tu-ask"><span class="tu-tape"><span class="tu-print"><i class="tu-ticks" aria-hidden="true"></i><input type="text" name="q" autocomplete="off" maxlength="2000" enterkeyhint="send" aria-label="Ask Desq AI" /><span class="tu-ph" aria-hidden="true"></span></span></span></span>
-        <button type="button" class="tu-bubble" aria-label="Desq AI" aria-description="Drag it, or press the arrow keys, to move it" aria-expanded="false" aria-controls="tu-panel">${SKIN}${MARK}</button>
+        <button type="button" class="tu-bubble" aria-label="Desq AI" aria-description="Drag it, or press the arrow keys, to move it" aria-expanded="false" aria-controls="tu-panel">${SKIN}${MARK}<span class="tu-slot"></span></button>
       </form>
       <section class="tu-panel" id="tu-panel" role="dialog" aria-label="Desq AI" inert><div class="tu-body">
         <header class="tu-head">
-          <span class="tu-face">${MARK}</span>
-          <span class="tu-name"><b class="wm" translate="no">Desq<span class="tu-ai" role="img" aria-label="AI"></span></b><small>Hints, never answers</small></span>
+          <button type="button" class="tu-who" data-tu="who"></button>
           <button type="button" class="ibtn" data-tu="past" aria-label="Conversations" aria-expanded="false">${I.past}</button>
           <button type="button" class="ibtn tu-size" data-tu="size" aria-label="Bigger window" aria-pressed="false">${I.size}</button>
           <button type="button" class="ibtn" data-tu="close" aria-label="Close the chat">${I.close}</button>
         </header>
         <div class="tu-log" role="log" aria-live="polite" tabindex="0" aria-label="The chat"></div>
+        <div class="tu-page" hidden></div>
         <div class="tu-past" role="region" tabindex="-1" aria-label="Conversations" hidden></div>
         <form class="tu-write">
           <div class="tu-sees" hidden><span>This:</span><b translate="no"></b></div>
@@ -218,6 +226,10 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
     const tape = createTape({ tape: $('.tu-tape'), print: $('.tu-print'), ring: $('.tu-bubble .tu-ring'), left: () => at.x > 0.5, still, kick: (x) => magnet.kick(x) })
     rollIn = () => roll(false)
     shape = createShape({ panel: $('.tu-panel'), body: $('.tu-body'), line, ring: $('.tu-bubble .tu-ring'), out: () => tape.share(), left: () => at.x > 0.5, still, kick: (x) => magnet.kick(x) })
+    own = createOwn({
+      page: $('.tu-page'), log: log(), get: ai, set: mine.set, about: mine.about, course: act.course, national: mine.national, lang, still, bottom,
+      show: turnPage, changed: () => wear(), clear: () => chat.length && (busy?.stop(), (busy = null), el.classList.remove('busy'), show(blank()), renderLog()),
+    })
     $('.tu-bubble').addEventListener('click', () => open({ text: input.value }))
     line.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return
@@ -259,7 +271,7 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
     $('.tu-panel').addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return
       e.stopPropagation()
-      looking() ? look(false) : close()
+      page ? turnPage('') : looking() ? look(false) : close()
     })
     // the last reply goes into a mail the student sees and sends, or not; Desq itself keeps nothing
     $('.tu-report').addEventListener('click', (e) => {
@@ -267,10 +279,12 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
       e.currentTarget.href = `mailto:contact@desqlab.com?subject=${encodeURIComponent('Desq AI')}&body=${encodeURIComponent(`${t('What was wrong with it?')}\n\n\n---\n${said.slice(0, 1200)}`)}`
     })
     $('.tu-panel').addEventListener('click', (e) => {
-      const b = e.target.closest('[data-tu]')
-      if (!b) return
+      const b = e.target.closest('[data-tu], [data-own]')
+      if (!b || b.disabled) return
+      if (b.dataset.own) return own.press(b)
       const what = b.dataset.tu
       if (what === 'close') close()
+      else if (what === 'who') page ? turnPage('') : ai() ? own.about() : own.choose()
       else if (what === 'fresh') fresh()
       else if (what === 'past') look(!looking())
       else if (what === 'size') size(!el.classList.contains('big'))
@@ -282,10 +296,48 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
       else if (what === 'courses') pickCourse()
       else if (what === 'again') retry()
     })
+    wear()
     if (localStorage.getItem(BIG_KEY)) size(true, false)
     renderLog()
     rotate()
     setInterval(() => !document.hidden && shown && rotate(), 5200)
+  }
+  // ------------------------------------------------ Desq AI, or the student's own: its face, its name and its colours
+  let worn = ''
+  function wear() {
+    const a = ai()
+    const key = `${a?.who} ${a?.name} ${page} ${lang()}`
+    if (key === worn) return
+    worn = key
+    el.classList.remove('ada', 'alan')
+    if (a) el.classList.add(a.who)
+    el.classList.toggle('own', Boolean(a))
+    el.classList.toggle('dusk', Boolean(a) || page === 'choose')
+    const slot = $('.tu-slot')
+    if ((slot.dataset.who || '') !== (a?.who || '')) {
+      slot.dataset.who = a?.who || ''
+      slot.innerHTML = a ? faceHtml(a.who) : ''
+    }
+    const two = page ? t('Back to the chat') : a ? t('What {0} knows').replace('{0}', a.name) : t('Build your own AI')
+    $('.tu-who').innerHTML = `${face()}<span class="tu-name">${a ? `<b class="tu-own"><span translate="no">${esc(a.name)}</span><i>${t('AI')}</i></b>` : '<b class="wm" translate="no">Desq<span class="tu-ai" role="img" aria-label="AI"></span></b>'}<small><i>${t('Hints, never answers')}</i><i>${esc(two)}</i></small></span>`
+    $('.tu-who').setAttribute('aria-label', a ? `${a.name}. ${two}` : `Desq AI. ${two}`)
+    for (const n of [$('.tu-line'), $('.tu-bubble'), $('.tu-panel')]) n.setAttribute('aria-label', nameNow())
+    $('.tu-ask input').setAttribute('aria-label', a ? t('Ask {0}').replace('{0}', a.name) : 'Ask Desq AI')
+    // the big face of an empty chat
+    if (!chat.length && !busy && !own?.talking() && log().querySelector('.tu-start')) renderLog()
+  }
+  // a page of one's own AI in place of the chat, or the chat again
+  function turnPage(which) {
+    if (which && looking()) look(false)
+    page = which
+    $('.tu-page').hidden = !which
+    log().hidden = Boolean(which)
+    $('.tu-write').hidden = Boolean(which)
+    wear()
+    if (which) {
+      $('.tu-page').scrollTop = 0
+      if (!touch()) ($('.tu-page h2') || $('.tu-who')).focus({ preventScroll: true })
+    } else bottom(true)
   }
   // ------------------------------------------------ where the mark stands; the style sheet does the rest
   function readPlace() {
@@ -371,7 +423,7 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
     $('.tu-bubble').setAttribute('aria-expanded', 'true')
     katex().catch(() => {})
     sees()
-    if (!chat.length) renderLog()
+    if (!chat.length && !own.talking()) renderLog()
     if (text || formula) pen.set(text)
     // on a phone the keyboard waits until the field is tapped, so the suggestions can be read
     if (!touch()) pen.focus()
@@ -380,6 +432,7 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
   }
   function close() {
     if (!isOpen()) return
+    if (page) turnPage('')
     look(false)
     shape.play(false)
     el.classList.remove('open')
@@ -395,12 +448,13 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
     busy = null
     el.classList.remove('busy')
     $('.tu-send').setAttribute('aria-label', 'Send')
+    own.stop()
     show(c)
     look(false)
     renderLog()
     if (!touch()) pen.focus()
   }
-  const fresh = () => turnTo(chat.length ? blank() : now)
+  const fresh = () => turnTo(chat.length || own.talking() ? blank() : now)
   // a bigger window for a big screen: it grows from its corner, and what was said keeps to the bottom
   function size(big, move = true) {
     const b = $('.tu-size')
@@ -421,6 +475,7 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
   const looking = () => !$('.tu-past').hidden
   function look(on) {
     if (on === looking()) return
+    if (on && page) turnPage('')
     $('.tu-past').hidden = !on
     log().hidden = on
     $('.tu-write').hidden = on
@@ -520,7 +575,7 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
     d.className = 'tu-start'
     const w = where()
     const list = promptsFor(w, turn)
-    d.innerHTML = `<span class="tu-face big">${MARK}</span><h2>${w.task ? 'What’s in the way?' : 'What are you working on?'}</h2><div class="tu-chips">${list.slice(0, 3).map((p) => `<button type="button" class="tu-chip" data-tu="say" data-say="${esc(p)}" translate="no"><span class="tu-in">${esc(p)}</span></button>`).join('')}${w.doc || w.task || !COURSES.some((c) => w.shown?.(c.id) !== false) ? '' : '<button type="button" class="tu-chip quiet" data-tu="courses">Choose your course</button>'}</div>`
+    d.innerHTML = `${face(' big')}<h2>${w.task ? 'What’s in the way?' : 'What are you working on?'}</h2><div class="tu-chips">${list.slice(0, 3).map((p) => `<button type="button" class="tu-chip" data-tu="say" data-say="${esc(p)}" translate="no"><span class="tu-in">${esc(p)}</span></button>`).join('')}${w.doc || w.task || !COURSES.some((c) => w.shown?.(c.id) !== false) ? '' : '<button type="button" class="tu-chip quiet" data-tu="courses">Choose your course</button>'}${ai() || w.doc || w.task ? '' : '<button type="button" class="tu-chip quiet" data-own="choose">Build your own AI</button>'}</div>`
     return d
   }
   function addUser(text) {
@@ -547,8 +602,11 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
     if (busy) return
     text = text.trim().slice(0, 4000)
     if (!text) return
+    if (page) turnPage('')
+    // while it asks its first questions, what is written is the answer
+    if (!from && own.hears(text)) return
     const place = (from || $('.tu-field')).getBoundingClientRect()
-    if (!chat.length || log().querySelector('.tu-start, .tu-courses')) log().replaceChildren()
+    if ((!chat.length && !own.talking()) || log().querySelector('.tu-start, .tu-courses')) log().replaceChildren()
     look(false)
     lookAt([])
     chat.push({ role: 'user', text })
@@ -570,7 +628,7 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
     $('.tu-send').setAttribute('aria-label', 'Stop')
     const wait = document.createElement('div')
     wait.className = 'tu-wait'
-    wait.innerHTML = `<span class="tu-face">${MARK}</span><span class="tu-stage"></span>`
+    wait.innerHTML = `${face()}<span class="tu-stage"></span>`
     log().append(wait)
     const stage = (s) => {
       wait.dataset.stage = s
@@ -875,7 +933,7 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
       close()
       el.classList.add('touring')
       tour = startTour(p.of, {
-        to: act.tourTo, t, still, mark: MARK,
+        to: act.tourTo, t, still, mark: ai() ? faceHtml(ai().who) : MARK,
         done: (finished) => {
           tour = null
           el.classList.remove('touring')
@@ -1294,14 +1352,26 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
     el.classList.toggle('hidden', !shown)
     el.classList.toggle('bar', Boolean(bar))
     document.body.classList.toggle('has-tutor', shown)
+    wear()
     sees()
     if (!busy && [...missing].some((id) => act.taskRow(id))) missing.clear(), renderLog()
     for (const c of log().querySelectorAll('.tu-plan')) c.paint()
-    if (shown && !chat.length && !busy && !el.querySelector('.tu-courses')) {
+    if (shown && !chat.length && !busy && !own.talking() && !el.querySelector('.tu-courses')) {
       // the suggestions belong to where you are now
       const key = JSON.stringify([where().view, where().task, where().doc, where().course])
       if (el.dataset.at !== key) (el.dataset.at = key), renderLog(), rotate()
     }
   }
-  return { sync, open, close, isOpen, send: (text) => (open(), send(text)) }
+  // chosen in the steps after sign-up (public/account.js): the face goes to the corner, then the chat opens and it begins
+  function meet(who, from) {
+    if (!el || !shown) return
+    own.take(who)
+    flyFace(who, from, $('.tu-slot'), still())
+    setTimeout(() => {
+      if (!shown) return
+      open()
+      own.begin()
+    }, still() ? 0 : 1000)
+  }
+  return { sync, open, close, isOpen, meet, choose: () => (open(), own.choose()), about: () => (open(), own.about()), send: (text) => (open(), send(text)) }
 }

@@ -87,6 +87,8 @@ It works as soon as the Worker has a Claude key. On www.desqlab.com it is open t
 3. **Limits.** `GUEST_TUTOR_PER_DAY` messages a day for each signed-in guest (default 30) and `GUEST_TUTOR_TOTAL_PER_DAY` for all of them together (default 300). The person check applies too.
 4. **Models.** `TUTOR_MODEL` writes the replies (default `claude-opus-5-6`), and `TUTOR_GUARD_MODEL` checks each one before it is shown, for a given-away answer and for anything not fit for a young student (default `claude-haiku-5-5`).
 
+5. **A student's own AI** (Ada or Alan) is the field `ai` in the account's record `meta/account.json`. Its first questions are written out in `public/tutor-own.js`, so choosing one and answering them costs nothing.
+
 After changing the prompt or a model, run `node tests/tutor/ask.mjs` with a key: it begs and tricks the tutor for answers and prints what it says.
 
 ## Another way: quicker solutions of solved tasks

@@ -29,7 +29,7 @@ export function pictureSvg(p, esc) {
   }
   const w = x1 - x0 || 1
   const h = y1 - y0 || 1
-  const pad = 24
+  const pad = 26
   // shapes keep their proportions; a graph fills the panel, as graphs do
   let sx = (W - 2 * pad) / w
   let sy = sx
@@ -58,8 +58,25 @@ export function pictureSvg(p, esc) {
     }
     return `<path class="${i ? 'gold' : 'line'} curve" style="--d:${i * 0.4}" d="${out}"/>`
   })
+  // a label stands above its dot, or where it covers the least: below, to the right, to the left
+  const marks = [
+    ...p.dots.map((o) => [X(o.x), Y(o.y), r]),
+    ...p.paths.flatMap((q) => q.points.slice(1).flatMap((b, i) => {
+      const [ax, ay, bx, by] = [X(q.points[i].x), Y(q.points[i].y), X(b.x), Y(b.y)]
+      const n = Math.min(80, Math.ceil(Math.hypot(bx - ax, by - ay) / 4)) || 1
+      return Array.from({ length: n + 1 }, (_, k) => [ax + ((bx - ax) * k) / n, ay + ((by - ay) * k) / n, 1])
+    })),
+    ...fns.flatMap((f) => Array.from({ length: 91 }, (_, k) => p.from + ((p.to - p.from) * k) / 90).map((x) => [X(x), Y(f(x)), 1]).filter((m) => Number.isFinite(m[1]))),
+  ]
+  const place = (o) => {
+    const [x, y, half] = [X(o.x), Y(o.y), 4.5 * o.label.length]
+    const spots = [[x, y - r - 5], [x, y + r + 15], [x + r + 5 + half, y + 5], [x - r - 5 - half, y + 5]]
+    const covers = ([cx, base]) => marks.filter(([mx, my, mr]) => Math.abs(mx - cx) < half + mr && Math.abs(my - (base - 5)) < 6 + mr).length + (cx - half < 0 || cx + half > W ? 100 : 0)
+    const [sxy] = spots.map((s) => [s, covers(s)]).reduce((a, b) => (b[1] < a[1] ? b : a))
+    return `x="${n1(sxy[0])}" y="${n1(sxy[1])}"`
+  }
   const dots = p.dots.map((o) => {
-    const label = o.label ? `<text x="${X(o.x)}" y="${n1(Y(o.y) - r - 5)}" ${d(o.x)}>${esc(o.label)}</text>` : ''
+    const label = o.label ? `<text ${place(o)} ${d(o.x)}>${esc(o.label)}</text>` : ''
     return `<circle class="${o.look}" cx="${X(o.x)}" cy="${Y(o.y)}" r="${r}" ${d(o.x)}/>${label}`
   })
   return `<svg class="aw-svg" viewBox="0 0 ${W} ${n1(H)}" role="img" aria-label="${esc(p.alt)}" translate="no">${[...area, ...axes, ...lines, ...curves, ...dots].join('')}</svg>`

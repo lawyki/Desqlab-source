@@ -18,6 +18,9 @@ import * as DoubleSpace from './doublespace.js'
 import * as EditHistory from './edithistory.js'
 import * as Writing from './writing.js'
 import * as Learning from './learning.js'
+import * as Ways from './ways.js'
+import { gradeView, newWayView, waysNav, tryNote } from './gradeview.js'
+import * as Spot from './spot.js'
 import { modelName } from './modelname.js'
 import * as DrillRepair from './drillrepair.js'
 import * as Origins from './origins.js'
@@ -717,7 +720,7 @@ const browserStore = {
         title, subject, source, maxPoints, guidelines, mechanical: Learning.isMechanical(t0, set), lastCheck: t0.lastCheck, leanSummary: parts ? '' : Sets.taskLeanSummary(t0, items),
         parts: parts?.map((p) => ({ label: p.label, maxPoints: p.maxPoints, lastCheck: p.lastCheck, leanSummary: p.leanSummary })),
       },
-      items, promptItems, lang: extra.lang,
+      items, promptItems, lang: extra.lang, context: extra.context,
       parts: parts?.map((p) => ({ items: p.items, promptItems: p.promptItems })),
     })
     let entry
@@ -934,7 +937,13 @@ async function loadTasks() {
   const [tasks, sets] = await Promise.all([list(() => store.list()), list(() => store.listSets())])
   if (turn < loadShown) return // a newer list is here already
   loadShown = turn
-  state.tasks = tasks
+  // another way at a task (public/ways.js) is no row of its own: it is reached from its first way, and stands in the
+  // same set. Without its first one (moved to the trash) it is a task like the others.
+  const byId = new Map(tasks.map((t) => [t.id, t]))
+  const isWay = (t) => Boolean(t.way && byId.has(t.copyOf))
+  state.ways = tasks.filter(isWay)
+  for (const t of state.ways) t.setId = byId.get(t.copyOf).setId
+  state.tasks = tasks.filter((t) => !isWay(t))
   state.sets = sets
   // mechanical drills (level m, by packRef or set) are counted apart everywhere (public/learning.js)
   for (const t of tasks) t.mechanical = Learning.isMechanical(t, setOf(t)) || undefined
@@ -950,6 +959,7 @@ function redrawTasks() {
   renderCourseList()
   if (state.current) {
     renderSetNav()
+    renderWays()
     renderTaskSetSelect()
     renderScoreLine()
     renderTaskHead()
@@ -964,7 +974,8 @@ function redrawTasks() {
 }
 
 // ---- a task's title in the language of the page (public/titles.js)
-const nameOf = (t) => titleIn(t, contentLang(state.lang))
+// (a second way at a task carries the name of its first one)
+const nameOf = (t) => titleIn((t?.way && state.tasks.find((x) => x.id === t.copyOf)) || t, contentLang(state.lang))
 // Titles that exist in one language only (a task from the Inbox, a new or renamed one) are made in both by Claude, for
 // the owner: a few seconds after the tasks are loaded or a title is saved, behind everything else.
 const titling = { timer: null, on: false, tried: new Set() }
@@ -1211,7 +1222,11 @@ function finder(listOf) {
     return x?.id === id ? x : list.find((y) => y.id === id) || null
   }
 }
-const rowOf = finder(() => state.tasks)
+const mainRow = finder(() => state.tasks)
+const wayRow = finder(() => state.ways || [])
+const rowOf = (id) => mainRow(id) || wayRow(id)
+// where a task stands in its set: a second way stands where its first one does
+const standsAt = (t) => (t?.way && mainRow(t.copyOf) ? t.copyOf : t?.id)
 const setById = finder(() => state.sets)
 const setOf = (t) => (t?.setId ? setById(t.setId) : null)
 const tasksOf = (set) => (set?.taskIds || []).map(rowOf).filter(Boolean)
@@ -3131,6 +3146,7 @@ function showView(name) {
   const home = name === 'empty' ? renderHome() : null
   if (name !== 'viz') visualizers?.hide()
   if (name !== 'task') {
+    unlight()
     clearHighlights()
     clearStepBadges()
   }
@@ -3718,9 +3734,24 @@ function gradeRequest(src) {
   if (parts) extra.parts = parts.map((p) => ({ id: p.id, items: extractItems(p.answerHtml), promptItems: extractItems(p.promptHtml || p.promptHtmlFi) }))
   return { items: parts ? [] : extractItems(src.answerHtml), promptItems: extractItems(src.promptHtml || src.promptHtmlFi), extra }
 }
+// What the grader remembers: the last grading of this answer, so that it can say what got better and keeps to the same
+// criteria, and for a second way the first one, to set beside it (public/ways.js cleanContext)
+async function gradeContext(t) {
+  const out = { previous: Ways.previousOf((t?.gradings || []).at(-1)) }
+  if (t?.way && t.copyOf) {
+    try {
+      const [root, md] = await Promise.all([store.get(t.copyOf), loadMd()])
+      const last = (root.gradings || []).at(-1)?.result
+      const text = root.parts?.length ? root.parts.map((p) => `${p.label}) ${forTutor(md, p.answerHtml)}`).join('\n\n') : forTutor(md, root.answerHtml)
+      out.firstWay = { name: last?.way?.name || '', points: last?.points, max: last?.max_points, text: text.slice(0, 8000) }
+    } catch {} // the second way is graded on its own all the same
+  }
+  return out
+}
 // Grades the saved answer: the server (or this browser's notebook) refuses items that are not the stored answer's,
 // so a save still on its way is waited for and the grading asked once more.
-async function gradeSaved(id, req) {
+async function gradeSaved(id, req, t) {
+  req.extra.context = await gradeContext(t)
   await withFigurePictures(req)
   try {
     return await store.grade(id, req.items, req.promptItems, req.extra)
@@ -3737,6 +3768,7 @@ async function gradeStored(t, set) {
     for (const [items, partId] of lists) if (items.some((i) => i.kind === 'math')) await store.check(t.id, items, partId)
   }
   const { items, promptItems, extra } = await withFigurePictures(gradeRequest(t))
+  extra.context = await gradeContext(t)
   return store.grade(t.id, items, promptItems, extra)
 }
 
@@ -3781,6 +3813,7 @@ function gradedRow(row, entry, after) {
   row.lastMajor = Learning.majorsOf(entry.result) || undefined
   row.gradedAt = entry.at
   row.gradings = (row.gradings || 0) + 1
+  row.wayName = entry.result.way?.name || undefined
   row.officialPoints = after?.officialGrade?.points
   const ft = after?.firstTry
   if (ft && !row.first) row.first = { points: Number(ft.points), max: Number(ft.max) || Number(row.maxPoints) || 12, at: ft.at, ...(ft.withHelp ? { help: true } : {}), ...(Number(ft.major) > 0 ? { major: Number(ft.major) } : {}) }
@@ -3953,7 +3986,7 @@ function renderSetNav() {
   nav.classList.toggle('hidden', !set)
   if (!set) return
   const ids = tasksOf(set).map((x) => x.id)
-  const i = ids.indexOf(t.id)
+  const i = ids.indexOf(standsAt(t))
   nav.classList.toggle('purple', set.tier === 'purple')
   // a lobby set: the nav is the level's band (grey, green, pink; mechanical white), with the set's tasks as pips
   nav.className = `set-nav${set.tier === 'purple' ? ' purple' : ''}${Lobbies.setKey(set) ? ` lvband lv-${set.level}` : ''}`
@@ -3979,7 +4012,7 @@ function stepTarget(t, delta) {
   const set = t ? setOf(rowOf(t.id) || t) : null
   if (!set) return null
   const ids = tasksOf(set).map((x) => x.id)
-  const i = ids.indexOf(t.id)
+  const i = ids.indexOf(standsAt(t))
   if (i < 0) return null
   if (ids[i + delta]) return { id: ids[i + delta], set }
   if (!Lobbies.setKey(set) || set.mode === 'exam') return null
@@ -4153,7 +4186,7 @@ function renderTaskHead() {
     const row = rowOf(t.id)
     if (row) chips.push(`<span class="chip-s${Learning.isDone(row) ? ' chip-done-task' : ''}" title="Your first grading stays as it was. Done: no major issue and at least ${Learning.barPoints(row.maxPoints)}/${row.maxPoints || 12}, or moved on">${esc(Learning.tryText(row))}</span>`)
   }
-  if (t.copyOf) chips.push(`<a class="chip-s" href="#${esc(t.copyOf)}">${ic('copy')}A practice copy</a>`)
+  if (t.copyOf && !t.way) chips.push(`<a class="chip-s" href="#${esc(t.copyOf)}">${ic('copy')}A practice copy</a>`)
   if (state.parts?.length) chips.push(`<span class="chip-s">${plural(state.parts.length, 'part', 'parts')}</span>`)
   if (state.edit) chips.unshift('<span class="chip-s chip-edit">Editing</span><button type="button" class="chip-s chip-done" id="edit-done" title="Leave edit mode">Done</button>')
   const link = $('#origin-link')
@@ -4366,6 +4399,7 @@ function renderTaskSetSelect() {
     '<option value="">None</option>' +
     state.sets.map((s) => `<option value="${s.id}">${esc(s.title)}${s.course ? ` (${esc(s.course)})` : ''}</option>`).join('')
   sel.value = row?.setId && state.sets.some((s) => s.id === row.setId) ? row.setId : ''
+  sel.disabled = Boolean(row?.way && mainRow(row.copyOf)) // it stands where its first way does
 }
 async function moveCurrentToSet(setId) {
   const t = state.current
@@ -5363,7 +5397,8 @@ async function openTask(id) {
   else renderGrade(last)
   renderHistory()
   leanUi.err = {}
-  setTab(last || grading ? 'grade' : 'steps')
+  setTab(last || grading || t.way ? 'grade' : 'steps')
+  renderWays()
   $('#save-state').textContent = `Saved ${fmtDate(t.updatedAt)}`
   showLensButton(t)
   renderSaveState()
@@ -5383,6 +5418,7 @@ function mountAnswer() {
   mountEditor('answer-host', state.answerHtml, (a) => {
     if (a.answerHtml === state.answerHtml) return
     clearStepBadges()
+    writtenIn()
     state.answerHtml = a.answerHtml
     state.answerText = a.answerText
     renderGradedVersion()
@@ -5446,6 +5482,7 @@ function mountPart(p, which = ['en', 'fi', 'answer']) {
     mountEditor(`part-${p.id}-answer`, p.answerHtml, (a) => {
       if (a.answerHtml === p.answerHtml) return
       p.answerHtml = a.answerHtml
+      writtenIn()
       queueMicrotask(renderGradedVersion)
       p.answerText = a.answerText
       scheduleSave()
@@ -6722,52 +6759,85 @@ function figureStepsHtml(list) {
   return `<div class="g-section fig-steps"><h3>Figure</h3>${list.map((s) => `<div class="crit"><span class="mk ${s.ok ? 'ok' : 'err'}" aria-hidden="true"></span><span>${s.part ? `Part ${esc(s.part)}) · ` : ''}${esc(s.text)}</span><span class="pts">${s.ok ? esc(s.points) : 0}/${esc(s.points)}</span>
     <span class="c-comment">${s.ok ? 'The figure has what the guidelines ask for.' : esc((s.problems || []).join('; ')) + '.'}${(s.notes || []).length ? ` <span class="muted">${esc(s.notes.join('; '))}.</span>` : ''}</span></div>`).join('')}</div>`
 }
-function renderGrade(entry) {
+// The first view after a grading never says what is missing; the full grading is one press away (public/gradeview.js).
+// step: '' | 'try' (going on from one's own answer) | 'slip' (its place is lit); found: the slip was found there
+const gradeUi = { entry: null, step: '', open: false, found: false, canWay: false }
+function renderGrade(entry, { step = '', found = false, open = false } = {}) {
   const host = $('#tab-grade')
   gradeShown = entry || null
+  Object.assign(gradeUi, { entry: entry || null, step, found, open, canWay: false })
+  if (step !== 'slip' || !found) unlight()
+  $('#try-note').innerHTML = ''
   if (Sets.gradingWaits(setOfCurrent())) {
     host.innerHTML = `<p class="muted">${Sets.GRADING_WAITS} Until then the results stay hidden.</p>`
     return
   }
+  const t = state.current
   if (!entry) {
-    host.innerHTML = state.config?.hasApiKey
-      ? '<p class="empty">No grading yet. “Grade answer” gives points per criterion and what would earn full points.</p>'
-      : '<p class="empty">Add your API key to the <code>.env</code> file in the app folder (ANTHROPIC_API_KEY=…) and restart the app to enable grading.</p>'
+    const root = t?.way ? mainRow(t.copyOf) : null
+    host.innerHTML = !state.config?.hasApiKey
+      ? '<p class="empty">Add your API key to the <code>.env</code> file in the app folder (ANTHROPIC_API_KEY=…) and restart the app to enable grading.</p>'
+      : root
+        ? newWayView({ firstPoints: root.lastScore == null ? null : Number(root.lastScore), firstMax: Number(root.maxPoints) || 12, tutor: tutorReady() })
+        : '<p class="empty">No grading yet. “Grade answer” gives points per criterion and what would earn full points.</p>'
     return
   }
   // the numbers are numbers whatever the stored grading holds (they go into the page as they are)
   const g = { ...entry.result, points: Number(entry.result.points) || 0, max_points: Number(entry.result.max_points) || 0 }
+  // official scores exist only in Exams; elsewhere the first grading is the first try (public/learning.js)
+  const inExam = Boolean(t && Sets.effectiveMode(t, setOf(rowOf(t.id) || t)) === 'scored')
+  const official = inExam && Boolean(entry.official || (entry.id && t?.officialGrade?.gradingId === entry.id))
+  const firstTry = !inExam && Boolean(entry.id && t && Learning.firstTryOf(t)?.gradingId === entry.id)
+  const mechanical = Boolean(t && Learning.isMechanical(t, setOfCurrent()))
+  const all = t?.gradings || []
+  const before = all[all.findIndex((x) => x === entry || (entry.id && x.id === entry.id)) - 1]?.result
+  gradeUi.canWay = Boolean(t && !inExam && !mechanical && !docOpen() && Ways.waysOf([...state.tasks, ...(state.ways || [])], t.id).length < Ways.MAX_WAYS)
+  host.innerHTML = gradeView({
+    g, points: g.points, max: g.max_points, esc, rich: richText, step, found, mechanical,
+    before: before && Number(before.max_points) === g.max_points ? Number(before.points) || 0 : null,
+    tutor: tutorReady(), canWay: gradeUi.canWay, secondWay: t?.way || 0, root: t?.copyOf || '',
+    tags: official
+      ? `<div class="official-tag">${ic('lock')}Official score · locked</div>`
+      : inExam
+        ? '<div class="official-tag practice">Practice grading</div>'
+        : firstTry
+          ? `<div class="official-tag practice" title="Your first grading of this task stays as it was">First try${Learning.firstTryOf(t).withHelp ? ' · with help' : ''}</div>`
+          : '',
+    guest: state.member ? '' : '<div class="note guest-note">This page is saved in this browser only. <button type="button" class="lnk" data-signin>Sign in</button> to keep it, track your progress and follow a path through the lobbies.</div>',
+    full: fullGradingHtml(entry, g, official),
+  })
+  if (step) $('#try-note').innerHTML = step === 'try' ? tryNote({ g, points: g.points, max: g.max_points, rich: richText }) : ''
+  if (open) toggleFullGrading(true, false)
+  renderGradedVersion()
+}
+// every issue with its fix, the points with their reasons, what would lift the answer further
+function fullGradingHtml(entry, g, official) {
   const fa = g.final_answer || {}
   const faCls = fa.correct === true ? 'yes' : fa.correct === false ? 'no' : ''
   const faLabel = !fa.stated ? 'No clear final answer' : fa.correct === true ? 'Final answer correct' : fa.correct === false ? 'Final answer wrong' : 'Final answer'
   const full = g.points >= g.max_points
-  const quality = Number.isFinite(g.quality) ? Math.max(0, Math.min(100, g.quality)) : null
-  const t = state.current
-  // official scores exist only in Exams; elsewhere the first grading is the first try (public/learning.js)
-  const inExam = Boolean(t && Sets.effectiveMode(t, setOf(rowOf(t.id) || t)) === 'scored')
-  const official = inExam && Boolean(entry.official || (entry.id && t?.officialGrade?.gradingId === entry.id))
-  const scoredTask = inExam
-  const firstTry = !inExam && Boolean(entry.id && t && Learning.firstTryOf(t)?.gradingId === entry.id)
-  const og = t?.officialGrade
+  const og = state.current?.officialGrade
   const snapshot = official && og
     ? og.parts?.length
       ? og.parts.map((p) => `<h4>${esc(p.label)})</h4>${safeHtml(p.answerHtml)}`).join('')
       : safeHtml(og.answerHtml)
     : ''
-  const pct = g.max_points > 0 ? Math.max(0, Math.min(100, Math.round((100 * g.points) / g.max_points))) : 0
-  host.innerHTML = `
-    ${official ? `<div class="official-tag">${ic('lock')}Official score · locked</div>` : scoredTask ? '<div class="official-tag practice">Practice grading</div>' : firstTry ? `<div class="official-tag practice" title="Your first grading of this task stays as it was">First try${Learning.firstTryOf(t).withHelp ? ' · with help' : ''}</div>` : ''}
-    <div class="graded-ver" id="graded-ver" role="status"></div>
-    <div class="g-top score"><div class="ring" style="background: conic-gradient(var(--${full ? 'ok' : 'accent-text'}) ${pct}%, var(--track) 0)" role="img" aria-label="${g.points} of ${g.max_points} points"><div class="ring-in"><b class="num">${g.points}</b><span class="den">/ ${g.max_points}</span></div></div>
-      <div class="g-bars"><div class="row"><span class="muted">Points</span><b>${pct}%</b></div><div class="bar ok" aria-hidden="true"><i style="width:${pct}%"></i></div>
-      ${quality != null ? `<div class="row"><span class="muted" title="How close the answer is to a model answer, mathematics and written reasoning together">Quality</span><b class="quality">${quality}</b></div><div class="bar pur" aria-hidden="true"><i style="width:${quality}%"></i></div>` : ''}</div></div>
+  return `<p class="verdict">${richText(g.verdict)}</p>
     ${official && snapshot ? `<details class="submitted"><summary>Answer as submitted</summary><div class="snap">${snapshot}</div></details>` : ''}
-    <p class="verdict">${richText(g.verdict)}</p>
     ${Array.isArray(g.parts) && g.parts.length ? `<div class="g-section"><h3>Points per part</h3>${g.parts
       .map((p) => `<div class="crit"><span>Part ${esc(p.label)})</span><span class="pts">${esc(p.points)}/${esc(p.max_points)}</span><span class="c-comment">${richText(p.comments)}</span></div>`)
       .join('')}</div>` : ''}
     <div class="fa ${faCls}"><strong>${faLabel}.</strong> ${richText(fa.comment)}</div>
     ${figureStepsHtml(g.figures)}
+    ${(g.issues || []).length ? `<div class="g-section"><h3>Issues</h3>
+      ${g.issues
+        .map(
+          (i) => `<div class="issue ${i.severity === 'major' ? 'major' : 'minor'}"><div class="i-head">${esc(i.severity)} · ${esc(String(i.type).replace('_', ' '))}</div>
+          <div>${richText(i.step)}</div><div>${richText(i.explanation)}</div>
+          <div class="i-fix"><strong>Fix:</strong> ${richText(i.fix)}</div></div>`,
+        )
+        .join('')}</div>` : ''}
+    ${g.to_full_points && !full ? `<div class="g-section"><h3>For full points</h3><p>${richText(g.to_full_points)}</p></div>` : ''}
     ${improvementsHtml(g, full)}
     <div class="g-section"><h3>Points</h3>
       ${(g.criteria || [])
@@ -6777,20 +6847,159 @@ function renderGrade(entry) {
         )
         .join('')}
     </div>
-    ${(g.issues || []).length ? `<div class="g-section"><h3>Issues</h3>
-      ${g.issues
-        .map(
-          (i) => `<div class="issue ${i.severity === 'major' ? 'major' : 'minor'}"><div class="i-head">${esc(i.severity)} · ${esc(String(i.type).replace('_', ' '))}</div>
-          <div>${richText(i.step)}</div><div>${richText(i.explanation)}</div>
-          <div class="i-fix"><strong>Fix:</strong> ${richText(i.fix)}</div></div>`,
-        )
-        .join('')}</div>` : ''}
     ${(g.strengths || []).length ? `<div class="g-section"><h3>Strengths</h3><ul class="plain">${g.strengths.map((s) => `<li>${richText(s)}</li>`).join('')}</ul></div>` : ''}
-    ${g.to_full_points && !full ? `<div class="g-section"><h3>For full points</h3><p>${richText(g.to_full_points)}</p></div>` : ''}
     ${nextOnPathHtml()}
-    ${state.member ? '' : `<div class="note guest-note">This page is saved in this browser only. <button type="button" class="lnk" data-signin>Sign in</button> to keep it, track your progress and follow a path through the lobbies.</div>`}
     <div class="usage">${esc(modelName(entry.model))} · ${fmtDate(entry.at)}${entry.usage ? ` · ${Number(entry.usage.input_tokens) || 0} in / ${Number(entry.usage.output_tokens) || 0} out tokens` : ''}</div>`
-  renderGradedVersion()
+}
+// the button at the lower edge stays where it is: only what is over it changes places
+function toggleFullGrading(open, moved = true) {
+  const gv = $('#tab-grade .gv')
+  if (!gv?.querySelector('.gv-toggle')) return
+  gradeUi.open = open
+  gv.classList.toggle('moved', moved)
+  gv.classList.toggle('is-open', open)
+  gv.querySelector('.gv-first').hidden = open
+  gv.querySelector('.gv-full').hidden = !open
+  gv.querySelector('.gv-toggle').setAttribute('aria-expanded', String(open))
+  $('#tab-grade').scrollTop = 0
+}
+const answerHosts = () => (state.parts?.length ? state.parts.map((p) => $(`#part-${p.id}-answer`)) : [$('#answer-host')]).filter(Boolean)
+const statementHosts = () => [$('#prompt-view'), ...(state.parts || []).map((p) => $(`#part-${p.id}-view`))].filter(Boolean)
+function gradeAct(act, el) {
+  const t = state.current
+  if (act === 'full' || act === 'polish') return toggleFullGrading(act === 'polish' || !gradeUi.open)
+  if (act === 'lock') {
+    // it does not open: the point is to look for it. The way there answers instead
+    el.closest('.gv-lock').classList.add('asked')
+    const go = $('#tab-grade .gv-go .lead')
+    go?.classList.remove('nudge')
+    requestAnimationFrame(() => go?.classList.add('nudge'))
+    return
+  }
+  if (!t) return
+  if (act === 'way') return tryAnotherWay(standsAt(t))
+  if (act === 'learn' || act === 'hint') {
+    const kind = $('#tab-grade .gv')?.dataset.kind
+    return tutor?.send(I18n.t(act === 'hint' ? 'Give me a hint for another way to do this' : kind === 'idea' ? 'Help me find the idea that my answer is missing' : 'Help me see where my answer has gaps'))
+  }
+  if (act === 'slip') return showSlip()
+  if (act === 'fix' && Answer.changedSince(gradeUi.entry, { answerHtml: state.answerHtml, parts: state.parts })) return runGrade()
+  if (act === 'try' || act === 'fix') {
+    if (act === 'try') renderGrade(gradeUi.entry, { step: 'try' })
+    if (tabsLayout()) setPhoneTab('answer')
+    if (touchOnly()) return // the keyboard waits until the answer is tapped
+    // a task in parts: the first part that did not get all its points
+    const short = (gradeUi.entry.result.parts || []).find((p) => Number(p.points) < Number(p.max_points))
+    const part = short && state.parts?.find((p) => p.label === short.label)
+    const box = (part ? $(`#part-${part.id}-answer`) : answerHosts()[0])?.querySelector('[contenteditable="true"]')
+    if (box) focusEditorEnd(box)
+  }
+}
+// "Show me the slip": its place in the answer and the formula to compare it with are lit, with a note beside it
+function showSlip() {
+  const slip = Ways.cleanSlip(gradeUi.entry?.result?.slip)
+  if (!slip) return
+  if (tabsLayout()) setPhoneTab('answer')
+  const host = answerHosts().find((h) => Spot.holds(h, slip.quote))
+  const other = slip.against ? [...statementHosts(), ...answerHosts()].find((h) => Spot.holds(h, slip.against)) : null
+  const found = host ? Spot.light([{ host, quote: slip.quote }, ...(other ? [{ host: other, quote: slip.against }] : [])])[0] : null
+  renderGrade(gradeUi.entry, { step: 'slip', found: Boolean(found), open: false })
+  if (found) {
+    noteAt(found, `<b>${richText(slip.what)}.</b><span>${richText(slip.hint)}</span>`)
+    comeIntoView(found)
+  } else if (tabsLayout()) setPhoneTab('grade')
+}
+let spotNote = null // { el, at, seen }
+function noteAt(at, html) {
+  spotNote?.el.remove()
+  spotNote?.seen?.disconnect()
+  const box = at.host.closest('.block')
+  const el = document.createElement('div')
+  el.className = 'spot-note'
+  el.setAttribute('role', 'status')
+  el.innerHTML = html
+  box.append(el)
+  el.onclick = () => el.remove() // a tap takes the note off what is under it; the light stays
+  const place = () => {
+    const b = box.getBoundingClientRect()
+    const r = at.rect()
+    if (!r.height) return
+    const beside = at.lineEnd() - b.left + 24
+    const under = beside + el.offsetWidth > b.width - 12
+    el.classList.toggle('under', under)
+    el.style.left = `${under ? Math.max(12, Math.min(r.left - b.left - 12, b.width - el.offsetWidth - 12)) : beside}px`
+    el.style.top = `${under ? r.bottom - b.top + 12 : r.top - b.top + r.height / 2 - el.offsetHeight / 2}px`
+  }
+  const seen = typeof ResizeObserver === 'function' ? new ResizeObserver(place) : null
+  seen?.observe(at.host)
+  spotNote = { el, at, seen }
+  place()
+}
+function comeIntoView(at) {
+  const r = at.first()
+  const main = scroller()
+  if (r.top > 120 && r.bottom < innerHeight - 120) return
+  main.scrollBy({ top: r.top - innerHeight / 3, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+}
+// the light goes as soon as something is written, or another task or grading opens
+function unlight() {
+  Spot.clear()
+  if (!spotNote) return
+  spotNote.el.remove()
+  spotNote.seen?.disconnect()
+  spotNote = null
+}
+function writtenIn() {
+  const slip = Boolean(spotNote)
+  unlight()
+  // the panel says in words what was lit
+  if (slip && gradeUi.step === 'slip' && gradeUi.found) renderGrade(gradeUi.entry, { step: 'slip', open: gradeUi.open })
+}
+// Desqlab AI said "look here again": those places of the answer, lit until something is written
+function tutorLook(quotes) {
+  if (!tutorTask() || (!quotes.length && spotNote)) return
+  unlight()
+  const places = quotes.map((quote) => ({ quote, host: answerHosts().find((h) => Spot.holds(h, quote)) })).filter((p) => p.host)
+  const found = places.length ? Spot.light(places).filter(Boolean) : []
+  if (found[0] && !tabsLayout()) comeIntoView(found[0])
+}
+const tutorReady = () => Boolean(tutor && tutorOn() && tutorTask() && !docOpen())
+
+// ---- the ways of a task (public/ways.js): the first answer keeps its points, each other way has a clean page
+function renderWays() {
+  const t = state.current
+  const nav = $('#ways')
+  if (!t || docOpen()) return void (nav.innerHTML = '')
+  const rows = Ways.waysOf([...state.tasks, ...(state.ways || [])], t.id)
+  const last = rows.at(-1)
+  nav.innerHTML = waysNav(rows, t.id, { esc, canAdd: last?.lastScore != null && rows.length < Ways.MAX_WAYS })
+}
+async function tryAnotherWay(rootId) {
+  const rows = Ways.waysOf([...state.tasks, ...(state.ways || [])], rootId)
+  // one that is begun and not graded comes first
+  const begun = rows.find((r) => r.way && r.lastScore == null)
+  if (begun) return openTaskAnywhere(begun.id)
+  if (rows.length >= Ways.MAX_WAYS || tryAnotherWay.busy) return
+  tryAnotherWay.busy = true
+  try {
+    await flushSave()
+    const t = await store.get(rootId)
+    const way = Math.max(1, ...rows.map((r) => r.way || 1)) + 1
+    const copy = await store.create({
+      title: `${t.title || 'Untitled task'} · way ${way}`,
+      subject: t.subject, source: t.source, maxPoints: t.maxPoints,
+      promptHtml: t.promptHtml || '', promptHtmlFi: t.promptHtmlFi || '', guidelines: t.guidelines || '',
+      parts: t.parts?.length ? t.parts.map((p) => ({ id: p.id, label: p.label, maxPoints: p.maxPoints, promptHtml: p.promptHtml || '', promptHtmlFi: p.promptHtmlFi || '', answerHtml: '', answerText: '' })) : undefined,
+      copyOf: rootId, way, gradingMode: 'drill',
+    })
+    driveChanged()
+    await loadTasks()
+    await openTaskAnywhere(copy.id)
+  } catch (e) {
+    toast('Could not open a new way: ' + e.message)
+  } finally {
+    tryAnotherWay.busy = false
+  }
 }
 // Narrow screens, the Grade tab with a grading on it: the bar at the bottom offers what comes after a grade (Try
 // again, and the next task of the set or grading again) instead of Check steps / Grade answer
@@ -6798,7 +7007,7 @@ function nextUngraded(t) {
   const set = t ? setOf(rowOf(t.id) || t) : null
   if (!set || hideScores(set)) return null
   const ts = tasksOf(set)
-  const i = ts.findIndex((x) => x.id === t.id)
+  const i = ts.findIndex((x) => x.id === standsAt(t))
   return [...ts.slice(i + 1), ...ts.slice(0, Math.max(0, i))].find((x) => x.lastScore == null) || null
 }
 function renderGradeBar() {
@@ -6811,6 +7020,7 @@ function renderGradeBar() {
   b.dataset.next = next?.id || ''
   b.innerHTML = next ? `Move on${ic('next')}` : 'Grade again'
   b.disabled = !next && $('#grade-btn').disabled
+  $('#gb-try').textContent = $('#tab-grade .gv').dataset.kind === 'full' && gradeUi.canWay ? 'Another way' : 'Try again'
 }
 // "Next on your path": the next task of the set that is not graded yet (signed in)
 function nextOnPathHtml() {
@@ -6958,7 +7168,7 @@ async function runGrade() {
   try {
     await flushSave()
     if (job) await checkTask(job, { quiet: true })
-    const { after, ...entry } = await gradeSaved(id, req)
+    const { after, ...entry } = await gradeSaved(id, req, t0)
     gradingNow.delete(id)
     const open = openCopy(id)
     for (const t of new Set([t0, open])) {
@@ -6991,6 +7201,7 @@ async function runGrade() {
       }
       renderGrade(entry)
       renderHistory()
+      renderWays()
     }
     if (!taskShown(id)) toast(`Grading ready: ${title} ${entry.result.points}/${entry.result.max_points}`, null, { open: () => openTaskAnywhere(id) })
   } catch (e) {
@@ -9139,7 +9350,17 @@ function bindShell() {
   $('#act-formula').onclick = () => ribbonAction('formula')
   // the Grade tab's bar follows what the tab shows
   new MutationObserver(renderGradeBar).observe($('#tab-grade'), { childList: true })
-  $('#gb-try').onclick = () => state.current && tryAgain(state.current.id)
+  // full points: another way, or a fresh copy where there is none; otherwise on from one's own answer
+  $('#gb-try').onclick = () => {
+    if (!state.current) return
+    if ($('#tab-grade .gv')?.dataset.kind !== 'full') return gradeAct('try')
+    if (gradeUi.canWay) gradeAct('way')
+    else tryAgain(state.current.id)
+  }
+  for (const sel of ['#tab-grade', '#ways']) $(sel).addEventListener('click', (e) => {
+    const b = e.target.closest('[data-gv]')
+    if (b) gradeAct(b.dataset.gv, b)
+  })
   $('#gb-next').onclick = (e) => (e.currentTarget.dataset.next ? moveOn() : runGrade())
   $('#score-line').addEventListener('click', (e) => e.target.closest('#move-on') && moveOn())
   $('#copy-link').onclick = copyTaskLink
@@ -9514,6 +9735,7 @@ function bind() {
     openFromSearch(a.dataset.id)
   })
   $('#editor-view').addEventListener('input', clearHighlights)
+  $('#editor-view').addEventListener('input', (e) => e.target.closest?.('.editor-host.answer') && writtenIn())
   for (const id of ['title', 'subject', 'source', 'skills', 'max-points', 'guidelines']) {
     $('#' + id).addEventListener('input', scheduleSave)
   }
@@ -9555,10 +9777,13 @@ function bind() {
     if (!state.current) return
     await flushSave()
     const { id, title } = state.current
+    const first = standsAt(state.current)
     await store.remove(id)
     // leave the list at once, before the reload answers
     state.tasks = state.tasks.filter((t) => t.id !== id)
-    closeTask()
+    state.ways = (state.ways || []).filter((t) => t.id !== id)
+    if (first !== id) await openTask(first) // another way goes, its first one is there
+    else closeTask()
     loadTasks()
     driveChanged()
     toast(`Moved “${title || 'Untitled task'}” to the trash.`, async () => {
@@ -9818,7 +10043,7 @@ let tutor = null
 function tutorSync() {
   if (!state.config?.tutor || !state.member) return
   tutor ||= createTutor({
-    ask: tutorAsk, context: tutorContext, where: tutorWhere, act: tutorAct, katex: loadKatex, phone: isPhone, touch: touchOnly, still: () => stillOn() || matchMedia('(prefers-reduced-motion: reduce)').matches,
+    ask: tutorAsk, lookAt: tutorLook, context: tutorContext, where: tutorWhere, act: tutorAct, katex: loadKatex, phone: isPhone, touch: touchOnly, still: () => stillOn() || matchMedia('(prefers-reduced-motion: reduce)').matches,
     lang: () => (state.lang === 'fi' ? 'fi' : 'en'), who: state.config.user || '', editor: (host, on) => createPen(host, { ...on, base: BASE }),
   })
   tutor.sync({ on: tutorOn(), bar: pref(TUTOR_BAR_KEY) === '1', held: Sets.tutorHeld(state.sets, state.view === 'task' ? state.current?.id : '') })
@@ -9878,6 +10103,7 @@ async function tutorContext(text) {
   const blind = reviewBlind(t)
   if (docOpen()) return { ...out, page: `A document in Assembly: "${nameOf(t)}"`, work: forTutor(md, state.answerHtml) }
   out.page = blind ? 'A Review task (its topic is not shown yet: do not name it)' : `A task: "${nameOf(t)}"${setOfCurrent()?.course ? `, course ${setOfCurrent().course}` : ''}`
+  if (t.way) out.page += '. The student has done it one way already and is looking for another way'
   // the course whose goals it teaches by: the one the set names, else the first that has this topic. Not said of a blind
   // Review task, which would give its topic away
   if (!blind) out.taskCourse = tutorCourseOf(setOfCurrent())?.id || ''
@@ -10009,7 +10235,7 @@ const tutorAct = {
 
 // ---------------------------------------------------------------- addresses (public/paths.js)
 // Every place has a clean path (/alg1/01/m2/3, /review, /t/6254cb); inside the app it is named by its route id.
-const routeCtx = () => ({ sets: state.sets, tasks: state.tasks, topics: (id) => knownLobbies().find((l) => l.id === id)?.topics?.map((t) => t.id) || null })
+const routeCtx = () => ({ sets: state.sets, tasks: [...state.tasks, ...(state.ways || [])], topics: (id) => knownLobbies().find((l) => l.id === id)?.topics?.map((t) => t.id) || null })
 // an old # code in the address (#lobby=algebra-1, #2026-…), or null
 const legacyHash = () => {
   const h = decodeURIComponent(location.hash.slice(1))
@@ -10135,7 +10361,7 @@ async function followHash() {
     if (state.lobbyView !== lid || (state.lobbyTopic || null) !== (tid || null)) openLobby(lid, tid || null)
     return
   }
-  const known = () => (id.startsWith('set=') ? state.sets.some((s) => s.id === id.slice(4)) : state.tasks.some((t) => t.id === id))
+  const known = () => (id.startsWith('set=') ? state.sets.some((s) => s.id === id.slice(4)) : Boolean(rowOf(id)))
   // a task or set made elsewhere (another tab, the Drive sync) since the list was loaded
   if (id && !known()) await loadTasks()
   if (id !== (here() ?? '')) return

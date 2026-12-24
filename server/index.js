@@ -23,6 +23,7 @@ fs.mkdirSync(SET_DIR, { recursive: true })
 // task sets and multi-part tasks: the same rules as the cloud version and the browser (public/sets.js, an ES module)
 const setsLib = import('../public/sets.js')
 const learningLib = import('../public/learning.js')
+const waysLib = import('../public/ways.js') // the first view of a grading and the ways of a task
 const repairLib = import('../public/drillrepair.js')
 const versionsLib = import('../public/versions.js')
 const answerLib = import('../public/answer.js')
@@ -996,7 +997,7 @@ app.post('/api/tasks/:id/grade', async (req, res) => {
     const version = { key: (await listVersions(task.id)).at(-1)?.key || null, at: task.updatedAt }
     const { gradeAnswer } = await gradeLib
     const result = await gradeAnswer({
-      task: { ...task, leanSummary: taskLeanSummary(task, items), mechanical: (await learningLib).isMechanical(task, set) }, items, promptItems, parts, lang,
+      task: { ...task, leanSummary: taskLeanSummary(task, items), mechanical: (await learningLib).isMechanical(task, set) }, items, promptItems, parts, lang, context: (await waysLib).cleanContext(req.body.context),
       apiKey: process.env.ANTHROPIC_API_KEY, baseUrl: process.env.ANTHROPIC_BASE_URL, model: process.env.CLAUDE_MODEL,
       mock: process.env.GRADER_MOCK === '1', imageData: readImageData,
     })

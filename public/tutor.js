@@ -84,7 +84,7 @@ export function rangeOf(fns, from, to) {
 // act: what a card can do in the app, { go, task, sheet, setting, insert, visual, topic, course }
 // ask(body, onEvent, signal): sends a message; context(text): what is on the page now; who: the account
 // editor(host, { change, enter }): the editor of the answers in a box of the chat, { text, set, focus, formula }
-export function createTutor({ ask, context, where, act, katex, phone, still, touch, lang, editor, who }) {
+export function createTutor({ ask, lookAt = () => {}, context, where, act, katex, phone, still, touch, lang, editor, who }) {
   const past = historyIn(localStorage, who)
   const clean = (list) => (Array.isArray(list) ? list : []).map((m) => (m.role === 'user' ? { role: 'user', text: String(m.text || '') } : { role: 'assistant', parts: cleanParts(m.parts) })).filter((m) => m.text || m.parts?.length)
   const blank = () => ({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), at: Date.now(), title: '', place: null, messages: [] })
@@ -532,6 +532,7 @@ export function createTutor({ ask, context, where, act, katex, phone, still, tou
     const place = (from || $('.tu-field')).getBoundingClientRect()
     if (!chat.length || log().querySelector('.tu-start, .tu-courses')) log().replaceChildren()
     look(false)
+    lookAt([])
     chat.push({ role: 'user', text })
     now.at = Date.now()
     keep()
@@ -575,6 +576,8 @@ export function createTutor({ ask, context, where, act, katex, phone, still, tou
       keep()
       wait.remove()
       addReply(parts, { live: true })
+      // the places it asks to look at again are lit in the answer itself
+      lookAt(parts.filter((p) => p.kind === 'look' && p.tone !== 'good').flatMap((p) => p.lines.map((l) => l.quote)))
     } catch (e) {
       if (busy !== mine) return
       wait.remove()

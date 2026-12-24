@@ -7,6 +7,7 @@ import { cleanDoc } from './assembly.js'
 import { cleanOrigin, cleanPlace } from './origins.js'
 import { cleanTitles, titlesOf } from './titles.js'
 import { cleanDate, cleanTime } from './examdays.js'
+import { wayNo } from './ways.js'
 
 export const SUBJECT_LIST = ['Mathematics (long)', 'Mathematics (short)', 'Physics', 'Chemistry', 'Biology', 'Other']
 export const COURSES = ['MAA02', 'MAA03', 'MAA04', 'MAA05', 'MAA06', 'MAA07', 'MAA08', 'MAA09', 'MAA10', 'MAA11', 'MAA12', 'MAA18', 'FY1', 'FY2', 'FY3', 'FY4', 'FY5', 'FY6', 'FY7', 'FY8']
@@ -367,6 +368,9 @@ export function taskStatus(t) {
     skills: Array.isArray(t.skills) && t.skills.length ? t.skills : undefined,
     shape: shapeOf(t),
     sv: SUMMARY_VERSION,
+    // the method of the latest grading, and a second way at another task (public/ways.js)
+    way: t.copyOf ? wayNo(t.way) : undefined,
+    wayName: (t.gradings || []).at(-1)?.result?.way?.name || undefined,
     packRef: t.packRef || undefined,
     originKind: cleanOrigin(t.originKind) || undefined,
     importedAt: typeof t.importedAt === 'string' ? t.importedAt : undefined, // the last time /api/import brought it (Today's activity)
@@ -384,6 +388,10 @@ export function taskStatus(t) {
 export function creationFields(task, body) {
   if (typeof body.copyOf === 'string' && ID_RE.test(body.copyOf)) task.copyOf = body.copyOf
   else delete task.copyOf
+  // another way at the task it is a copy of (public/ways.js)
+  const way = task.copyOf ? wayNo(body.way) : undefined
+  if (way) task.way = way
+  else delete task.way
   if (body.gradingMode === 'scored' && !task.copyOf) task.gradingMode = 'scored'
   else delete task.gradingMode
   if (body.allowStepCheck === true) task.allowStepCheck = true

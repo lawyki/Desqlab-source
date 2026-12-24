@@ -34,6 +34,7 @@ import { groupIssues, topicsKey } from '../server/topics.mjs'
 import { leanAction } from '../server/leanflow.mjs'
 import { typesetTask } from '../server/typeset.mjs'
 import { gradeAnswer } from '../server/grade.mjs'
+import { cleanContext } from '../public/ways.js'
 import { tutorReply, readRequest as readTutorRequest, TutorError, EXAM_CLOSED as TUTOR_EXAM, BODY_MAX as TUTOR_BODY_MAX } from '../server/tutor.mjs'
 import { render as renderFigure } from '../public/figure.js'
 import * as Typeset from '../public/typeset.js'
@@ -818,7 +819,7 @@ async function handlePublic(path, request, env) {
     }
     // the grading runs here in the Worker (the key lives here, never in the container); the visitor's browser sends
     // its pictures inline as data: URLs, so no image needs reading from storage
-    const result = await gradeAnswer({ ...input, lang: body.lang === 'fi' ? 'fi' : 'en', apiKey: env.ANTHROPIC_API_KEY || (env.DEV_ANTHROPIC_URL ? 'dev' : ''), model: env.CLAUDE_MODEL, baseUrl: env.DEV_ANTHROPIC_URL, mock: env.GRADER_MOCK === '1' })
+    const result = await gradeAnswer({ ...input, context: cleanContext(body.context), lang: body.lang === 'fi' ? 'fi' : 'en', apiKey: env.ANTHROPIC_API_KEY || (env.DEV_ANTHROPIC_URL ? 'dev' : ''), model: env.CLAUDE_MODEL, baseUrl: env.DEV_ANTHROPIC_URL, mock: env.GRADER_MOCK === '1' })
     return json({ at: new Date().toISOString(), model: result.model, usage: result.usage, result: result.grade, freeLeft: free.left })
   }
   // Typeset for a visitor: the browser keeps the task and sends it as typeset input; FREE_TYPESETS_PER_DAY a day per
@@ -1310,7 +1311,7 @@ async function handleData(path, request, env, ctx) {
       p.items = await inlineImages(env, p.items)
       p.promptItems = await inlineImages(env, p.promptItems)
     }
-    const result = await gradeAnswer({ task: { ...t, leanSummary: taskLeanSummary(t, body.items || []), mechanical: isMechanical(t, set) }, items, promptItems, parts, lang, apiKey: env.ANTHROPIC_API_KEY || (env.DEV_ANTHROPIC_URL ? 'dev' : ''), model: env.CLAUDE_MODEL, baseUrl: env.DEV_ANTHROPIC_URL, mock: env.GRADER_MOCK === '1' })
+    const result = await gradeAnswer({ task: { ...t, leanSummary: taskLeanSummary(t, body.items || []), mechanical: isMechanical(t, set) }, items, promptItems, parts, lang, context: cleanContext(body.context), apiKey: env.ANTHROPIC_API_KEY || (env.DEV_ANTHROPIC_URL ? 'dev' : ''), model: env.CLAUDE_MODEL, baseUrl: env.DEV_ANTHROPIC_URL, mock: env.GRADER_MOCK === '1' })
     // read again: the task may have been saved while Claude was grading (step checks made above go with it)
     const graded = { model: result.model, usage: result.usage, result: result.grade, lang, version }
     let entry

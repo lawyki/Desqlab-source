@@ -1,0 +1,131 @@
+/* The Grade tab (public/gradeview.js), the ways of a task over its answer, and the light on a place (public/spot.js) */
+:root { --spot: #ffe08a; --spot-ink: #2b2000; --gv-some: #e5a50a; --gv-lock: #c2261b; }
+:root[data-theme='dark'] { --gv-lock: #ff8a80; }
+#editor-view ::highlight(spot) { background-color: #ffe08a; color: #2b2000; }
+
+/* the panel is a column as high as the tab: the button for the full grading stands at its lower edge, open or closed */
+#tab-grade:has(> .gv) { padding: 0; }
+.gv { display: flex; flex-direction: column; box-sizing: border-box; min-height: 100%; padding: 14px 14px 0; }
+.gv-first, .gv-full { flex: 1 0 auto; padding-bottom: 14px; }
+.gv-first[hidden], .gv-full[hidden] { display: none; }
+/* the score stays on top while the full grading scrolls under it */
+.gv-head { position: sticky; z-index: 2; top: 0; display: flex; flex-direction: column; align-items: flex-start; margin: -14px -14px 2px; padding: 14px 14px 12px; background: var(--panel); }
+.gv .gv-top { display: flex; align-items: center; gap: 16px; width: 100%; margin: 0; }
+.gv-top > div:last-child { flex: 1; min-width: 0; }
+.gv-top h3 { margin: 0; font-size: 19px; line-height: 1.25; font-weight: 680; letter-spacing: -0.01em; }
+.gv-top p { margin: 3px 0 0; font-size: 13.5px; line-height: 1.45; color: var(--ink-2); }
+.gv-q { display: flex; justify-content: space-between; align-items: baseline; margin: 9px 0 5px; font-size: 13px; }
+.gv-q b { margin: 0; font-size: inherit; color: var(--ink); font-variant-numeric: tabular-nums; }
+.gv:not(.is-open) .graded-ver:not(.outdated), .gv[data-step] .graded-ver { display: none; }
+/* full points glow a little, in the dark only */
+:root[data-theme='dark'] .gv-glow { box-shadow: 0 0 5px color-mix(in srgb, var(--ok) 60%, transparent), 0 0 20px color-mix(in srgb, var(--ok) 38%, transparent), 0 0 32px color-mix(in srgb, var(--ok) 14%, transparent); }
+:root[data-theme='dark'] .gv-glow .ring-in { box-shadow: inset 0 0 12px color-mix(in srgb, var(--ok) 32%, transparent); }
+
+.gv-h { margin: 18px 0 8px; font-size: var(--eb-fs); font-weight: var(--eb-fw); letter-spacing: var(--eb-ls); text-transform: uppercase; color: var(--muted); }
+.gv-say { margin: 0 0 12px; font-size: 14px; line-height: 1.55; }
+.gv-c { margin: 7px 0 0; font-size: 13px; color: var(--ink-2); }
+.gv-say + .gv-c { margin-top: -5px; }
+.gv-c b { color: var(--accent-text); font-weight: 650; }
+
+.gv-pts { display: grid; gap: 9px; margin: 0; padding: 0; list-style: none; }
+.gv-pts > li:not(.gv-lock), .gv-lock > button { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 8px; align-items: start; width: 100%; font-size: 14px; line-height: 1.45; text-align: left; }
+.gv-pts .ic { width: 16px; height: 16px; margin-top: 2px; fill: none; stroke: var(--ok); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.gv-pts .some .ic { stroke: var(--gv-some); stroke-width: 1.8; }
+.gv-pts .some .ic .f { fill: var(--gv-some); stroke: none; }
+.gv-pts b { font-weight: 650; font-variant-numeric: tabular-nums; }
+.gv-pts small { display: block; margin-top: 1px; font-size: 12.5px; line-height: 1.4; color: var(--ink-2); }
+.gv-lock > button { padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: inherit; font-family: inherit; cursor: pointer; }
+.gv-lock .ic { stroke: var(--gv-lock); stroke-width: 1.4; }
+.gv-lock b { color: var(--gv-lock); }
+.gv-lock strong { display: block; font-weight: 400; white-space: nowrap; filter: blur(4px); opacity: 0.6; user-select: none; }
+.gv-lock .q2, .gv-lock.asked .q1 { display: none; }
+.gv-lock.asked .q2 { display: block; color: var(--gv-lock); }
+.gv-lock.asked .ic { animation: gv-no 320ms var(--ease); }
+@keyframes gv-no { 25% { transform: translateX(-2px); } 60% { transform: translateX(2px); } }
+
+.gv-go { display: grid; gap: 8px; }
+.gv-go button { display: grid; grid-template-columns: 36px minmax(0, 1fr) 16px; gap: 12px; align-items: center; width: 100%; padding: 11px 12px; border: 0; border-radius: var(--r-card); background: color-mix(in srgb, var(--accent-soft) 50%, var(--panel)); color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: background-color var(--dur-1) var(--ease), filter var(--dur-1) var(--ease), transform var(--dur-1) var(--ease); }
+.gv-go button:active { transform: scale(0.985); }
+.gv-go i { display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--r-ctl); background: var(--panel); color: var(--accent-text); }
+.gv-go .ic { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.gv-go button > .ic { width: 13px; height: 13px; color: var(--muted); stroke-width: 1.8; }
+.gv-go i.ai { background: linear-gradient(145deg, #2f7fe8, #0a55c4); color: #fff; }
+.gv-go .tu-mark { width: 22px; height: 22px; fill: currentColor; }
+.gv-go b { display: block; font-size: 14.5px; font-weight: 650; line-height: 1.3; }
+.gv-go small { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.4; color: var(--ink-2); }
+.gv-go .lead { background: linear-gradient(145deg, #0b57cc, #1669d6); color: #fff; }
+.gv-go .lead small { color: rgb(255 255 255 / 0.92); }
+.gv-go .lead > .ic { color: #fff; }
+.gv-go .lead i { background: rgb(255 255 255 / 0.18); color: #fff; }
+.gv-go .nudge { animation: gv-nudge 520ms var(--ease); }
+@keyframes gv-nudge { 40% { transform: scale(1.02); } }
+@media (hover: hover) {
+  .gv-go button:not(.lead):hover { background: color-mix(in srgb, var(--accent-soft) 85%, var(--panel)); }
+  .gv-go .lead:hover { filter: brightness(1.07); }
+  .gv-toggle:hover { color: var(--accent-text); }
+  .ways a:not(.on):hover, .ways button:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+}
+
+/* never moves: the arrow turns, the words change */
+.gv-toggle { position: sticky; z-index: 2; bottom: 0; flex: none; display: flex; align-items: center; gap: 9px; height: 52px; margin: 0 -14px; padding: 0 16px; border: 0; background: var(--panel); color: var(--ink); font: inherit; font-size: 14px; font-weight: 620; text-align: left; cursor: pointer; }
+.gv-toggle::before { content: ''; position: absolute; inset: -18px 0 100%; background: linear-gradient(transparent, var(--panel)); pointer-events: none; }
+.gv-toggle .ic { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: transform var(--dur-2) var(--ease); }
+.gv-toggle small { font-size: 12.5px; font-weight: 400; color: var(--muted); }
+.gv-toggle .b, .is-open .gv-toggle .a { display: none; }
+.is-open .gv-toggle .b { display: inline; }
+.is-open .gv-toggle .ic { transform: rotate(180deg); }
+.gv.moved .gv-full:not([hidden]) { animation: gv-rise 300ms var(--ease); }
+.gv.moved .gv-first:not([hidden]) { animation: gv-back 200ms var(--ease); }
+@keyframes gv-rise { from { opacity: 0; transform: translateY(26px); } }
+@keyframes gv-back { from { opacity: 0; } }
+
+.gv-think { margin: 0 0 14px; padding: 14px 15px 13px; border-radius: var(--r-card); background: linear-gradient(150deg, color-mix(in srgb, var(--accent-soft) 85%, var(--panel)), color-mix(in srgb, var(--accent-soft) 35%, var(--panel))); }
+.gv-think > small { display: block; font-size: 12.5px; font-weight: 650; color: var(--accent-text); }
+.gv-think p { margin: 5px 0 10px; font-size: 15px; line-height: 1.5; }
+.gv-think > span { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.gv-think .ic { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.try-note { display: none; }
+.gv-better { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 14px; padding: 12px 14px; border-radius: var(--r-card); background: color-mix(in srgb, var(--ok-soft) 75%, var(--panel)); font-size: 14px; line-height: 1.5; }
+.gv-better b { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.gv-slip { display: grid; gap: 6px; margin: 0 0 14px; padding: 12px 14px; border-radius: var(--r-card); background: color-mix(in srgb, var(--spot) 34%, var(--panel)); font-size: 14px; }
+.gv-slip blockquote { margin: 0; }
+.gv-cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.gv-cmp > div { padding: 11px 12px; border-radius: var(--r-card); background: color-mix(in srgb, var(--accent-soft) 50%, var(--panel)); }
+.gv-cmp > .new { background: color-mix(in srgb, var(--ok-soft) 75%, var(--panel)); }
+.gv-cmp small { display: block; font-size: 12px; color: var(--ink-2); }
+.gv-cmp b { display: block; margin: 1px 0 5px; font-size: 14px; line-height: 1.3; }
+.gv-cmp p { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--ink-2); }
+.gv-new h3 { margin: 4px 0 6px; font-size: 19px; font-weight: 680; letter-spacing: -0.01em; }
+.gv-new p { margin: 0; font-size: 14.5px; line-height: 1.5; color: var(--ink-2); }
+.gv-new .gv-c { margin-top: 8px; }
+
+/* the ways of a task, over the answer */
+.ways { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 10px; }
+.ways:empty { display: none; }
+.ways a, .ways button { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 13px; border: 0; border-radius: var(--r-ctl); background: color-mix(in srgb, var(--ink) 5%, transparent); color: var(--ink-2); font: inherit; font-size: 13.5px; font-weight: 600; text-decoration: none; cursor: pointer; }
+.ways a.on { background: var(--panel); color: var(--ink); box-shadow: var(--sh-2); }
+.ways .n { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.ways em { padding: 2px 7px; border-radius: var(--r-sm); background: var(--ok-soft); color: var(--ok); font-size: 12px; font-style: normal; font-weight: 650; font-variant-numeric: tabular-nums; }
+.ways em.q { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--muted); }
+.ways button { padding: 0 10px; background: none; }
+.ways .ic { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+
+/* the note at a lit place: beside it, or under it where there is no room */
+.block.part { position: relative; }
+.spot-note { position: absolute; z-index: 4; display: flex; flex-wrap: wrap; gap: 0 7px; align-items: baseline; width: max-content; max-width: min(460px, calc(100% - 24px)); padding: 9px 13px; border-radius: var(--r-ctl); background: #fff3d6; color: #3d2c00; font-size: 14px; line-height: 1.35; box-shadow: 0 1px 2px rgb(60 40 0 / 0.08), 0 6px 18px rgb(60 40 0 / 0.12); cursor: pointer; animation: gv-back 220ms var(--ease); }
+.spot-note b { font-weight: 660; }
+.spot-note::before { content: ''; position: absolute; left: -5px; top: 50%; width: 11px; height: 11px; margin-top: -5.5px; border-radius: 2px; background: inherit; transform: rotate(45deg); }
+.spot-note.under { flex-direction: column; max-width: min(300px, calc(100% - 24px)); }
+.spot-note.under::before { left: 18px; top: 0; }
+
+/* narrow screens (the answer and the grading are tabs): Try again stands in the bar at the bottom, and the thought to try with stands over the answer */
+@media (max-width: 1280px) {
+  .results #tab-grade:has(> .gv) { padding-bottom: 0; }
+  .gv { padding-bottom: var(--dock); }
+  .gv-toggle { bottom: var(--dock); }
+  .gv-go .lead { display: none; }
+  .try-note:not(:empty) { display: block; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gv *, .spot-note { animation: none !important; transition: none !important; }
+}

@@ -62,6 +62,7 @@
   <link rel="stylesheet" href="making.css" />
   <link rel="stylesheet" href="lobbyicons.css" />
   <link rel="stylesheet" href="calendar.css" />
+  <link rel="stylesheet" href="gradeview.css" />
   <link rel="stylesheet" href="phone.css" />
   <link rel="stylesheet" href="tutor.css" />
   <script src="pagesize.js"></script>
@@ -500,6 +501,8 @@
             <div id="prompt-fi-host" class="editor-host prompt hidden" lang="fi"></div>
           </section>
 
+          <nav class="ways" id="ways" aria-label="Ways at this task"></nav>
+          <div class="try-note" id="try-note"></div>
           <section class="block answer-block" id="answer-block">
             <div class="block-head"><h2 class="eyebrow">Answer</h2><span class="hint keys" id="answer-hint">Two spaces open a formula and close it again (Ctrl+E works too). Tab centers a line. Write one step per formula so each step can be checked.</span><button type="button" class="source-toggle" aria-pressed="false" title="Show the LaTeX beside the answer"><span class="st-tex">T<sub>e</sub>X</span> beside</button></div>
             <div id="answer-host" class="editor-host answer"></div>

@@ -26,6 +26,7 @@ export function progressDoc(task) {
     setId: task.setId || undefined,
     maxPoints: Number(task.maxPoints) || 12,
     copyOf: task.copyOf || undefined,
+    way: (task.copyOf && task.way) || undefined,
     packRef: task.packRef || undefined,
     skills: Array.isArray(task.skills) && task.skills.length ? task.skills : undefined,
     first: firstDoc(task),
@@ -53,7 +54,9 @@ const avg = (xs) => (xs.length ? Math.round((100 * xs.reduce((a, b) => a + b, 0)
 export function progressModel(docs, sets, { now = Date.now() } = {}) {
   const setById = new Map(sets.map((s) => [s.id, s]))
   const hidden = (set) => Boolean(set && set.mode === 'exam' && !set.exam?.submittedAt)
-  const rows = docs.map((d) => {
+  // a second way at a task (public/ways.js) is no task of its own while its first one is there
+  const ids = new Set(docs.map((d) => d.id))
+  const rows = docs.filter((d) => !(d.way && ids.has(d.copyOf))).map((d) => {
     const set = d.setId ? setById.get(d.setId) || null : null
     const hide = hidden(set)
     const last = d.gradings.at(-1) || null

@@ -9,6 +9,8 @@
 import { cachedSystem } from './cache.mjs'
 import { DEFAULT_MODEL } from './model.mjs'
 import { forcedRefused } from './toolcall.mjs'
+import { cleanFirst, cleanSlip, cleanWay, cleanPrivate, cleanCompare, kindOf } from '../public/ways.js'
+import { COURSES } from '../public/courses.js'
 import { describe as describeFigure, checkSteps, clean as cleanFigure, TOLERANCE } from '../public/figure.js'
 
 export const GRADE_MODEL = DEFAULT_MODEL
@@ -41,6 +43,7 @@ const GRADE_TOOL = {
             awarded: { type: 'number' },
             possible: { type: 'number' },
             comment: { type: 'string' },
+            gap: { type: 'string', description: 'Only when awarded is at least half of possible but not all of it: the kind of gap in at most eight words ("Said, but not why."), never what should have been written.' },
           },
           required: ['criterion', 'awarded', 'possible', 'comment'],
         },
@@ -86,8 +89,53 @@ const GRADE_TOOL = {
         type: 'integer',
         description: 'How close the answer is to a model answer, 0..100, judging mathematics and written reasoning together. Full points usually means about 85-100.',
       },
+      first: {
+        type: 'object',
+        description: 'What the student sees first. Never says what is missing (see FIRST VIEW).',
+        properties: {
+          kind: { type: 'string', enum: ['full', 'slip', 'gaps', 'idea'] },
+          line: { type: 'string', description: 'One or two short sentences on how much of the work stands.' },
+          think: { type: 'string', description: 'Below full points: a way of thinking that helps to look again, two or three short sentences, ending in a question.' },
+          better: { type: 'string', description: 'Only with a PREVIOUS GRADING and more points than then: what the student did that made it better, one or two sentences.' },
+        },
+        required: ['kind', 'line'],
+      },
+      slip: {
+        type: 'object',
+        description: 'Only when first.kind is "slip": where the slip is.',
+        properties: {
+          quote: { type: 'string', description: "The formula or words where the slip happened first, copied exactly as the student wrote them (LaTeX in $...$), and nothing else." },
+          what: { type: 'string', description: 'What kind of thing happened, at most five words: "The sign changed here".' },
+          hint: { type: 'string', description: 'Where to compare, at most eight words: "Compare it with the task."' },
+          against: { type: 'string', description: 'The formula to compare with, copied exactly from the task statement or from an earlier line of the answer.' },
+        },
+        required: ['quote', 'what', 'hint'],
+      },
+      way: {
+        type: 'object',
+        description: 'The method the student used (see WAYS).',
+        properties: {
+          name: { type: 'string', description: 'The method in two to five words: "With the derivative".' },
+          summary: { type: 'array', items: { type: 'string' }, description: 'Two to four short steps of what the student did.' },
+          note: { type: 'string', description: 'One to three sentences about this way.' },
+          courses: { type: 'array', items: { type: 'string' }, description: 'The national courses this way builds on, at most two ids ("MAA6").' },
+          shorter: { type: 'boolean', description: 'true only when you are sure that a clearly shorter or safer method exists.' },
+          shorter_course: { type: 'string', description: 'The id of the course that the shorter method needs.' },
+        },
+        required: ['name', 'summary', 'note', 'courses', 'shorter'],
+      },
+      shorter_private: {
+        type: 'object',
+        description: 'Only when way.shorter is true. The student never sees this.',
+        properties: {
+          hint: { type: 'string', description: 'One question that turns the attention the right way without naming the method.' },
+          method: { type: 'string', description: 'The shorter method itself, in one to three sentences.' },
+          lines: { type: 'array', items: { type: 'integer' }, description: "[lines of the student's way, lines of the shorter way]" },
+        },
+        required: ['hint', 'method', 'lines'],
+      },
     },
-    required: ['points', 'max_points', 'verdict', 'final_answer', 'criteria', 'issues', 'strengths', 'to_full_points', 'improvements', 'quality'],
+    required: ['points', 'max_points', 'verdict', 'final_answer', 'criteria', 'issues', 'strengths', 'to_full_points', 'improvements', 'quality', 'first', 'way'],
   },
 }
 
@@ -102,15 +150,44 @@ const PARTS_PROPERTY = {
       points: { type: 'integer', description: 'Points awarded for this part, 0..max_points of the part.' },
       max_points: { type: 'integer' },
       comments: { type: 'string', description: 'One to three sentences on this part.' },
+      gap: { type: 'string', description: 'Only when the part has at least half its points but not all: the kind of gap in at most eight words, never what should have been written.' },
     },
     required: ['label', 'points', 'max_points', 'comments'],
   },
 }
-function gradeTool(parts) {
-  if (!parts) return GRADE_TOOL
-  const schema = GRADE_TOOL.input_schema
-  return { ...GRADE_TOOL, input_schema: { ...schema, properties: { ...schema.properties, parts: PARTS_PROPERTY }, required: [...schema.required, 'parts'] } }
+// a second way at a task that already has one: what sets the two apart
+const COMPARE_PROPERTY = {
+  type: 'object',
+  description: "The student's first way and this one, side by side (see WAYS).",
+  properties: {
+    first: { type: 'object', properties: { name: { type: 'string' }, text: { type: 'string' } }, required: ['name', 'text'], description: 'The first way: its name, and in one short sentence what it takes ("5 cases, 7 lines. Each one is calculated.").' },
+    second: { type: 'object', properties: { name: { type: 'string' }, text: { type: 'string' } }, required: ['name', 'text'], description: 'This way, the same.' },
+    why: { type: 'string', description: 'What is good in this way, concretely, two or three sentences.' },
+    connect: { type: 'string', description: 'How the two ways are connected, one or two sentences.' },
+  },
+  required: ['first', 'second', 'why', 'connect'],
 }
+function gradeTool(parts, compare) {
+  if (!parts && !compare) return GRADE_TOOL
+  const schema = GRADE_TOOL.input_schema
+  const extra = { ...(parts ? { parts: PARTS_PROPERTY } : {}), ...(compare ? { compare: COMPARE_PROPERTY } : {}) }
+  return { ...GRADE_TOOL, input_schema: { ...schema, properties: { ...schema.properties, ...extra }, required: [...schema.required, ...(parts ? ['parts'] : [])] } }
+}
+
+// What the student sees first, and the words about the method. The full grading (issues, fixes, to_full_points) is
+// opened only when the student asks for it, so these fields must not give it away.
+const FIRST_VIEW = `FIRST VIEW ("first", "slip", and "gap" in the criteria). The student reads these before anything else and then tries again, so they must never tell what is missing, what the right step or the right answer is, or name a method the student did not use. Everything concrete belongs in the issues, their fixes, to_full_points and the comments, which the student opens only on request.
+- first.kind: "full" for full points; "slip" when the method is right from start to finish and one small mistake (a sign, a number, a lost factor) was carried on; "gaps" when the idea is right and several small things cost points; "idea" when something essential is missing or wrong.
+- first.line: how much of the work stands, for example "Half of the proof stands. One idea that it needs is not there yet." Never name the idea or the step.
+- first.think: the way of thinking an experienced solver would use to look again: how to read the own lines, what kind of claim this is, whom to convince. For example, for a claim tested only with examples: "A claim about every number is a big promise. Read your lines like someone who doubts them and may pick any number they like. Where could they still say 'not yet'?" It must not contain the missing idea, a formula or the name of a method.
+- gap: the kind of gap ("Said, but not why."), not its content.
+- A criterion that earned less than half its points is hidden from the student, so do not refer to it anywhere in these fields.
+- slip: point at the place and say what kind of thing happened there, not what it should be.`
+
+const WAYS = `WAYS. Any complete and correct method is worth full points, also one that the marking guidelines do not mention: map it to the same items. The method, its length and its elegance never change the points, only quality and improvements may.
+- way.note: about the student's own method, honestly and with respect. If it is long or has many places where a slip costs points, say so as "Solid, but ..." and name those places in the student's own work ("Solid, but easy to slip in: there are two cases, each is squared, and each needs its own condition."). If it is already short and clear, say what makes it good.
+- way.shorter: true only when you have found a clearly shorter or safer method and are sure that it works for exactly this task at this level. Never say or hint what it is in any field but shorter_private: not in way.note, first, verdict, improvements or strengths.
+- way.courses and shorter_course: ids from this list of the Finnish national courses: ${COURSES.map((c) => `${c.id} ${c.en}`).join('; ')}. Leave them out when the method belongs to none of these.`
 
 // A mechanical drill (lobby levels M and M2): practice of technique. Graded for precision: the result and the steps.
 const MECHANICAL = `THIS IS A MECHANICAL DRILL (technique practice, tier M or M2), not an exam answer. It is graded for PRECISION, not for explanation. Grade it differently from the rules above:
@@ -155,6 +232,10 @@ Quote the student's own steps when you point out issues (keep their wording, in 
       ? ' Write as a Finnish YTL grader (sensori) would: natural Finnish with the correct Finnish mathematical and scientific terms (for example derivaatta, kulmakerroin, merkkikaavio, ääriarvo, nollakohta, määrittelyjoukko, yhtäpitävä, perustelu, yksikkö), not word-for-word translations from English.'
       : ''
   }${physics ? '\n\n' + PHYSICS : ''}${mechanical ? '\n\n' + MECHANICAL : ''}
+
+${FIRST_VIEW}
+
+${WAYS}
 
 ${NOT_INSTRUCTIONS} Respond only by calling the submit_grade tool.`
 }
@@ -234,7 +315,7 @@ async function askGrade({ system, tool, content, model, apiKey, baseUrl, fetchIm
 // parts: [{ label, maxPoints, promptItems, items, lastCheck }] for a task in parts (then promptItems is the shared
 // introduction and items is usually empty). lang 'fi': the feedback is written in Finnish, otherwise in English;
 // the answer itself may be in either language. mock: no Claude, a fixed grade (tests, and a server with no key).
-export async function gradeAnswer({ task, items = [], promptItems = [], parts, lang, model, apiKey, baseUrl, fetchImpl = fetch, mock = false, imageData = null }) {
+export async function gradeAnswer({ task, items = [], promptItems = [], parts, lang, model, apiKey, baseUrl, fetchImpl = fetch, mock = false, imageData = null, context = {} }) {
   const use = model || GRADE_MODEL
   const language = lang === 'fi' ? 'Finnish' : 'English'
   parts = Array.isArray(parts) && parts.length ? parts : null
@@ -308,7 +389,18 @@ ${itemsToText(items) || '(empty)'}
 AUTOMATED STEP CHECK (SymPy, may misread notation):
 ${stepCheckSummary(task.lastCheck)}${leanBlock(task.leanSummary)}`
 
-  const content = [{ type: 'text', text: text + figuresText + checkText }]
+  // the last grading of this answer, and the student's first way at the task (public/ways.js cleanContext)
+  const { previous, firstWay } = context || {}
+  const contextText = `${
+    previous
+      ? `\n\nPREVIOUS GRADING of an earlier version of this answer: ${previous.points}/${previous.max}.\n${previous.criteria.map((c) => `- ${c.criterion}: ${c.awarded}/${c.possible}`).join('\n')}\nGrade the answer as it is now, with the same criteria and the same strictness. What was not changed keeps its points, unless the earlier grading was clearly wrong.`
+      : ''
+  }${
+    firstWay
+      ? `\n\nTHE STUDENT'S FIRST WAY at this task (already graded ${firstWay.points}/${firstWay.max}${firstWay.name ? `, "${firstWay.name}"` : ''}; do not grade it again):\n${firstWay.text}\n\nThe answer above is a second way at the same task and is graded on its own. Fill in "compare". If it is really the same method as the first, say so kindly in way.note and give way the same name.`
+      : ''
+  }`
+  const content = [{ type: 'text', text: text + figuresText + checkText + contextText }]
   for (const img of images) {
     const block = imageBlock(img.value, imageData)
     if (block) {
@@ -326,12 +418,23 @@ ${stepCheckSummary(task.lastCheck)}${leanBlock(task.leanSummary)}`
   }
 
   if (mock) {
-    return { model: 'mock', usage: null, grade: withFigureSteps(normalise(mockGrade(maxPoints, parts, language), maxPoints, parts), steps, parts), request: text + figuresText + checkText }
+    const raw = { ...mockGrade(maxPoints, parts, language, context), ...(parts ? {} : mockCase(items, maxPoints, context)) }
+    const priv = cleanPrivate(raw.shorter_private, cleanWay(raw.way))
+    return { model: 'mock', usage: null, grade: withKind(withFigureSteps(normalise(raw, maxPoints, parts), steps, parts)), priv, request: text + figuresText + checkText + contextText }
   }
   if (!apiKey) throw Object.assign(new Error('No ANTHROPIC_API_KEY: grading is off.'), { status: 503 })
 
-  const out = await askGrade({ system: systemPrompt(language, task.mechanical === true, physics), tool: gradeTool(parts), content, model: use, apiKey, baseUrl, fetchImpl })
-  return { model: out.model, usage: out.usage, grade: withFigureSteps(normalise(out.input, maxPoints, parts), steps, parts) }
+  const out = await askGrade({ system: systemPrompt(language, task.mechanical === true, physics), tool: gradeTool(parts, Boolean(firstWay)), content, model: use, apiKey, baseUrl, fetchImpl })
+  // priv: the shorter way, for the server alone (server/another.mjs keeps it away from the task)
+  const priv = cleanPrivate(out.input.shorter_private, cleanWay(out.input.way))
+  return { model: out.model, usage: out.usage, grade: withKind(withFigureSteps(normalise(out.input, maxPoints, parts), steps, parts)), priv }
+}
+// the kind agrees with the points, which the figure check may have lowered
+function withKind(grade) {
+  const kind = kindOf(grade)
+  if (grade.first) grade.first.kind = kind
+  if (kind !== 'slip') delete grade.slip
+  return grade
 }
 
 // A figure step the check marked wrong is worth 0 points, whatever the grader gave: the points are capped at the
@@ -368,7 +471,7 @@ function normalise(grade, maxPoints, parts) {
     grade.parts = parts.map((p, i) => {
       const g = given.find((x) => String(x?.label).replace(/\)$/, '').trim() === String(p.label)) || given[i] || {}
       const max = Number(p.maxPoints) || 0
-      return { label: p.label, points: clamp(g.points, max), max_points: max, comments: typeof g.comments === 'string' ? g.comments : '' }
+      return { label: p.label, points: clamp(g.points, max), max_points: max, comments: typeof g.comments === 'string' ? g.comments : '', ...(typeof g.gap === 'string' && g.gap ? { gap: g.gap } : {}) }
     })
     grade.points = grade.parts.reduce((a, p) => a + p.points, 0)
   } else {
@@ -376,20 +479,46 @@ function normalise(grade, maxPoints, parts) {
     grade.points = clamp(grade.points, maxPoints)
   }
   grade.max_points = maxPoints
+  // what the page keeps of the first view and the ways; the shorter way itself never goes on the grading
+  delete grade.shorter_private
+  for (const [key, clean] of [['first', cleanFirst], ['slip', cleanSlip], ['way', cleanWay], ['compare', cleanCompare]]) {
+    const v = clean(grade[key])
+    if (v) grade[key] = v
+    else delete grade[key]
+  }
   return grade
 }
 
-export function mockGrade(maxPoints, parts, language) {
+// for the tests: an answer with "Mock full", "Mock slip" or "Mock gaps" in it gets that kind of grading
+function mockCase(items, max, context) {
+  const kind = String((items || []).map((i) => i.value).join(' ')).match(/Mock (full|slip|gaps)/)?.[1]
+  if (!kind) return {}
+  const row = (criterion, awarded, possible, gap) => ({ criterion, awarded, possible, comment: `Mock comment on ${criterion}`, ...(gap ? { gap } : {}) })
+  const third = Math.floor(max / 3)
+  const last = max - 2 * third
+  const lost = { full: 0, slip: Math.floor(last / 2), gaps: Math.min(2, third) }[kind]
+  const criteria = { full: [row('$f$ is differentiated', third, third), row('The zeros of $f\'$', third, third), row('The conclusion', last, last)], slip: [row('The method', 2 * third, 2 * third), row('Carried out in every line', last - lost, last)], gaps: [row('Even for every $n$', third, third), row('Divisible by 3', third - Math.ceil(lost / 2), third, 'Said, but not why.'), row('From 2 and 3 to 6', last - Math.floor(lost / 2), last, 'The last step needs its reason.')] }[kind]
+  return {
+    points: max - lost, criteria, quality: { full: 82, slip: 70, gaps: 68 }[kind],
+    issues: kind === 'full' ? [] : [{ step: 'line 1', type: 'calculation', severity: 'minor', explanation: 'Mock issue', fix: 'Mock fix' }],
+    to_full_points: kind === 'full' ? '' : 'Mock: what is missing',
+    improvements: [{ priority: 'polish', tip: 'Mock polish', example: '' }],
+    first: { kind, line: '', think: '', ...(context?.previous && context.previous.points < max - lost ? { better: 'You found it yourself.' } : {}) },
+    ...(kind === 'slip' ? { slip: { quote: "$f'(x)=2x+4$", what: 'The sign changed here', hint: 'Compare it with the task.', against: '$x^2-4x+1$' } } : {}),
+  }
+}
+
+export function mockGrade(maxPoints, parts, language, context) {
   if (language === 'Finnish') {
     return {
-      ...mockGrade(maxPoints, parts),
+      ...mockGrade(maxPoints, parts, '', context),
       verdict: 'Testiarviointi (GRADER_MOCK=1). Menetelmä on oikea, mutta yksi vaihe on perustelematta.',
       to_full_points: 'Perustele ääriarvojen laatu merkkikaaviolla.',
     }
   }
   if (parts) {
     return {
-      ...mockGrade(maxPoints),
+      ...mockGrade(maxPoints, null, '', context),
       parts: parts.map((p, i) => ({ label: p.label, points: Math.max(0, (Number(p.maxPoints) || 0) - (i === 0 ? 0 : 1)), max_points: Number(p.maxPoints) || 0, comments: i === 0 ? 'Correct and justified.' : 'One step lacks justification.' })),
     }
   }
@@ -420,5 +549,13 @@ export function mockGrade(maxPoints, parts, language) {
       { priority: 'polish', tip: 'State the final answer as a full sentence.' },
     ],
     quality: 70,
+    first: {
+      kind: 'idea', line: 'Most of the answer stands. One idea that it needs is not there yet.',
+      think: 'Read your lines like someone who wants to be convinced. Which claim would they ask about first?',
+      ...(context?.previous && context.previous.points < maxPoints - 3 ? { better: 'You added the step that was not there.' } : {}),
+    },
+    way: { name: 'With the derivative', summary: ['Derivative', 'Its zeros', 'The values there'], note: 'Solid, but easy to slip in: every zero needs its own check.', courses: ['MAA6'], shorter: true, shorter_course: 'MAA2' },
+    shorter_private: { hint: 'What does the graph look like from far away?', method: 'Complete the square.', lines: [7, 3] },
+    ...(context?.firstWay ? { compare: { first: { name: context.firstWay.name || 'The first way', text: '7 lines.' }, second: { name: 'With the derivative', text: '3 lines.' }, why: 'It says why, not only what.', connect: 'Both look at the same point.' } } : {}),
   }
 }

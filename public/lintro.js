@@ -1,8 +1,10 @@
 // A lobby's first visit: three short steps (what it is, why it matters, where it is used), then the lobby.
 // The same words come back on the lobby page, with a little more depth and the sources.
 // Written for anyone, from a first-year student to a mathematician: exact, short, no hype.
+// Formulas stand between $ signs, in the LaTeX that texmath.js knows.
 
 import { t } from './i18n.js'
+import { richTag, texReady } from './texmath.js'
 
 // ---- the step icons: each one draws the idea of its step, in one line weight
 const line = (d, w = 2.4, more = '') => `<path d="${d}" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" fill="none"${more}/>`
@@ -68,14 +70,14 @@ const iconHtml = (id, k) => `<svg viewBox="0 0 48 48" aria-hidden="true">${ICONS
 export const INTROS = {
   'algebra-1': {
     what: 'An equation describes a number you do not know yet. Algebra is the set of moves that rewrite it, without changing the answer, until the number is in plain sight.',
-    why: 'Write x² + 10x = 39 as (x + 5)² = 64 and the answer can be read off. Most of algebra is finding the form in which a hard question is easy.',
+    why: 'Write $x^2 + 10x = 39$ as $(x + 5)^2 = 64$ and the answer can be read off. Most of algebra is finding the form in which a hard question is easy.',
     lead: 'Most of algebra is finding the form in which a hard question is easy.',
-    body: 'Around 820 in Baghdad, al-Khwarizmi solved x² + 10x = 39 by completing a square, and the word algebra comes from the title of his book. This lobby works the same way. A product that equals zero splits one equation into several smaller ones. A sign chart shows where an expression is positive. A discriminant counts the solutions before you find any. The idea reaches far: a QR code treats its data as a polynomial, and because a few values are enough to fix a polynomial, a scratched code can still be read.',
+    body: 'Around 820 in Baghdad, al-Khwarizmi solved $x^2 + 10x = 39$ by completing a square, and the word algebra comes from the title of his book. This lobby works the same way. A product that equals zero splits one equation into several smaller ones. A sign chart shows where an expression is positive. A discriminant counts the solutions before you find any. The idea reaches far: a QR code treats its data as a polynomial, and because a few values are enough to fix a polynomial, a scratched code can still be read.',
     used: ['Error-correcting codes', 'Computer graphics', 'Physics of motion', 'Engineering design', 'Economics', 'Software'],
     sources: ['Al-Khwarizmi. The Algebra of Mohammed ben Musa, trans. F. Rosen. London, 1831.', 'Reed, I. S. and Solomon, G. Polynomial Codes over Certain Finite Fields. Journal of the Society for Industrial and Applied Mathematics 8(2), 1960, 300–304.'],
   },
   'algebra-2': {
-    what: 'Some questions lie beyond polynomials. Which power of 2 is 1000? Which number squares to −1? Each one asks for a new tool that still obeys the old rules.',
+    what: 'Some questions lie beyond polynomials. Which power of $2$ is $1000$? Which number squares to $−1$? Each one asks for a new tool that still obeys the old rules.',
     why: 'A logarithm turns multiplication into addition. That is why pH, decibels and earthquake magnitudes use one: it brings an enormous range down to a readable scale.',
     lead: 'When the old tools cannot answer, algebra adds a new one and keeps the rules.',
     body: 'Napier published his logarithms in 1614 to spare people long multiplications, and Kepler used them for his planetary tables. Bombelli set out the rules for complex numbers in 1572, because the formula for cubic equations passed through them even when the answers were real. In this lobby each tool has one clear job. Absolute values split a problem into cases. Logarithms bring an unknown down from the exponent. AM-GM and Cauchy-Schwarz find a smallest value without calculus. Complex numbers give every quadratic equation a solution.',
@@ -83,7 +85,7 @@ export const INTROS = {
     sources: ['Bombelli, R. L’Algebra. Bologna, 1572.', 'Napier, J. Mirifici Logarithmorum Canonis Descriptio. Edinburgh, 1614.', 'Kepler, J. Tabulae Rudolphinae. Ulm, 1627.'],
   },
   'analytic-geometry': {
-    what: 'Give every point two numbers and every shape becomes an equation. A circle is x² + y² = r², a line is y = kx + b.',
+    what: 'Give every point two numbers and every shape becomes an equation. A circle is $x^2 + y^2 = r^2$, a line is $y = kx + b$.',
     why: 'A question about shapes turns into algebra that can be solved exactly. That is how a machine draws, measures and intersects things it never sees.',
     lead: 'Give every point two numbers and every shape becomes an equation. A question about shapes turns into algebra that can be solved exactly.',
     body: 'Descartes and Fermat, independently in the 1630s, tied geometry to algebra with coordinates. In this lobby you use it the way an engineer does: a condition in words becomes an equation, you solve it, and you read the answer back as a picture. Where two figures meet is a system of equations. A locus is every point that obeys one rule. A satellite receiver does the same thing: it measures its distances to several satellites and solves for the one point that fits them all.',
@@ -100,9 +102,9 @@ export const INTROS = {
   },
   proof: {
     what: 'A proof is a chain in which every link holds. If the start is true, the end is true, in every case and not only in the ones you tried.',
-    why: 'n² + n + 41 is prime for every n from 0 to 39. At n = 40 it is 41². Examples can suggest a rule. Only a proof can settle it.',
+    why: '$n^2 + n + 41$ is prime for every $n$ from $0$ to $39$. At $n = 40$ it is $41^2$. Examples can suggest a rule. Only a proof can settle it.',
     lead: 'Examples can suggest a rule. Only a proof can settle it.',
-    body: 'Euclid ordered geometry this way around 300 BC, and mathematics still works by that standard. In this lobby an arrow is a promise: ⇔ says the step also runs backwards, ⇒ says only that it runs forwards. Induction proves infinitely many cases with two finite checks. A contradiction shows that the opposite cannot be true. One counterexample ends a claim for good. The same care now protects software: the CompCert compiler comes with a machine-checked proof that it preserves the meaning of the programs it translates.',
+    body: 'Euclid ordered geometry this way around 300 BC, and mathematics still works by that standard. In this lobby an arrow is a promise: $⇔$ says the step also runs backwards, $⇒$ says only that it runs forwards. Induction proves infinitely many cases with two finite checks. A contradiction shows that the opposite cannot be true. One counterexample ends a claim for good. The same care now protects software: the CompCert compiler comes with a machine-checked proof that it preserves the meaning of the programs it translates.',
     used: ['Verified software', 'Chip design', 'Cryptography', 'Algorithms', 'Law and argument', 'All of mathematics'],
     sources: ['Euclid. The Thirteen Books of the Elements, trans. T. L. Heath, 2nd ed. Cambridge University Press, 1926.', 'Leroy, X. Formal verification of a realistic compiler. Communications of the ACM 52(7), 2009, 107–115.', 'Velleman, D. J. How to Prove It, 3rd ed. Cambridge University Press, 2019.'],
   },
@@ -110,7 +112,7 @@ export const INTROS = {
     what: 'Real analysis is calculus with nothing taken on trust. That a value “gets close” becomes a precise claim, one you can prove or refute.',
     why: 'Intuition fails near infinity. In 1872 Weierstrass presented a curve that is continuous everywhere and has a tangent nowhere. Only exact definitions can handle such a thing.',
     lead: 'Calculus with nothing taken on trust: every limit is a claim you can prove or refute.',
-    body: 'At its core is a game with two players. One names a tolerance ε, you answer with a δ that guarantees it, and the limit exists if you always have an answer. Underneath lies completeness: the real line has no gaps, while the rational numbers miss √2. The intermediate value theorem and the extreme value theorem both rest on that one property. Cantor showed in 1874 that the real numbers cannot be listed, so infinities come in different sizes. Numerical methods use the same kind of argument: an error bound is an ε with a guarantee attached.',
+    body: 'At its core is a game with two players. One names a tolerance $ε$, you answer with a $δ$ that guarantees it, and the limit exists if you always have an answer. Underneath lies completeness: the real line has no gaps, while the rational numbers miss $\\sqrt{2}$. The intermediate value theorem and the extreme value theorem both rest on that one property. Cantor showed in 1874 that the real numbers cannot be listed, so infinities come in different sizes. Numerical methods use the same kind of argument: an error bound is an $ε$ with a guarantee attached.',
     used: ['Numerical methods', 'Probability theory', 'Differential equations', 'Fourier analysis', 'Optimisation', 'Quantum mechanics'],
     sources: ['Weierstrass, K. Über continuirliche Functionen eines reellen Arguments, die für keinen Werth des letzteren einen bestimmten Differentialquotienten besitzen. Königliche Akademie der Wissenschaften, Berlin, 1872.', 'Cantor, G. Über eine Eigenschaft des Inbegriffes aller reellen algebraischen Zahlen. Journal für die reine und angewandte Mathematik 77, 1874, 258–262.', 'Rudin, W. Principles of Mathematical Analysis, 3rd ed. McGraw-Hill, 1976.'],
   },
@@ -118,7 +120,7 @@ export const INTROS = {
     what: 'A sequence describes anything that happens in steps: a balance each year, a payment each month, a dose each day.',
     why: 'Add the same percentage again and again and growth feeds on itself. At 7 % a year, savings double in about ten years. So does an unpaid debt.',
     lead: 'Add the same percentage again and again and growth feeds on itself.',
-    body: 'Two sums do most of the work. The arithmetic sum adds terms that grow by equal steps, the geometric sum adds terms that grow by equal ratios. A loan is a geometric sum in disguise: a payment is worth less the later it comes, and together the payments are worth exactly what you borrowed. Fibonacci was already comparing payments made at different times in his Liber Abaci of 1202. The rule next = rate × now + change also describes a medicine taken every day: the level climbs, then settles where each dose replaces what the body has removed.',
+    body: 'Two sums do most of the work. The arithmetic sum adds terms that grow by equal steps, the geometric sum adds terms that grow by equal ratios. A loan is a geometric sum in disguise: a payment is worth less the later it comes, and together the payments are worth exactly what you borrowed. Fibonacci was already comparing payments made at different times in his Liber Abaci of 1202. The rule $\\text{next} = \\text{rate} × \\text{now} + \\text{change}$ also describes a medicine taken every day: the level climbs, then settles where each dose replaces what the body has removed.',
     used: ['Loans and mortgages', 'Savings and pensions', 'Medicine doses', 'Fish stocks', 'Company valuation', 'Algorithms'],
     sources: ['Goetzmann, W. N. Fibonacci and the Financial Revolution. NBER Working Paper 10352, 2004.', 'Rowland, M. and Tozer, T. N. Clinical Pharmacokinetics and Pharmacodynamics, 4th ed. Lippincott Williams & Wilkins, 2011.'],
   },
@@ -126,7 +128,7 @@ export const INTROS = {
     what: 'Fix the angles of a triangle and you fix its proportions. Sine, cosine and tangent are the names of those proportions.',
     why: 'Measure one side and two angles, and you know a distance nobody has walked. Chains of triangles measured the size and shape of the Earth this way.',
     lead: 'Measure one side and two angles, and you know a distance nobody has walked.',
-    body: 'Between 1816 and 1855 Struve’s survey carried a chain of 258 triangles from Hammerfest in Norway to the Black Sea, through Finland, to find the exact shape of the Earth. This lobby starts from the same triangle, and the sine and cosine laws open every other one. Then the unit circle sets the angle free. It can turn past 90° and past a full circle, and sine and cosine become waves: a point going steadily round a circle, seen from the side, moves exactly like a sine.',
+    body: 'Between 1816 and 1855 Struve’s survey carried a chain of 258 triangles from Hammerfest in Norway to the Black Sea, through Finland, to find the exact shape of the Earth. This lobby starts from the same triangle, and the sine and cosine laws open every other one. Then the unit circle sets the angle free. It can turn past $90°$ and past a full circle, and sine and cosine become waves: a point going steadily round a circle, seen from the side, moves exactly like a sine.',
     used: ['Surveying and maps', 'Astronomy', 'Navigation', 'Sound and music', 'Tides', 'Architecture', 'Game engines'],
     sources: ['UNESCO World Heritage List, no. 1187: Struve Geodetic Arc. Inscribed 2005.', 'Van Brummelen, G. The Mathematics of the Heavens and the Earth: The Early History of Trigonometry. Princeton University Press, 2009.'],
   },
@@ -134,7 +136,7 @@ export const INTROS = {
     what: 'Add two waves of the same frequency and the result is a single wave of that frequency. Trigonometry II is the algebra that makes this exact.',
     why: 'Complicated signals are sums of simple waves. A JPEG photo is stored as amounts of cosine waves, and the ones your eye would hardly notice are rounded away.',
     lead: 'Complicated signals are sums of simple waves, and these formulas are how waves add.',
-    body: 'Nearly everything here grows from two formulas, sin(x + y) and cos(x + y). Set y = x and you have the double angles. Read them backwards and a sin x + b cos x becomes R sin(x + φ), so its largest value is simply R. The inverse functions answer the opposite question, which angle it was, once a range has been agreed on. Fourier showed how far the idea goes in his 1822 book on heat, where he built functions out of sines and cosines. The cosine transform behind JPEG was published in 1974.',
+    body: 'Nearly everything here grows from two formulas, $\\sin(x + y)$ and $\\cos(x + y)$. Set $y = x$ and you have the double angles. Read them backwards and $a \\sin x + b \\cos x$ becomes $R \\sin(x + φ)$, so its largest value is simply $R$. The inverse functions answer the opposite question, which angle it was, once a range has been agreed on. Fourier showed how far the idea goes in his 1822 book on heat, where he built functions out of sines and cosines. The cosine transform behind JPEG was published in 1974.',
     used: ['Image compression', 'Radio and Wi-Fi', 'Music and audio', 'Alternating current', 'Vibrations in structures', 'MRI scans'],
     sources: ['Fourier, J. Théorie analytique de la chaleur. Firmin Didot, Paris, 1822.', 'Ahmed, N., Natarajan, T. and Rao, K. R. Discrete Cosine Transform. IEEE Transactions on Computers C-23(1), 1974, 90–93.'],
   },
@@ -142,8 +144,8 @@ export const INTROS = {
 
 export const has = (id) => !!INTROS[id]
 
-// a formula never breaks over two lines: its spaces do not break
-export const keep = (s) => s.replace(/(\S) ([+=×−⇔⇒]) (?=\S)/g, '$1\u00a0$2\u00a0').replace(/(\d) (%)/g, '$1\u00a0$2')
+// a text in the app's language with its formulas set as LaTeX; "7 %" stays on one line (a formula always does)
+const words = (s, cls) => richTag(s.replace(/(\d) (%)/g, '$1\u00a0$2'), 'p', `class="${cls}"`)
 
 // which introductions this browser has shown: ids with spaces between them, or "all" (none are shown on their own)
 const KEY = 'desq-lobby-intros'
@@ -183,15 +185,15 @@ export function sectionHtml(id, esc) {
   const x = INTROS[id]
   if (!x) return ''
   return `<section class="lx-about" aria-label="About this lobby">
-    <p class="lx-lead">${esc(keep(x.lead))}</p>
-    <div class="lx-cols"><div><p class="eyebrow">What it is and how you use it</p><p class="lx-body">${esc(keep(x.body))}</p></div>
+    ${words(x.lead, 'lx-lead')}
+    <div class="lx-cols"><div><p class="eyebrow">What it is and how you use it</p>${words(x.body, 'lx-body')}</div>
     <div><p class="eyebrow">Where it is used</p><ul class="lx-chips">${x.used.map((u) => `<li>${esc(u)}</li>`).join('')}</ul></div></div>
     <details class="lx-src"><summary>Sources</summary><ol translate="no">${x.sources.map((s) => `<li>${esc(s)}</li>`).join('')}</ol></details>
   </section>`
 }
 
 // the three steps, over the lobby. `look` gives the lobby's lit band: { cls, style, art }.
-export function open(id, { title, look, esc }) {
+export function open(id, { title, look, esc, skip = 'Skip, show the lobby' }) {
   const x = INTROS[id]
   if (!x || document.querySelector('.lx')) return
   const steps = [{ title, text: x.what }, { title: 'Why it matters', text: x.why }, { title: 'Where it is used', chips: x.used }]
@@ -199,13 +201,13 @@ export function open(id, { title, look, esc }) {
   const el = document.createElement('dialog') // a real dialog: focus stays inside, and goes back when it closes
   el.className = 'lx'
   el.setAttribute('aria-labelledby', 'lx-h')
-  el.innerHTML = `<div class="lx-card" tabindex="-1">
+  el.innerHTML = `<div class="lx-spot"><div class="lx-card" tabindex="-1">
     <div class="lx-top aband ${look.cls}" style="${look.style}">${look.art}<span class="dots" aria-hidden="true"></span><span class="lx-tile" aria-hidden="true"></span></div>
     <div class="lx-in"><div class="lx-say" aria-live="polite"><p class="lx-n eyebrow"></p><h2 id="lx-h"></h2><div class="lx-mid"></div></div>
     <div class="lx-dots" aria-hidden="true">${steps.map(() => '<i></i>').join('')}</div>
-    <button type="button" class="btn primary lx-next"></button><div class="lx-foot"><button type="button" class="lx-skip">Skip, show the lobby</button></div></div></div>`
+    <button type="button" class="btn primary lx-next"></button><div class="lx-foot"><button type="button" class="lx-skip">${esc(skip)}</button></div></div></div></div>`
   const q = (s) => el.querySelector(s)
-  const midHtml = (s) => (s.chips ? `<ul class="lx-chips">${s.chips.map((u) => `<li>${esc(u)}</li>`).join('')}</ul>` : `<p class="lx-t">${esc(keep(s.text))}</p>`)
+  const midHtml = (s) => (s.chips ? `<ul class="lx-chips">${s.chips.map((u) => `<li>${esc(u)}</li>`).join('')}</ul>` : words(s.text, 'lx-t'))
   // The first two steps share one height (the taller text), the last is as low as its chips: the card glides between.
   // Measured in the page, so another language or a narrow phone gets its own heights.
   const fit = () => {
@@ -215,7 +217,8 @@ export function open(id, { title, look, esc }) {
     mid.after(probe)
     const hs = steps.map((s) => {
       probe.innerHTML = midHtml(s)
-      for (const n of probe.querySelectorAll('p, li')) n.textContent = t(n.textContent)
+      const texts = document.createTreeWalker(probe, NodeFilter.SHOW_TEXT) // what the page's language makes of it
+      while (texts.nextNode()) if (!texts.currentNode.parentElement.closest('.mx')) texts.currentNode.data = t(texts.currentNode.data)
       return probe.offsetHeight
     })
     probe.remove()
@@ -248,6 +251,7 @@ export function open(id, { title, look, esc }) {
     fit()
     clearTimeout(swap)
     if (first) return say()
+    el.classList.remove('lx-opening')
     el.classList.add('lx-leave') // the old words go first, then the new ones come
     swap = setTimeout(say, 130)
   }
@@ -259,15 +263,15 @@ export function open(id, { title, look, esc }) {
     markSeen(id) // once it has been closed, so a visit cut short shows it again
     window.removeEventListener('popstate', close)
     window.removeEventListener('resize', fit)
-    el.classList.add('lx-out')
-    setTimeout(() => {
+    const gone = () => {
       el.close()
       el.remove()
-    }, 220)
+    }
+    fold(el).then(gone, gone)
   }
   q('.lx-next').addEventListener('click', () => (i < last ? show(i + 1) : close()))
   q('.lx-skip').addEventListener('click', close)
-  el.addEventListener('click', (e) => e.target === el && close())
+  el.addEventListener('click', (e) => (e.target === el || e.target.className === 'lx-spot') && close())
   el.addEventListener('cancel', (e) => {
     e.preventDefault()
     close()
@@ -283,5 +287,63 @@ export function open(id, { title, look, esc }) {
   document.body.appendChild(el)
   el.showModal()
   show(0)
+  texReady(() => el.isConnected && !closing && fit()) // the formulas' letters are here: their own widths
+  unfold(el)
   q('.lx-card').focus({ preventScroll: true }) // not the button: its focus ring would show at once. Enter goes on
+}
+
+// ---- it opens out of the lobby's "About this lobby" button and closes back into it, so it is plain where it went.
+// Shut, it is only its lit band. Opening: the band comes up from the button and the rest unfolds under it. Closing: the
+// rest folds up into the band, and the band goes back into the button.
+const OUT = 'cubic-bezier(0.16, 1, 0.3, 1)' // --out in motion.css
+const RISE = 'cubic-bezier(0.32, 0, 0.08, 1)' // a softer start, so it is seen leaving the button
+const PRESS = 'cubic-bezier(0.3, 0, 0.2, 1)' // --press
+const still = () => document.documentElement.classList.contains('dq-still') || matchMedia('(prefers-reduced-motion: reduce)').matches
+
+// where the shut card (its band alone, `box` wide and `band` high) sits in the button. No button in view: a little
+// smaller, in its own place.
+function inDoor(box, band) {
+  const door = document.querySelector('#lobby-view:not(.hidden) [data-lintro]')
+  const d = door?.getClientRects().length ? door.getBoundingClientRect() : null
+  if (!d || d.bottom < 0 || d.top > innerHeight) return 'translate(0px, 12px) scale(0.9)'
+  const k = d.width / box.width
+  return `translate(${d.left + d.width / 2 - box.left - box.width / 2}px, ${d.top + d.height / 2 - box.top - (band * k) / 2}px) scale(${k})`
+}
+// the card's place is held at its full size while the card itself is lower
+function hold(el) {
+  const card = el.querySelector('.lx-card')
+  const spot = card.parentElement
+  const box = spot.getBoundingClientRect()
+  const band = el.querySelector('.lx-top').offsetHeight
+  spot.style.height = box.height + 'px'
+  return { card, spot, box, band }
+}
+function unfold(el) {
+  if (still()) return
+  const { card, spot, box, band } = hold(el)
+  el.classList.add('lx-opening') // the words and the icon wait for the card (craft.css)
+  const anims = [
+    el.animate({ opacity: [0, 1] }, { duration: 360, easing: 'ease-out', pseudoElement: '::before' }), // the veil over the lobby
+    card.animate({ transform: [inDoor(box, band), 'none'] }, { duration: 600, easing: RISE }),
+    card.animate({ opacity: [0, 1] }, { duration: 120, easing: 'ease-out' }),
+    card.animate({ height: [band + 'px', box.height + 'px'] }, { duration: 620, delay: 260, easing: OUT, fill: 'backwards' }),
+  ]
+  el.lxOpening = anims
+  Promise.all(anims.map((a) => a.finished)).then(() => (spot.style.height = ''), () => {}) // closed before it was open: fold() goes on from there
+}
+function fold(el) {
+  if (still()) return Promise.resolve()
+  // from wherever the opening had come to
+  const now = getComputedStyle(el.querySelector('.lx-card'))
+  const from = { transform: now.transform, height: now.height, veil: getComputedStyle(el, '::before').opacity }
+  const { card, box, band } = hold(el)
+  for (const a of el.lxOpening || []) a.cancel()
+  el.classList.add('lx-out')
+  const end = { fill: 'both' }
+  return Promise.all([
+    card.animate({ height: [from.height, band + 'px'] }, { duration: 260, easing: PRESS, ...end }),
+    card.animate({ transform: [from.transform, inDoor(box, band)] }, { duration: 320, delay: 150, easing: PRESS, ...end }),
+    card.animate({ opacity: [1, 0] }, { duration: 110, delay: 360, easing: 'ease-in', ...end }),
+    el.animate({ opacity: [from.veil, 0] }, { duration: 320, delay: 150, easing: 'ease-in-out', pseudoElement: '::before', ...end }),
+  ].map((a) => a.finished))
 }

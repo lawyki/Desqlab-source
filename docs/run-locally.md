@@ -43,7 +43,7 @@ Other settings in `.env`:
 |---|---|
 | `CLAUDE_MODEL` | `claude-opus-5-6` (default) or `claude-sonnet-5-6` for cheaper grading |
 | `TRANSLATE_MODEL` | Model for the Finnish copy of task statements (default: `CLAUDE_MODEL`) |
-| `TYPESET_MODEL` | Model that lays an answer out as LaTeX in Typeset (default: `claude-opus-5-6`). Typeset compiles with `pdflatex` and draws the preview with `pdftoppm` (Debian: `texlive-latex-base texlive-latex-recommended texlive-fonts-recommended texlive-lang-european poppler-utils`; the cloud container has them) |
+| `TYPESET_MODEL` | Model that lays an answer out as LaTeX in Typeset (default: `claude-opus-5-6`). Typeset compiles with `pdflatex` and draws the preview with `pdftoppm` (Debian: `texlive-latex-base texlive-latex-recommended texlive-fonts-recommended texlive-lang-european poppler-utils`; the cloud container has them). Slides also need `texlive-pictures texlive-latex-extra texlive-science` |
 | `PORT` | Port Desq listens on (default 5180) |
 | `BASE_PATH` | Extra path the app is also served under, for a URL like `https://example.com/desq/` (default `/desq`; empty to turn off) |
 | `DATA_DIR` | Where your tasks are saved (default `./data`). Point it at a synced folder (Google Drive, iCloud, Dropbox) to back them up |

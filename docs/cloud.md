@@ -37,6 +37,14 @@ To keep a plain-file copy of your notebook, `GET /api/export` with a Google ID t
 
 A task JSON can carry the Finnish statement itself in `promptHtmlFi` (next to the English `promptHtml`); `promptFiSourceHash` and `promptFiHash` (SHA-256 of the English and the Finnish statement when they were last in sync) tell which one changed.
 
+## New accounts
+
+Signing in only says who somebody is. Nothing is stored for a new person until they press **Create my notebook** in the steps after the first sign-in (`public/account.js`); until then every data route answers 403 with the code `no-account` (`cloud/account.mjs`). Creating accepts the Terms, whose version (`TERMS_VERSION` in `public/profile.js`: change it when `public/terms.html` changes) and date are kept with the choices in `meta/account.json` of that person's part of the bucket. Whoever had a notebook before these steps existed never sees them.
+
+Creating passes the person check below when it is on, and counts against `NEW_ACCOUNTS_PER_DAY` for each network address (default 200, enough for a school behind one address).
+
+The step "Which AI do you use?" shows only to people the connector is open to (`CONNECTOR`, below).
+
 ## The person check for visitors (optional)
 
 Visitors' and guests' gradings, typesets, Lean runs, imports and topic grouping spend your Claude key, so scripts (or many throwaway Google accounts) could drain the daily allowances. With [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/) on, those requests first need a pass (`cloud/human.mjs`, `public/human.js`). Turnstile runs in interaction-only mode, so most people see nothing. The pass is an HttpOnly cookie, `desq_human`, that lasts 6 hours and is tied to the visitor's address. Step checks, compiling your own LaTeX, the owner and the server's own Drive passes never need it.
@@ -70,7 +78,7 @@ What it can and cannot do:
 - **Who can ask**: only the apps listed in `CLIENTS` in `cloud/connector.mjs` (Claude, Claude Code and ChatGPT), each checked by the file on its maker's site. There is no open registration.
 - **Limits** for each account: 1000 requests and 200 new tasks a day, 20 tasks in one go, and the per-minute limit `ANON_LIMIT`.
 
-## Desqlab AI, the tutor in the corner
+## Desq AI, the tutor in the corner
 
 It works as soon as the Worker has a Claude key. On www.desqlab.com it is open to everyone who signs in (`TUTOR` in `wrangler.jsonc`); without that variable only the owner has it.
 

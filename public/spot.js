@@ -1,4 +1,4 @@
-// Lights a place of the answer (or of the statement) in yellow: the words and formulas that a slip or Desqlab AI
+// Lights a place of the answer (or of the statement) in yellow: the words and formulas that a slip or Desq AI
 // points at. The editor's own HTML is what gets saved, so nothing is ever written into it: words are lit with the CSS
 // Custom Highlight API (::highlight(spot) in gradeview.css), formulas, which are pictures, with a style sheet of our own
 // that names them by their place. A browser without either shows no light; the note beside it says it in words.

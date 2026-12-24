@@ -9,6 +9,7 @@
 <link rel="icon" href="../favicon-64.png?v=8" type="image/png" sizes="64x64">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css" integrity="sha512-fHwaWebuwA7NSF5Qg/af4UeDx9XqUpYpOGgubo3yWu+b2IQR4UeQwbb42Ti7gVAjNtVoI/I9TEoYeu9omwcC6g==" crossorigin="anonymous">
 <link rel="stylesheet" href="../public-pages.css">
+<link rel="stylesheet" href="../texmath.css">
 <link rel="stylesheet" href="../corners.css">
 <link rel="stylesheet" href="../wordmark.css">
 <script>
@@ -58,8 +59,11 @@
 <script type="module">
 import { levelShort, LEVELS } from '../lobbies.js'
 import { mini } from '../public-md.js'
+import { lobbyTex } from '../lobbytex.js'
 import { t as say, setUiLang } from '../i18n.js'
 import { langs as offered, savedLang } from '../langs.js'
+import { saved, coursesFor, coverText } from '../profile.js'
+const me = saved() // which course names to show
 const id = location.pathname.replace(/\/$/, '').split('/').pop()
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 let lobby = null
@@ -80,18 +84,18 @@ function render() {
   document.title = `${say(lobby.title)} · Desq`
   document.getElementById('title').textContent = lobby.title
   document.getElementById('crumb-here').textContent = lobby.title
-  document.getElementById('meta').innerHTML = [lobby.kind === 'purple' ? `<span class="dot purple"></span>${t.beyond}` : '', ...lobby.courses.map(esc), t.topics(lobby.topics.length), t.tasks(tasks)].filter(Boolean).join(' · ')
-  document.getElementById('blurb').textContent = lobby.blurb
+  document.getElementById('meta').innerHTML = [lobby.kind === 'purple' ? `<span class="dot purple"></span>${t.beyond}` : '', ...coursesFor(me, lobby.courses).map(esc), t.topics(lobby.topics.length), t.tasks(tasks)].filter(Boolean).join(' · ')
+  document.getElementById('blurb').innerHTML = lobbyTex(lobby.blurb)
   const add = document.getElementById('add')
   add.textContent = t.add
   add.href = `../?lobby=${encodeURIComponent(lobby.id)}`
   document.getElementById('intro').innerHTML = mini((lang === 'fi' && lobby.introFi) || lobby.intro)
-  document.getElementById('toc').innerHTML = lobby.topics.map((tp) => `<a href="#t-${tp.id}">${esc(tp.title)}</a>`).join('')
+  document.getElementById('toc').innerHTML = lobby.topics.map((tp) => `<a href="#t-${tp.id}">${lobbyTex(tp.title)}</a>`).join('')
   document.getElementById('topics').innerHTML = lobby.topics.map((tp) => `
     <section class="topic" id="t-${tp.id}">
-      <div class="topic-head"><h2>${esc(tp.title)}</h2><a class="btn small" href="../?lobby=${encodeURIComponent(lobby.id)}&amp;topic=${encodeURIComponent(tp.id)}">${t.addTopic}</a></div>
-      <p class="blurb">${esc(tp.blurb)}</p>
-      ${tp.why ? `<p class="why"><b>${t.why}</b> ${esc(tp.why)}</p>` : ''}
+      <div class="topic-head"><h2>${lobbyTex(tp.title)}</h2><a class="btn small" href="../?lobby=${encodeURIComponent(lobby.id)}&amp;topic=${encodeURIComponent(tp.id)}">${t.addTopic}</a></div>
+      <p class="blurb">${lobbyTex(tp.blurb)}</p>
+      ${tp.why ? `<p class="why"><b>${t.why}</b> ${lobbyTex(tp.why)}</p>` : ''}
       <div class="strip">${tp.sets.map((ps) => `<a href="#${setAnchor(tp, ps)}" title="${esc(LEVELS[ps.level].about)}"><span class="dot l-${ps.level}"></span>${esc(levelShort(ps.level))}${ps.setNo > 1 ? ' · ' + ps.setNo : ''} <span class="n">${ps.tasks.length}</span></a>`).join('')}</div>
       ${tp.sets.map((ps) => `
         <div class="set" id="${setAnchor(tp, ps)}">
@@ -110,9 +114,9 @@ function render() {
             </article>`).join('')}
         </div>`).join('')}
     </section>`).join('')
-  document.getElementById('covers').innerHTML = (lobby.covers || []).map((c) => `<li><span>${esc(c.item)}</span><span class="to">${c.topics.map((tid) => {
+  document.getElementById('covers').innerHTML = (lobby.covers || []).map((c) => `<li><span>${lobbyTex(coverText(me, c.item))}</span><span class="to">${c.topics.map((tid) => {
     const tp = lobby.topics.find((x) => x.id === tid)
-    return tp ? `<a href="#t-${tp.id}">${esc(tp.title)}</a>` : ''
+    return tp ? `<a href="#t-${tp.id}">${lobbyTex(tp.title)}</a>` : ''
   }).join(', ')}</span></li>`).join('')
   document.getElementById('covers-wrap').classList.toggle('hidden', !(lobby.covers || []).length)
   typeset()

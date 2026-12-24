@@ -523,14 +523,22 @@ html.dq-still .progress-view .pg-more[open] > .pgm-in, html.dq-still .pgw-lane i
 .pgn-lobby .pgn-art i:nth-child(1) { -webkit-mask-image: linear-gradient(100deg, transparent 4%, rgb(0 0 0 / 0.55) 34%, #000 70%); mask-image: linear-gradient(100deg, transparent 4%, rgb(0 0 0 / 0.55) 34%, #000 70%); }
 
 /* A lobby's first visit: three short steps over the lobby, in the lobby's own lit band */
-.lx { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 20px; border: 0; overflow: auto; overscroll-behavior: contain; background: rgb(10 18 32 / 0.34); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
-.lx[open] { display: grid; place-items: center; animation: lx-in 0.32s var(--out) both; }
+.lx { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 20px; border: 0; overflow: auto; overscroll-behavior: contain; background: none; }
+.lx[open] { display: grid; place-items: center; }
+/* the veil over the lobby is a layer of its own: it fades while the card opens and closes (lintro.js) */
+.lx::before { content: ''; position: fixed; z-index: -1; inset: 0; background: rgb(10 18 32 / 0.34); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
 .lx::backdrop { background: none; }
-.lx.lx-out { animation: lx-away 0.22s var(--ease) both; }
-@keyframes lx-in { from { opacity: 0; } }
-@keyframes lx-away { to { opacity: 0; } }
-.lx-card { outline: 0; width: min(460px, 100%); overflow: hidden; border-radius: var(--r-hero); background: var(--panel); color: var(--ink); box-shadow: 0 40px 90px -40px rgb(10 30 70 / 0.55), 0 12px 30px -18px rgb(10 30 70 / 0.35); animation: lx-card 0.5s var(--out) both; }
-@keyframes lx-card { from { transform: translateY(18px) scale(0.97); opacity: 0; } }
+.lx-spot { width: min(460px, 100%); }
+.lx-card { outline: 0; transform-origin: 50% 0; overflow: hidden; border-radius: var(--r-hero); background: var(--panel); color: var(--ink); box-shadow: 0 40px 90px -40px rgb(10 30 70 / 0.55), 0 12px 30px -18px rgb(10 30 70 / 0.35); }
+/* opening: the words rise once there is room for them, and the icon is drawn on the band as it lands */
+.lx.lx-opening:not(.lx-leave) .lx-say > * { animation: lx-rise 0.5s 0.38s var(--out) both; }
+.lx.lx-opening:not(.lx-leave) .lx-say > h2 { animation-delay: 0.42s; }
+.lx.lx-opening:not(.lx-leave) .lx-say > .lx-mid { animation-delay: 0.46s; }
+.lx-opening .lx-draw { animation-delay: 0.34s; }
+@keyframes lx-rise { from { opacity: 0; transform: translateY(12px); } }
+/* closing: the words go first, then the card folds up over them */
+.lx-in { transition: opacity 0.14s var(--ease); }
+.lx-out .lx-in { opacity: 0; }
 :root .lx-card .lx-top.aband.lit { position: relative; height: 172px; margin: 0; padding: 0; border-radius: 0; display: grid; place-items: center; min-height: 0; }
 .lx-tile { position: relative; z-index: 2; width: 88px; height: 88px; display: grid; place-items: center; border-radius: var(--r-card); color: #fff; background: linear-gradient(150deg, rgb(255 255 255 / 0.3), rgb(255 255 255 / 0.08)); box-shadow: 0 18px 34px -16px rgb(0 10 40 / 0.6); }
 .lx-tile svg { width: 58px; height: 58px; }

@@ -187,7 +187,7 @@ body.doc-open #answer-host.dq-stack > .dq-source { --ink: var(--paper-ink); --in
 .doc-rail { display: none; }
 /* the list scrolls, so nothing in the panel gives way: the filter field was pressed flat between long lists */
 .doc-rail > * { flex: none; }
-body.doc-open #results > :not(#doc-rail) { display: none !important; }
+body.doc-open #results > :not(#doc-rail, #deck-rail) { display: none !important; }
 body.doc-open .doc-rail { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 16px; overflow-y: auto; }
 .dr-head { display: flex; align-items: center; gap: 12px; }
 .dr-head h2 { flex: 1; margin: 0; font-size: 15px; font-weight: 600; }

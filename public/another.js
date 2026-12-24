@@ -96,8 +96,8 @@ export function createAnother(deps) {
   }
   const askText = (tries) => `<h2>A quicker way exists. Can you think of it?</h2><p class="rv-sub">Your answer keeps its points whatever you do here.</p>
     <div class="aw-acts"><button type="button" class="lit-pill aw-main" data-aw="try">${tries ? 'Go on with another way' : 'Try another way'}</button><button type="button" class="lit-pill" data-aw="hint">Give me a hint</button><button type="button" class="lit-pill" data-aw="later">Not now</button></div>`
-  const hintText = (way, tries, tutor) => `<p class="aw-eye">Hint</p><h2 class="aw-hint"${way.hint ? ' translate="no"' : ''}>${way.hint ? rich(way.hint.text) : 'No hint is ready for this one. Desqlab AI can talk it through with you.'}</h2>
-    <div class="aw-acts"><button type="button" class="lit-pill aw-main" data-aw="try">${tries ? 'Go on with another way' : 'Try another way'}</button>${tutor ? '<button type="button" class="lit-pill" data-aw="tutor">Talk it through with Desqlab AI</button>' : ''}</div>`
+  const hintText = (way, tries, tutor) => `<p class="aw-eye">Hint</p><h2 class="aw-hint"${way.hint ? ' translate="no"' : ''}>${way.hint ? rich(way.hint.text) : 'No hint is ready for this one. Desq AI can talk it through with you.'}</h2>
+    <div class="aw-acts"><button type="button" class="lit-pill aw-main" data-aw="try">${tries ? 'Go on with another way' : 'Try another way'}</button>${tutor ? '<button type="button" class="lit-pill" data-aw="tutor">Talk it through with Desq AI</button>' : ''}</div>`
   const pic = (way) => {
     const svg = pictureSvg(way.hint?.picture, esc)
     return svg ? `<div class="aw-pic">${svg}</div>` : lines(way)

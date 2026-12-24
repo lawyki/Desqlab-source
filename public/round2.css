@@ -372,6 +372,7 @@ kbd { border: 0; background: var(--hover); box-shadow: none; }
 .pd i { width: 6px; height: 6px; border-radius: 50%; corner-shape: round; background: var(--track); }
 .pd i.on { background: var(--ok); }
 .tside { display: flex; flex-direction: column; gap: 16px; }
+.tact { display: flex; flex-direction: column; gap: 8px; }
 .tact .btn { width: 100%; min-height: 40px; }
 .tnav { padding: 16px 8px 8px; }
 .tnav .eyebrow { padding: 0 8px 8px; }

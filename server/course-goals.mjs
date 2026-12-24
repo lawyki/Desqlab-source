@@ -1,4 +1,4 @@
-// What each national course wants the student to learn, and how far it goes. Desqlab AI (server/tutor.mjs) teaches by it.
+// What each national course wants the student to learn, and how far it goes. Desq AI (server/tutor.mjs) teaches by it.
 // goal: the aims of the course in the national core curriculum for upper secondary education (LOPS 2019, Finnish
 // National Agency for Education, eperusteet.opintopolku.fi/#/fi/lukiokoulutus/6828810), shortened in our own words.
 // level: how far to go, and what belongs to a later course. The second half is our own reading of the same contents.

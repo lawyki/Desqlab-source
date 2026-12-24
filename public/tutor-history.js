@@ -1,4 +1,4 @@
-// The conversations with Desqlab AI: kept in this browser only (localStorage), and sorted by themselves. Each one goes
+// The conversations with Desq AI: kept in this browser only (localStorage), and sorted by themselves. Each one goes
 // under the course or the lobby it was about, and the rest under "Miscellaneous". Nothing is asked from a model for
 // it: the open task says it best, then the words, then the course that was chosen. Tested in Node.
 import { COURSES, courseOf } from './courses.js'

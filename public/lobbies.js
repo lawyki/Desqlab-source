@@ -20,6 +20,9 @@ export const LEVELS = {
 }
 // the level's own name, shown beside its cap on chips, bands and set heads (levels are never shown as a bare dot)
 export const LEVEL_NAME = { 1: 'Book level', 2: 'Matriculation', pink: 'Beyond the book', m: 'Mechanical', m2: 'Mechanical, hard' }
+// the page's own choice (public/profile.js): the word for level II without the Finnish matriculation exam. Never called
+// on a server, where one process serves everybody.
+export const nameLevels = (national) => (LEVEL_NAME[2] = national ? 'Matriculation' : 'Exam level')
 export const levelName = (l) => LEVEL_NAME[String(l)] || String(l)
 export const isLevel = (l) => LEVEL_ORDER.includes(String(l))
 export const levelRank = (l) => LEVEL_ORDER.indexOf(String(l))

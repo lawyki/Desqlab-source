@@ -1,4 +1,4 @@
-// What a reply of Desqlab AI is made of. The tutor never sends a page of text: it sends a few small parts, each with
+// What a reply of Desq AI is made of. The tutor never sends a page of text: it sends a few small parts, each with
 // its own look (public/tutor.js draws them), as a grading does. Shared by the server, which asks the model for these
 // shapes and checks what comes back (server/tutor.mjs), and by the page. No DOM: tested in Node.
 //
@@ -10,9 +10,14 @@
 //   spot     where the reply is in the task that is open ("Part a of your task"); that part of the page lights up
 //   typo     a slip in the spelling of a word, as a quiet line under the reply: never a card, and never about maths
 //   graph    one to three functions of x, drawn in the chat
+//   area     the area between a curve and the axis, or between two curves, above and below in two colours; or as bars
+//            that close in on it (public/tutor-area.js). No number is shown
+//   shift    an antiderivative that a slider moves up and down by its constant C, with the slope that stays the same
+//   solid    a curve that turns around the x-axis into a solid, with a slice to move (public/tutor-solid.js)
 //   roots    a quadratic over the complex plane, to turn and lift: why there are no real roots, and where they are
 //   visual   a function of z for the Visualizers, opened from a card
 //   howto    how something is done in Desq, in short steps
+//   tour     a part of Desq shown on the page itself, one thing at a time (tutor-tour.js)
 //   go       a place in Desq; open: true takes the student there at once (they asked to go)
 //   task     one of the student's own tasks, to open
 //   sheet    the formula sheet, searched for a word
@@ -23,6 +28,7 @@
 //            say yes; what they said stays on the card (chosen), so the tutor knows it too
 //   next     one or two short things the student may want to say next, as buttons under the reply; always last
 import { COURSES } from './courses.js'
+import { TOUR_IDS } from './tutor-tour.js'
 
 const str = { type: 'string' }
 const num = { type: 'number' }
@@ -33,7 +39,7 @@ const shape = (kind, props) => ({
   additionalProperties: false,
 })
 
-export const PLACES = ['today', 'lobbies', 'review', 'progress', 'exams', 'visualizers', 'connections', 'settings', 'trash', 'help']
+export const PLACES = ['today', 'lobbies', 'review', 'progress', 'exams', 'visualizers', 'connections', 'settings', 'trash', 'help', 'assembly']
 // the one control a place can light up, so "press Connect" also shows where
 export const POINTS = ['none', 'drive', 'claude']
 export const VIZ = ['planes', 'phase']
@@ -46,6 +52,8 @@ export const SETTINGS = {
 
 export const COURSE_IDS = COURSES.map((c) => c.id)
 
+const fits = (from, to) => Number.isFinite(from) && Number.isFinite(to) && to - from >= 1e-4 && to - from <= 1e4
+
 export const PART_SCHEMA = {
   anyOf: [
     shape('text', { text: str }),
@@ -54,11 +62,15 @@ export const PART_SCHEMA = {
     shape('rule', { title: str, latex: str, note: str }),
     shape('look', { tone: { type: 'string', enum: ['recheck', 'good'] }, lines: { type: 'array', items: { type: 'object', properties: { quote: str, note: str }, required: ['quote', 'note'], additionalProperties: false } } }),
     shape('graph', { formulas: { type: 'array', items: str }, from: num, to: num, note: str }),
+    shape('area', { formula: str, minus: str, from: num, to: num, show: { type: 'string', enum: ['area', 'bars'] }, note: str }),
+    shape('shift', { formula: str, from: num, to: num, note: str }),
+    shape('solid', { formula: str, from: num, to: num, note: str }),
     shape('spot', { label: str }),
     shape('typo', { wrong: str, right: str }),
     shape('roots', { a: num, b: num, c: num, note: str }),
     shape('visual', { tab: { type: 'string', enum: VIZ }, formula: str, note: str }),
     shape('howto', { title: str, steps: { type: 'array', items: str } }),
+    shape('tour', { of: { type: 'string', enum: TOUR_IDS } }),
     shape('go', { place: { type: 'string', enum: PLACES }, point: { type: 'string', enum: POINTS }, open: { type: 'boolean' } }),
     shape('task', { id: str, note: str }),
     shape('sheet', { search: str }),
@@ -102,11 +114,25 @@ export function cleanPart(p, { taskIds = null } = {}) {
     const lines = (Array.isArray(p.lines) ? p.lines : [p]).map((x) => ({ quote: cut(x?.quote, 500), note: cut(x?.note, 400) })).filter((x) => x.quote).slice(0, MAX_LINES)
     return lines.length ? { kind: k, tone: p.tone === 'good' ? 'good' : 'recheck', lines } : null
   }
-  if (k === 'graph') {
-    const formulas = list(p.formulas, 3, 200)
+  if (k === 'area') {
+    // the limits belong to the question: a picture with other ones would be wrong
+    const [from, to] = [p.from, p.to].map(Number)
+    const formula = cut(p.formula, 200)
+    if (!formula || !fits(from, to)) return null
+    const minus = cut(p.minus, 200)
+    return { kind: k, formula, minus, from, to, show: p.show === 'bars' && !minus ? 'bars' : 'area', note: cut(p.note, 300) }
+  }
+  if (k === 'solid') {
+    const [from, to] = [p.from, p.to].map(Number)
+    const formula = cut(p.formula, 200)
+    return formula && fits(from, to) ? { kind: k, formula, from, to, note: cut(p.note, 300) } : null
+  }
+  if (k === 'graph' || k === 'shift') {
+    const formulas = list(k === 'shift' ? [p.formula] : p.formulas, 3, 200)
     let from = Number(p.from)
     let to = Number(p.to)
-    if (!Number.isFinite(from) || !Number.isFinite(to) || from >= to || to - from > 1e4 || to - from < 1e-4) [from, to] = [-5, 5]
+    if (!fits(from, to)) [from, to] = [-5, 5]
+    if (k === 'shift') return formulas.length ? { kind: k, formula: formulas[0], from, to, note: cut(p.note, 300) } : null
     return formulas.length ? { kind: k, formulas, from, to, note: cut(p.note, 300) } : null
   }
   if (k === 'spot') {
@@ -133,6 +159,7 @@ export function cleanPart(p, { taskIds = null } = {}) {
     const steps = list(p.steps, 5, 240)
     return steps.length ? { kind: k, title: cut(p.title, 80), steps } : null
   }
+  if (k === 'tour') return TOUR_IDS.includes(p.of) ? { kind: k, of: p.of, ...(p.seen === true ? { seen: true } : {}) } : null
   if (k === 'go') return PLACES.includes(p.place) ? { kind: k, place: p.place, point: POINTS.includes(p.point) ? p.point : 'none', open: p.open === true } : null
   if (k === 'task') {
     const id = cut(p.id, 80)

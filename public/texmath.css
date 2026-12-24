@@ -1,0 +1,21 @@
+@font-face { font-family: 'Desq TeX'; font-style: normal; font-weight: 400; font-display: swap; src: url(fonts/tex-main.woff2) format('woff2'); }
+@font-face { font-family: 'Desq TeX'; font-style: italic; font-weight: 400; font-display: swap; src: url(fonts/tex-italic.woff2) format('woff2'); }
+:root { --tex: 'Desq TeX', 'STIX Two Text', Georgia, serif; }
+
+/* ================================================================ typeset mathematics in running text (texmath.js)
+   The letters of the formula pictures, a little larger than the words (TeX letters are small for their size), and
+   never taller than the line they stand in. */
+.mx { font-family: var(--tex); font-size: 1.17em; font-weight: 400; font-style: normal; letter-spacing: 0; line-height: 0; white-space: nowrap; font-variant-numeric: normal; }
+.mx .mx { font-size: 1em; }
+.mx i { font-family: inherit; font-size: inherit; font-weight: 400; font-style: italic; color: inherit; }
+.mx-p, .mx-b { position: relative; font-size: 0.7em; margin-left: 0.05em; }
+.mx-p { top: -0.52em; }
+.mx-b { top: 0.24em; }
+.mx-f { display: inline-flex; flex-direction: column; align-items: stretch; vertical-align: middle; margin: -0.2em 0.06em; line-height: 1; text-align: center; }
+.mx-f > span { font-size: 0.7em; line-height: 1.02; padding: 0 0.12em; }
+.mx-f > span + span { box-shadow: inset 0 1px 0 currentColor; padding-top: 1px; }
+.mx-r > span, .mx-o { position: relative; }
+.mx-r > span::before, .mx-o::before { content: ''; position: absolute; left: 0; right: 0; top: 0.09em; border-top: 0.055em solid currentColor; }
+.mx-o.low::before { top: 0.3em; }
+.mx-t { font-size: 1.5em; vertical-align: -0.12em; }
+.mx-w { font-family: var(--font); font-size: 0.855em; }

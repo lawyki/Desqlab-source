@@ -19,6 +19,7 @@ import { dedupeKey, originSetKey, cleanOrigin } from '../public/origins.js'
 import * as DriveToken from './drivetoken.mjs'
 import * as Session from './session.mjs'
 import * as Microsoft from './microsoft.mjs'
+import * as LinkPreview from './linkpreview.mjs'
 import { driveClient, syncPass } from '../public/drivesync.js'
 import { FIELDS as VERSION_FIELDS, KEY_RE, isFork, keyToIso, planSave, pruneKeys } from '../public/versions.js'
 import { searchDoc } from '../public/search.js'
@@ -40,10 +41,13 @@ import { WAYS as WAY_RECORDS, publicWay } from '../public/methods.js'
 import { tutorReply, readRequest as readTutorRequest, TutorError, EXAM_CLOSED as TUTOR_EXAM, BODY_MAX as TUTOR_BODY_MAX } from '../server/tutor.mjs'
 import { render as renderFigure } from '../public/figure.js'
 import * as Typeset from '../public/typeset.js'
+import { cleanDeck } from '../public/slides.js'
 import { clientKey, crossSiteWrite, staticCacheControl, gradeTooLarge, withoutTestSettings, plainPath, limitedBody, TooLarge } from './guard.mjs'
 import * as Human from './human.mjs'
+import * as Account from './account.mjs'
 import * as Connector from './connector.mjs'
 import * as Calendar from './calendar.mjs'
+import { formulaFile } from './lobbyformulas.mjs'
 import { USED, countUnder, takeOne, takeShared, cleanUp } from './housekeeping.mjs'
 
 export class DesqCompute extends Container {
@@ -149,6 +153,20 @@ async function underMathLimit(env, request, weight = 1) {
     return true
   }
 }
+
+// a formula of the ready-made lobbies: drawn when the site was built, so it never waits for the container
+async function readyFormula(env, latex) {
+  if (!env.ASSETS || !latex) return null
+  try {
+    const res = await env.ASSETS.fetch(new Request(`https://desq.assets/${await formulaFile(latex)}`))
+    return res.ok ? res : null
+  } catch {
+    return null
+  }
+}
+// The container sleeps after a quiet while and takes seconds to wake, and MathJax two more to start. Somebody who
+// opens the app will soon want a formula of their own, so it is woken then, with a formula everybody has.
+const wakeFormulas = (env, ctx) => ctx?.waitUntil?.(Promise.resolve().then(() => compute(env).fetch(new Request('https://desq.compute/math.svg?latex=x'))).catch(() => {}))
 
 // ---------------------------------------------------------------- the address: www.desqlab.com
 // Desq lives at www.desqlab.com (the owner's choice, 2026-12-20). The addresses it had before, desqlab.com and
@@ -663,7 +681,7 @@ async function callCompute(env, path, body) {
   return data
 }
 
-const EDITABLE = ['title', 'subject', 'source', 'maxPoints', 'promptHtml', 'promptHtmlFi', 'guidelines', 'answerHtml', 'answerText', 'parts', 'gradingMode', 'packRef', 'skills', 'originKind', 'help', 'moveOn', 'doc']
+const EDITABLE = ['title', 'subject', 'source', 'maxPoints', 'promptHtml', 'promptHtmlFi', 'guidelines', 'answerHtml', 'answerText', 'parts', 'gradingMode', 'packRef', 'skills', 'originKind', 'help', 'moveOn', 'doc', 'deck']
 
 // The English (promptHtml) and Finnish (promptHtmlFi) statements are "in sync" when
 // promptFiSourceHash = sha256(promptHtml) and promptFiHash = sha256(promptHtmlFi): then neither is translated again.
@@ -714,7 +732,7 @@ async function underDailyLimit(env, kind, limit) {
   return got.ok
 }
 
-// ---------------------------------------------------------------- Desqlab AI (server/tutor.mjs)
+// ---------------------------------------------------------------- Desq AI (server/tutor.mjs)
 // Its own key when there is one (TUTOR_API_KEY), so what the tutor spends is seen and capped by itself.
 const tutorKey = (env) => env.TUTOR_API_KEY || env.ANTHROPIC_API_KEY || (env.DEV_ANTHROPIC_URL ? 'dev' : '')
 // who has it: the owner at first; TUTOR=all everyone signed in, within the limits below; TUTOR=off nobody
@@ -779,7 +797,7 @@ async function lookForWays(env, now) {
 }
 
 async function tutorApi(request, env, later) {
-  if (!tutorOpen(env, env.isOwner)) return json({ error: 'Desqlab AI is not open for this account yet.' }, 403)
+  if (!tutorOpen(env, env.isOwner)) return json({ error: 'Desq AI is not open for this account yet.' }, 403)
   const text = await request.text()
   if (text.length > TUTOR_BODY_MAX) return json({ error: 'That is too long to send at once.' }, 413)
   let body = null
@@ -795,13 +813,13 @@ async function tutorApi(request, env, later) {
   const human = await guestNeedsPass(env, request)
   if (human) return human
   const limit = Number(env.GUEST_TUTOR_PER_DAY || 30)
-  if (!(await underDailyLimit(env, 'tutor', limit))) return json({ error: `That was today's last message (${limit} a day). Desqlab AI is back tomorrow.` }, 429)
+  if (!(await underDailyLimit(env, 'tutor', limit))) return json({ error: `That was today's last message (${limit} a day). Desq AI is back tomorrow.` }, 429)
   // one JSON object per line: what it is doing as it happens, then the reply
   const { readable, writable } = new TransformStream()
   const out = writable.getWriter()
   const say = (o) => out.write(new TextEncoder().encode(JSON.stringify(o) + '\n')).catch(() => {})
   const work = tutorReply({ request: body, apiKey: tutorKey(env), baseUrl: env.DEV_ANTHROPIC_URL, model: env.TUTOR_MODEL, guardModel: env.TUTOR_GUARD_MODEL, onStage: (stage) => say({ stage }) })
-    .then((r) => say({ parts: r.parts }), (e) => say({ error: e instanceof TutorError ? e.message : 'Desqlab AI could not answer. Try again.' }))
+    .then((r) => say({ parts: r.parts }), (e) => say({ error: e instanceof TutorError ? e.message : 'Desq AI could not answer. Try again.' }))
     .finally(() => out.close().catch(() => {}))
   later?.(work)
   return new Response(readable, { headers: { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' } })
@@ -811,7 +829,7 @@ async function tutorApi(request, env, later) {
 // The notebook itself then lives in the visitor's browser; the Worker only checks steps and grades
 // (FREE_GRADES_PER_DAY a day per visitor, counted by IP address, default 6).
 // what a visitor may send at once: a step check or a Lean request is text, a grading can carry pasted pictures
-const PUBLIC_MAX = { '/api/public/typeset': 16 * 1024 * 1024, '/api/public/compile': 16 * 1024 * 1024, '/api/public/check': 512 * 1024, '/api/public/lean': 1024 * 1024, '/api/public/grade': 12 * 1024 * 1024, '/api/public/human': 16 * 1024 }
+const PUBLIC_MAX = { '/api/public/typeset': 16 * 1024 * 1024, '/api/public/compile': 16 * 1024 * 1024, '/api/public/slides': 1024 * 1024, '/api/public/check': 512 * 1024, '/api/public/lean': 1024 * 1024, '/api/public/grade': 12 * 1024 * 1024, '/api/public/human': 16 * 1024 }
 const TOO_MANY = 'Too many requests at once. Wait a minute and try again.'
 const shortItems = (list, n) => (Array.isArray(list) ? list.slice(0, n) : []).filter((i) => i && typeof i === 'object').map((i) => (i.kind === 'math' || i.kind === 'text' ? { ...i, value: String(i.value ?? '').slice(0, 4000) } : i))
 
@@ -829,7 +847,7 @@ async function handlePublic(path, request, env) {
   } catch {}
   // a grading or a Lean run costs far more than a step check, so it counts for more of the minute's allowance
   const heavy = path === '/api/public/grade' || path === '/api/public/typeset' || (path === '/api/public/lean' && (body.action === 'statement' || body.action === 'run'))
-  const more = heavy ? 11 : path === '/api/public/compile' ? 2 : 0
+  const more = heavy ? 11 : path === '/api/public/compile' ? 2 : path === '/api/public/slides' ? slidesCost(body) - 1 : 0
   if (more && !(await underRateLimit(env, request, more))) return json({ error: TOO_MANY }, 429)
   // a person, not a script (cloud/human.mjs): the visitor's Turnstile token becomes a pass for a few hours
   if (path === '/api/public/human') {
@@ -896,6 +914,7 @@ async function handlePublic(path, request, env) {
     })
     return json({ latex: out.latex, model: out.model, at: new Date().toISOString(), compiled: out.compiled, freeLeft: free.left })
   }
+  if (path === '/api/public/slides') return slidesRoute(env, body)
   if (path === '/api/public/compile') return compileRoute(env, body, async (latex) => sentPictures(body.pictures, latex))
   // Lean (part C) without signing in: the browser keeps the task and its Lean statement; each formalisation and each
   // run counts as one of the day's free gradings
@@ -1012,6 +1031,21 @@ async function compileRoute(env, body, pictures) {
   // a LaTeX error is an answer, not a failure of the request: { ok: false, error, log }
   if (why) return json({ ok: false, error: why })
   return json(await callCompute(env, '/internal/compile', { latex, pictures: await pictures(latex) }))
+}
+
+// Slides (public/slides.js): a pasted deck, or one slide of it, compiled in the container. No Claude, only time: a
+// whole deck counts for more of the minute's allowance than the one slide that is being written.
+const slidesCost = (body) => (Number.isInteger(body?.only) ? 3 : 8)
+async function slidesRoute(env, body) {
+  const deck = cleanDeck({ tex: body?.tex, look: body?.look })
+  if (!deck) return json({ ok: false, error: 'There are no slides in this LaTeX.' })
+  try {
+    return json(await callCompute(env, '/internal/slides', { ...deck, only: Number.isInteger(body.only) ? body.only : undefined, handout: body.handout === true, pages: body.pages !== false }))
+  } catch (e) {
+    // for some minutes after a deploy the container before this one still answers, and it knows no slides
+    if (/compute 404/.test(String(e?.message))) return json({ error: 'Desq is being updated. Try again in a few minutes.' }, 503)
+    throw e
+  }
 }
 
 // The pictures of a stored task that a LaTeX body asks for (\dqpicture{N}): pasted images from R2 (images/<name>)
@@ -1431,6 +1465,11 @@ async function handleData(path, request, env, ctx) {
     if (saved.missing) return json({ error: 'not found' }, 404)
     if (saved.response) return saved.response
     return json({ typeset })
+  }
+  if (path === '/api/slides/compile' && method === 'POST') {
+    const body = await request.json().catch(() => ({}))
+    if (!env.isOwner && !(await underRateLimit(env, request, slidesCost(body)))) return json({ error: 'Too many compiles at once. Wait a moment.' }, 429)
+    return slidesRoute(env, body)
   }
   // compiling costs no Claude, only the container's time: a few a minute for anyone but the owner
   if (path === '/api/typeset/compile' && method === 'POST') {
@@ -2054,6 +2093,20 @@ function secure(res) {
   return out
 }
 
+// the public lobbies (lobby-data/index.json), or none when it cannot be read
+async function publicCatalog(request, env) {
+  try {
+    const u = new URL(request.url)
+    u.pathname = '/lobby-data/index.json'
+    u.search = ''
+    const res = env.ASSETS ? await env.ASSETS.fetch(new Request(u)) : null
+    const list = res?.ok ? await res.json() : []
+    return Array.isArray(list) ? list : []
+  } catch {
+    return []
+  }
+}
+
 async function route(request, env, ctx) {
   const url = new URL(request.url)
   let path = url.pathname
@@ -2084,6 +2137,7 @@ async function route(request, env, ctx) {
       identify: () => identify(request, env, ctx),
       prefixFor: (email) => prefixFor(email, env),
       notebook: (prefix) => connectorNotebook(env, prefix, ctx),
+      hasNotebook: (prefix) => Account.hasNotebook({ DATA: scoped(env.DATA, prefix), isOwner: prefix === '', userPrefix: prefix }),
       underRateLimit: (weight, key) => underRateLimit(env, request, weight, key),
     })
   }
@@ -2119,13 +2173,7 @@ async function route(request, env, ctx) {
   if ((path === '/robots.txt' || path === '/sitemap.xml') && request.method === 'GET') {
     if (url.host !== mv.host && mv.live && (mv.old.includes(url.host))) return Response.redirect(mv.origin + path, 301)
     if (path === '/robots.txt') return new Response(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /images/\nDisallow: /handoff\nDisallow: /signin/\n\nSitemap: ${mv.origin}/sitemap.xml\n`, { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=3600' } })
-    let ids = []
-    try {
-      const u = new URL(request.url)
-      u.pathname = '/lobby-data/index.json'
-      const res = env.ASSETS ? await env.ASSETS.fetch(new Request(u)) : null
-      if (res?.ok) ids = (await res.json()).map((l) => String(l?.id || '')).filter((id) => /^[a-z0-9-]+$/.test(id))
-    } catch {}
+    const ids = (await publicCatalog(request, env)).map((l) => String(l?.id || '')).filter((id) => /^[a-z0-9-]+$/.test(id))
     const locs = ['/', '/lobbies', ...ids.map((id) => `/lobby/${id}`), '/about', '/privacy', '/terms']
     const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${locs.map((l) => `  <url><loc>${mv.origin}${l}</loc></url>`).join('\n')}\n</urlset>\n`
     return new Response(xml, { headers: { 'content-type': 'application/xml; charset=utf-8', 'cache-control': 'public, max-age=3600' } })
@@ -2189,7 +2237,10 @@ async function route(request, env, ctx) {
     const to = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null
     if (to) res = await env.ASSETS.fetch(new Request(new URL(to, u), request))
     if (res.status !== 200) return res
-    const html = (await res.text()).replace('<head>', `<head>\n  <base href="${base}/" />`)
+    // what a chat shows for the link (cloud/linkpreview.mjs)
+    const catalog = LinkPreview.mayName(path) ? await publicCatalog(request, env) : []
+    const card = LinkPreview.previewTags(LinkPreview.previewOf(path, catalog), mv.origin, path || '/')
+    const html = (await res.text()).replace('<head>', () => `<head>\n  <base href="${base}/" />\n${card}`)
     const out = new Response(request.method === 'HEAD' ? null : html, res)
     out.headers.delete('content-length')
     return out
@@ -2201,7 +2252,7 @@ async function route(request, env, ctx) {
   // the stored notebook (/api/*, pasted images) needs an identity
   const needsIdentity = path.startsWith('/api/') || path.startsWith('/images/')
   // planned lobbies in full are the owner's (/api/planned-lobby/<id>), never served as files
-  if (path.startsWith('/lobby-data/planned/')) return new Response('Not found', { status: 404 })
+  if (path.startsWith('/lobby-data/planned/') || path.startsWith('/formula-svg/')) return new Response('Not found', { status: 404 })
   if (!needsIdentity && env.ASSETS && request.method === 'GET') {
     const u = new URL(request.url)
     u.pathname = path === '' ? '/' : path
@@ -2247,6 +2298,14 @@ async function route(request, env, ctx) {
     const cacheKey = drawn + '&edge=2'
     const hit = cache ? await cache.match(cacheKey).catch(() => null) : null
     if (hit) return hit
+    const ready = await readyFormula(env, latex)
+    if (ready) {
+      const out = new Response(request.method === 'HEAD' ? null : ready.body, {
+        headers: { 'content-type': 'image/svg+xml; charset=utf-8', 'cache-control': 'public, max-age=31536000, immutable', 'content-security-policy': SVG_CSP },
+      })
+      if (cache && ctx?.waitUntil) ctx.waitUntil(cache.put(cacheKey, out.clone()).catch(() => {}))
+      return out
+    }
     // A formula not drawn before costs the container work, and anyone can ask for one: a formula of a sane length
     // only, and so many new ones a minute for each address (underMathLimit). Past that the answer is the formula's
     // own text, as when the renderer is away, so a page never shows a broken image and the real one follows later.
@@ -2321,12 +2380,14 @@ async function route(request, env, ctx) {
   }
 
   if (path === '/api/config') {
+    wakeFormulas(env, ctx)
     const res = json({
       ...common,
       user: who.shown || email,
       account: email, // which notebook this is: two accounts can show the same address
       signedInBy: who.by || 'google',
       isOwner,
+      ...(await Account.accountConfig(scopedEnv)), // profile, newAccount: signed in, but no notebook made yet
       canTranslate: isOwner && Boolean(env.ANTHROPIC_API_KEY),
       canGroupTopics: Boolean(env.ANTHROPIC_API_KEY || env.DEV_ANTHROPIC_URL),
       signedInWith: who.via,
@@ -2345,12 +2406,17 @@ async function route(request, env, ctx) {
   }
 
   try {
-    if (path === '/api/connector' || path.startsWith('/api/connector/')) return await Connector.connectorApi(path, request, env, mv.origin, prefix)
     if (!['GET', 'HEAD'].includes(request.method)) {
       // far more than a person or their Drive sync writes; without it one free account could write without end
       if (!isOwner && !(await underWriteLimit(env, prefix))) return json({ error: TOO_MANY }, 429)
       request = await limitedBody(request, path === '/api/import' ? IMPORT_BODY_MAX : BODY_MAX)
     }
+    if (path === '/api/account') {
+      return await Account.accountApi(request, scopedEnv, { needsPass: () => guestNeedsPass(scopedEnv, request), address: (await sha256hex('desq-new-account:' + clientKey(request))).slice(0, 24) })
+    }
+    // signed in, but the notebook is not made yet (cloud/account.mjs): there is nothing to read, and nothing is stored
+    if (!(await Account.hasNotebook(scopedEnv))) return json(Account.NO_ACCOUNT, 403)
+    if (path === '/api/connector' || path.startsWith('/api/connector/')) return await Connector.connectorApi(path, request, env, mv.origin, prefix)
     if (path === '/api/calendar' || path.startsWith('/api/calendar/')) return await Calendar.calendarApi(path, request, scopedEnv, mv.origin)
     if (path === '/api/exam-days' || path.startsWith('/api/exam-days/')) return await Calendar.examDaysApi(path, request, scopedEnv)
     const res = await handleData(path, request, scopedEnv, ctx)

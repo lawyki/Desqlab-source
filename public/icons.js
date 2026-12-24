@@ -27,6 +27,7 @@ export const ICONS = {
   plug: '<path d="M6 2.5v3M10 2.5v3M4.5 5.5h7v2a3.5 3.5 0 0 1-7 0zM8 11v2.5"/>',
   sliders: '<path d="M2.5 4.5h6.5M12 4.5h1.5M2.5 11.5H4M7 11.5h6.5"/><circle cx="10.5" cy="4.5" r="1.5"/><circle cx="5.5" cy="11.5" r="1.5"/>',
   sort: '<path d="M4.5 3v10M2.5 11l2 2 2-2M9 4h4.5M9 7h3.5M9 10h2.5"/>',
+  share: '<path d="M8 9.5v-7M5 5.5l3-3 3 3M5 7.5H3.5v6h9v-6H11"/>',
   download: '<path d="M8 2.5v8M5 7.5l3 3 3-3M3 13.5h10"/>',
   steps: '<path d="M3 4.5h1.2M3 8h1.2M3 11.5h1.2M6.5 4.5h6.5M6.5 8h6.5M6.5 11.5h4"/>',
   check: '<circle cx="8" cy="8" r="5.5"/><path d="m5.5 8.2 1.8 1.8 3.2-3.6"/>',

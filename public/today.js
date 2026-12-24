@@ -1,11 +1,11 @@
 // Today, the home of a signed-in notebook: the Visualizers window (the third card of the plan, after Continue and
 // Review) and the light that follows the pointer over the cards.
 //
-// The window is a quick selector: one tile per visualizer, each with a small live picture drawn here with cplx.js
-// (the same colours as the visualizer itself), opening it at once. The pictures are drawn once per theme and kept.
-// A visualizer that is not in this build yet is marked off and gets no tile.
+// The window is a quick selector: one tile per visualizer, each with a small live picture drawn here in the
+// visualizer's own colours, opening it at once. The pictures are drawn once per theme and kept.
+// A visualizer that is not in this build yet is marked off and gets no tile. src: what the visualizer opens with.
 
-import * as C from './cplx.js'
+import * as S from './sequence.js'
 import { LENS_MARK } from './lens.js'
 import { richTag } from './texmath.js'
 
@@ -14,7 +14,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 export const VIZ_TILES = [
   { tab: 'planes', title: 'Two planes', line: 'A grid carried from $z$ to $w$', f: 'z^2' },
   { tab: 'iter', title: 'Iterations and fractals', short: 'Fractals', line: '$z^2 + c$, again and again', f: 'z^2 + c' },
-  { tab: 'phase', title: 'Phase portrait', line: 'Colour by the direction of $f(z)$', f: '(z^2 - 1)/(z^2 + 1)' },
+  { tab: 'seq', src: 'logistic', title: 'Logistic map', line: '$r x (1 - x)$, from order to chaos' },
 ]
 
 // the visualizers this build has
@@ -26,7 +26,7 @@ export function vizTiles() {
 export function vizWindowHtml(tiles) {
   const cells = tiles
     .map(
-      (t) => `<button type="button" class="vz-tile" data-viz-open="${esc(t.tab)}"><span class="vz-pic" data-pic="${esc(t.tab)}" aria-hidden="true"><canvas width="1" height="1"></canvas></span><span class="vz-t">${esc(t.short || t.title)}</span>${richTag(t.line, 'span', 'class="vz-l"')}</button>`,
+      (t) => `<button type="button" class="vz-tile" data-viz-open="${esc(t.tab)}"${t.src ? ` data-viz-src="${esc(t.src)}"` : ''}><span class="vz-pic" data-pic="${esc(t.tab)}" aria-hidden="true"><canvas width="1" height="1"></canvas></span><span class="vz-t">${esc(t.short || t.title)}</span>${richTag(t.line, 'span', 'class="vz-l"')}</button>`,
     )
     .join('')
   return `<section class="quest vizwin a-none" aria-labelledby="vz-k"><span class="k" id="vz-k">Visualizers</span><div class="vz-row" style="--n: ${tiles.length}">${cells}</div><div class="vz-foot"><a class="go vz-all" href="#visualizers">All visualizers →</a><button type="button" class="vz-lens" data-lens-open="phase" title="Lens: a small visualizer that floats over the page">${LENS_MARK}Lens</button></div></section>`
@@ -39,29 +39,53 @@ function theme(el) {
   const v = (n, f) => cs.getPropertyValue(n).trim() || f
   return { dark: document.documentElement.dataset.theme === 'dark', accent: v('--accent', '#025da1'), second: v('--viz-2', '#c58a00'), ink: v('--ink', '#0d1721'), panel: v('--panel', '#fff'), muted: v('--muted', '#56626e') }
 }
-const luts = {}
-function phasePic(w, h, col) {
+const hexRgb = (hex, f) => {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex)
+  return m ? [1, 2, 3].map((i) => parseInt(m[i], 16)) : f
+}
+// the bifurcation picture of the logistic map: one line that splits in two, four, eight and falls into chaos. Order is
+// drawn in the accent, the dense edges of the chaos in amber, over a soft light of the same.
+function seqPic(w, h, col) {
   const cv = document.createElement('canvas')
   cv.width = w
   cv.height = h
   const ctx = cv.getContext('2d')
-  const fn = C.compile(C.parse(VIZ_TILES.find((t) => t.tab === 'phase').f))
-  const r = 2.1
-  const n = w * h
-  const xs = new Float64Array(n)
-  const ys = new Float64Array(n)
-  for (let j = 0; j < h; j++) {
-    for (let i = 0; i < w; i++) {
-      xs[j * w + i] = ((i + 0.5) / w - 0.5) * 2 * r * (w / h)
-      ys[j * w + i] = -((j + 0.5) / h - 0.5) * 2 * r
+  const T = S.TEMPLATES.find((t) => t.id === 'logistic')
+  const k = 2 // drawn at twice the size and brought down: fine lines without steps
+  const keep = 1600 // enough passes that the chaos reads as shades, not as noise
+  const W = w * k
+  const H = h * k
+  const hits = S.bifurcation(S.readMap(T.src).fn, { rr: [2.75, 4], xr: [-0.04, 1.04] }, W, H, { warm: 400, keep })
+  const big = document.createElement('canvas')
+  big.width = W
+  big.height = H
+  const img = new ImageData(W, H)
+  const cool = hexRgb(col.accent, [2, 93, 161])
+  const warm = hexRgb(col.second, [197, 138, 0])
+  for (let i = 0; i < W; i++) {
+    let rows = 0 // how many places this r is spread over: few in order, many in chaos
+    for (let j = 0; j < H; j++) if (hits[j * W + i]) rows++
+    const chaos = Math.min(1, Math.max(0, (rows - 10) / 60))
+    for (let j = 0; j < H; j++) {
+      const n = hits[j * W + i]
+      if (!n) continue
+      const p = (j * W + i) * 4
+      const d = Math.min(1, n / (keep * 0.02))
+      const t = chaos * d
+      for (let c = 0; c < 3; c++) img.data[p + c] = cool[c] + (warm[c] - cool[c]) * t
+      img.data[p + 3] = 255 * (1 - chaos + chaos * (0.08 + 0.92 * d))
     }
   }
-  const re = new Float64Array(n)
-  const im = new Float64Array(n)
-  fn.many(xs, ys, n, re, im)
-  const img = ctx.createImageData(w, h)
-  C.shade(re, im, n, img.data, 0, (luts[col.dark] ||= C.phaseLut(col.dark)), { bands: true, lines: true })
-  ctx.putImageData(img, 0, 0)
+  big.getContext('2d').putImageData(img, 0, 0)
+  ctx.imageSmoothingQuality = 'high'
+  ctx.globalAlpha = col.dark ? 0.7 : 0.45
+  ctx.filter = `blur(${h / 28}px)`
+  ctx.drawImage(big, 0, 0, w, h)
+  ctx.filter = `blur(${h / 260}px)` // the single line of the order gets some weight
+  ctx.globalAlpha = 1
+  ctx.drawImage(big, 0, 0, w, h)
+  ctx.filter = 'none'
+  ctx.drawImage(big, 0, 0, w, h)
   return cv
 }
 // a dotted grid of the z-plane, carried by z² into the w-plane: Re-lines in the accent, Im-lines in amber
@@ -155,7 +179,7 @@ function iterPic(w, h, col) {
   ctx.putImageData(img, 0, 0)
   return cv
 }
-const DRAW = { phase: phasePic, planes: planesPic, iter: iterPic }
+const DRAW = { seq: seqPic, planes: planesPic, iter: iterPic }
 
 // draws every tile's picture, at the device's resolution, a frame apart so Today shows at once
 export function paintPictures(host) {

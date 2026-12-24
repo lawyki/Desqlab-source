@@ -16,6 +16,7 @@ import { MARK, HEAD, PART, CAP, runOf, stripMarks } from './display.js'
 import { parseSkills } from './learning.js'
 import { cleanOrigin } from './origins.js'
 import { cleanTitles } from './titles.js'
+import { cleanDeck } from './slides.js'
 import { isFigureSrc, figureOfSrc, figureImgHtml, clean as cleanFigure, toJson as figureJson } from './figure.js'
 
 export const SUBJECTS = ['Mathematics (long)', 'Mathematics (short)', 'Physics', 'Chemistry', 'Biology', 'Other']
@@ -575,6 +576,7 @@ export function taskToMd(task) {
         `## ${p.label}) Answer`, '', htmlToMd(p.answerHtml), '',
       ]
     }),
+    ...(task.deck ? [DECK_AT, ''] : []),
     MARKER,
     '',
     '## Gradings',
@@ -584,7 +586,12 @@ export function taskToMd(task) {
   ]
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
+    // slides (slides.js) as their LaTeX, exactly as Desq keeps it
+    .replace(DECK_AT, () => deckSection(cleanDeck(task.deck)))
 }
+const DECK_AT = '\u0000slides\u0000'
+const deckSection = (deck) => (deck ? `## Slides\n\n${DECK_FENCE}latex ${deck.look}\n${deck.tex}\n${DECK_FENCE}` : '')
+const DECK_FENCE = '``````'
 
 const tidy = (lines) => {
   const out = lines.map((l) => l.replace(/[ \t]+$/, ''))
@@ -615,7 +622,18 @@ export function parseTaskMd(text, { expectId } = {}) {
   if (expectId && meta.id !== expectId) return fail(`the id in the file (${meta.id || 'none'}) is not this task's id`)
 
   const body = []
-  for (const l of lines.slice(end + 1)) {
+  let deck = null
+  const rest = lines.slice(end + 1)
+  const at = rest.findIndex((l) => /^##\s+Slides\s*$/i.test(l))
+  if (at >= 0) {
+    // their LaTeX stands between two fences and may hold any line
+    const open = rest.findIndex((l, k) => k > at && l.startsWith(DECK_FENCE))
+    const close = rest.findIndex((l, k) => k > open && l.trim() === DECK_FENCE)
+    if (open < 0 || close < 0 || rest.slice(at + 1, open).some((l) => l.trim())) return fail('the section "## Slides" has no LaTeX between two lines of ``````')
+    deck = cleanDeck({ tex: rest.slice(open + 1, close).join('\n'), look: rest[open].trim().split(/\s+/)[1] })
+    rest.splice(at, close - at + 1)
+  }
+  for (const l of rest) {
     if (l.startsWith(MARKER_START) || /^##\s+Gradings\s*$/i.test(l)) break
     body.push(l)
   }
@@ -689,6 +707,7 @@ export function parseTaskMd(text, { expectId } = {}) {
     answerMd: tidy(found.answerMd).join('\n'),
     ...(sk.skills ? { skills: sk.skills } : {}),
     ...(originKind ? { originKind } : {}),
+    ...(deck ? { deck } : {}),
   }
   // the title in both languages (public/titles.js); read from an Inbox file only, like the extras below
   const titles = cleanTitles({ en: meta.titleEn, fi: meta.titleFi }, fields.title)
@@ -779,6 +798,8 @@ export function changedFields(task, fields, opts = {}) {
   if (fields.guidelines !== mine.guidelines) out.guidelines = fields.guidelines
   if ((fields.skills || []).join(',') !== (mine.skills || []).join(',')) out.skills = fields.skills || []
   if ((fields.originKind || null) !== (mine.originKind || null)) out.originKind = fields.originKind || null
+  // slides changed in the file; a file that lost the section leaves them as they are
+  if (fields.deck && JSON.stringify(fields.deck) !== JSON.stringify(mine.deck)) out.deck = fields.deck
   const rich = [
     ['promptMd', 'promptHtml'],
     ['promptFiMd', 'promptHtmlFi'],
@@ -813,5 +834,6 @@ export function newTaskFromMd(fields, opts = {}) {
     ...(fields.skills ? { skills: fields.skills } : {}),
     ...(fields.originKind ? { originKind: fields.originKind } : {}),
     ...(fields.titles ? { titles: fields.titles } : {}),
+    ...(fields.deck ? { deck: fields.deck } : {}),
   }
 }

@@ -455,7 +455,7 @@ app.get('/api/tasks/:id', (req, res) => {
   }
 })
 
-const EDITABLE = ['title', 'subject', 'source', 'maxPoints', 'promptHtml', 'promptHtmlFi', 'guidelines', 'answerHtml', 'answerText', 'parts', 'gradingMode', 'packRef', 'skills', 'originKind', 'help', 'moveOn', 'doc']
+const EDITABLE = ['title', 'subject', 'source', 'maxPoints', 'promptHtml', 'promptHtmlFi', 'guidelines', 'answerHtml', 'answerText', 'parts', 'gradingMode', 'packRef', 'skills', 'originKind', 'help', 'moveOn', 'doc', 'deck']
 const sha256 = (s) => crypto.createHash('sha256').update(String(s || ''), 'utf8').digest('hex')
 app.put('/api/tasks/:id', async (req, res) => {
   try {
@@ -887,6 +887,25 @@ function readImageData(name) {
   return { media_type: media, data: fs.readFileSync(file).toString('base64') }
 }
 
+// student or teacher, the school's courses and the subjects (public/profile.js); in the cloud: cloud/account.mjs
+const ACCOUNT_FILE = path.join(DATA_DIR, 'account.json')
+const profileModule = import('../public/profile.js')
+const readAccount = () => {
+  try {
+    return JSON.parse(fs.readFileSync(ACCOUNT_FILE, 'utf8'))
+  } catch {
+    return null
+  }
+}
+app.put('/api/account', async (req, res) => {
+  if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) return res.status(400).json({ error: 'not an object' })
+  const { clean } = await profileModule
+  const profile = clean({ ...readAccount(), ...req.body })
+  fs.writeFileSync(ACCOUNT_FILE + '.tmp', JSON.stringify(profile))
+  fs.renameSync(ACCOUNT_FILE + '.tmp', ACCOUNT_FILE)
+  res.json({ ok: true, profile })
+})
+
 // the reader's own settings that follow the account (the Arrange layout, quick actions): one small JSON object
 const PREFS_FILE = path.join(DATA_DIR, 'prefs.json')
 app.get('/api/prefs', (req, res) => {
@@ -953,17 +972,18 @@ app.get('/api/config', (req, res) => {
     tutor: Boolean(process.env.TUTOR_API_KEY || process.env.ANTHROPIC_API_KEY) || process.env.GRADER_MOCK === '1',
     canLean: leanAvailable(),
     canTypeset: texAvailable(),
+    profile: readAccount(),
     model: process.env.CLAUDE_MODEL || 'claude-opus-5-6',
   })
 })
 
-// ---------- Desqlab AI (server/tutor.mjs): one JSON object per line, what it is doing as it happens, then the reply
+// ---------- Desq AI (server/tutor.mjs): one JSON object per line, what it is doing as it happens, then the reply
 app.post('/api/tutor', async (req, res) => {
   const { tutorReply, readRequest, TutorError, EXAM_CLOSED } = await tutorLib
   const { tutorHeld } = await setsLib
   const key = process.env.TUTOR_API_KEY || process.env.ANTHROPIC_API_KEY
   const mock = !key && process.env.GRADER_MOCK === '1'
-  if (!key && !mock) return res.status(503).json({ error: 'Desqlab AI needs an API key in .env.' })
+  if (!key && !mock) return res.status(503).json({ error: 'Desq AI needs an API key in .env.' })
   try {
     if (tutorHeld(listSets(), readRequest(req.body).taskId)) return res.status(403).json({ error: EXAM_CLOSED, code: 'exam' })
   } catch (e) {
@@ -976,7 +996,7 @@ app.post('/api/tutor', async (req, res) => {
     say({ parts })
   } catch (e) {
     if (!(e instanceof TutorError)) console.error(e)
-    say({ error: e instanceof TutorError ? e.message : 'Desqlab AI could not answer. Try again.' })
+    say({ error: e instanceof TutorError ? e.message : 'Desq AI could not answer. Try again.' })
   }
   res.end()
 })
@@ -1115,6 +1135,17 @@ app.post('/internal/compile', async (req, res) => {
     const why = (await typesetLib).checkBody(latex)
     if (why) return res.json({ ok: false, error: why })
     res.json(await compileJson(latex, picturesFromJson(req.body.pictures), whoOf(req)))
+  } catch (e) {
+    res.status(e.status || 500).json({ error: String(e.message || e) })
+  }
+})
+
+// Slides (public/slides.js): a pasted Beamer deck, or one slide of it, compiled to PDF and pages for the screen.
+// The browser's own route on a local server, and the container's for the Worker.
+app.post(['/api/slides/compile', '/internal/slides'], async (req, res) => {
+  try {
+    const { compileDeck, deckJson, deckRequest } = require('./slidescompile')
+    res.json(deckJson(await compileDeck(String(req.body.tex ?? ''), deckRequest(req.body), whoOf(req))))
   } catch (e) {
     res.status(e.status || 500).json({ error: String(e.message || e) })
   }

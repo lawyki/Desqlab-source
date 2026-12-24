@@ -1,4 +1,4 @@
-// Desqlab AI: the tutor in the bottom right corner. Three sizes of one thing:
+// Desq AI: the tutor in the bottom right corner. Three sizes of one thing:
 //   the mark   a small round button that stays out of the way
 //   the line   pointing at it (or tabbing to it) runs out a tape to write on; a tap opens the chat at once
 //   the chat   Enter opens a small panel at the side, over the page and never in its way
@@ -14,6 +14,9 @@ import { grouped, historyIn, placeOf } from './tutor-history.js'
 import { createMagnet, createShape, createTape } from './magnet.js'
 import { attachPlane, fitCanvas, phaseRows, phaseOverlay, screenColours } from './vizui.js'
 import { drawRoots } from './tutor-roots.js'
+import { bars, pieces } from './tutor-area.js'
+import { drawSolid } from './tutor-solid.js'
+import { startTour, TOURS } from './tutor-tour.js'
 import { t } from './i18n.js'
 
 const KEY = 'desq-tutor-chat' // the conversation open in this tab (sessionStorage)
@@ -29,7 +32,7 @@ const I = {
   spot: svg('<path d="M3 8h8.6M8 4.4 11.6 8 8 11.6"/>'),
   look: svg('<circle cx="7" cy="7" r="4"/><path d="m10 10 3.5 3.5"/>'), good: svg('<path d="m3.5 8.5 3 3 6-7"/>'), go: svg('<path d="M3.5 8h9M8.8 4.3 12.5 8l-3.7 3.7"/>'),
   sheet: svg('<path d="M3.5 2.5h9v11h-9zM6 5.5h4M6 8h4M6 10.5h2.5"/>'), setting: svg('<path d="M2.5 5h7M12.5 5h1M2.5 11h1M6.5 11h7"/><circle cx="11" cy="5" r="1.5"/><circle cx="5" cy="11" r="1.5"/>'),
-  put: svg('<path d="M8 2.5v7M5 6.8l3 3 3-3M3 13h10"/>'), plan: svg('<path d="M7 4h6.5M7 8h6.5M7 12h4"/><path d="m2.3 4 .9.9 1.6-1.8"/><circle cx="3.4" cy="8" r=".9"/><circle cx="3.4" cy="12" r=".9"/>'),
+  tour: svg('<path d="M2.5 13.2 6.4 9.4M9.2 2.6l1 2.7 2.7 1-2.7 1-1 2.7-1-2.7-2.7-1 2.7-1z"/>'), put: svg('<path d="M8 2.5v7M5 6.8l3 3 3-3M3 13h10"/>'), plan: svg('<path d="M7 4h6.5M7 8h6.5M7 12h4"/><path d="m2.3 4 .9.9 1.6-1.8"/><circle cx="3.4" cy="8" r=".9"/><circle cx="3.4" cy="12" r=".9"/>'),
 }
 // the mark: seven dots, six round one. Idle they rest; thinking, they circle; checking, they close in on the middle
 const MARK = `<svg class="tu-mark" viewBox="0 0 24 24" aria-hidden="true"><circle class="tu-mid" cx="12" cy="12" r="2.7"/><g class="tu-ring">${[0, 1, 2, 3, 4, 5].map((i) => `<circle style="--i:${i}" cx="${(12 + 7 * Math.sin((i * Math.PI) / 3)).toFixed(2)}" cy="${(12 - 7 * Math.cos((i * Math.PI) / 3)).toFixed(2)}" r="1.85"/>`).join('')}</g></svg>`
@@ -37,21 +40,35 @@ const MARK = `<svg class="tu-mark" viewBox="0 0 24 24" aria-hidden="true"><circl
 // the body of the button, drawn as a path so that it can bend (public/magnet.js); the second one is the light on its edge
 const SKIN = '<svg class="tu-skin" viewBox="0 0 52 52" aria-hidden="true"><defs><linearGradient id="tu-sg" x1=".25" y1=".07" x2=".75" y2=".93"><stop class="a"/><stop class="b" offset=".62"/></linearGradient><linearGradient id="tu-se" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".5"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/></linearGradient></defs><path fill="url(#tu-sg)"/><path fill="none" stroke="url(#tu-se)"/></svg>'
 
-const PLACE_NAME = { today: 'Today', lobbies: 'Lobbies', review: 'Review', progress: 'Progress', exams: 'Exams', visualizers: 'Visualizers', connections: 'Connections', settings: 'Settings', trash: 'Trash', help: 'How Desq works' }
+const PLACE_NAME = { today: 'Today', lobbies: 'Lobbies', review: 'Review', progress: 'Progress', exams: 'Exams', visualizers: 'Visualizers', connections: 'Connections', settings: 'Settings', trash: 'Trash', help: 'How Desq works', assembly: 'Assembly' }
 const SETTING_NAME = { theme: 'Theme', lang: 'Language', motion: 'Animations', sidebar: 'Sidebar', focus: 'Focus', size: 'Page size', sheet: 'Formula sheet', tex: 'TeX beside the answer', space2: 'Two spaces open a formula', templates: 'Formula templates', latexsrc: 'LaTeX source of formulas', scroll: 'Free scrolling' }
 const VALUE_NAME = { on: 'On', off: 'Off', light: 'Light', dark: 'Dark', system: 'System', en: 'English', fi: 'Suomi', 90: '90 %', 100: '100 %', 110: '110 %', 125: '125 %' }
 const STAGE = { thinking: 'Thinking', checking: 'Checking that I don’t spoil it', again: 'Saying it another way' }
 
+// on a page of its own the first suggestions are about that page
+const HERE = {
+  viz: ['Introduce the visualizers', 'What am I looking at?', 'Show me something surprising'],
+  lobbies: ['Introduce the lobbies', 'Which lobby is right for me?'],
+  lobby: ['Introduce the lobbies', 'Where should I start here?'],
+  review: ['Introduce Review', 'Why is this in Review?'],
+  progress: ['Introduce Progress', 'What should I practise next?'],
+  exams: ['Introduce Exams', 'Help me get ready for an exam'],
+  connect: ['Introduce Connections', 'How do I connect Google Drive?'],
+}
 // ---------------------------------------------------------------- what to ask: suggestions for where you are
-// where: { task, doc, course, member }. The course ones come from the courses of the notebook, or from all of them.
+// where: { task, doc, course, member, shown }. The course ones come from the courses of the notebook, or from all of them;
+// shown(id): does that course name belong to the person (public/profile.js)? With none left, topics are named instead.
 export function promptsFor(where, turn = 0) {
   const c = courseOf(where.course)
+  const about = HERE[where.view]
+  if (about) return [...about.map(t), t('Show me around Desq'), ...promptsFor({ ...where, view: '' }, turn).slice(0, 2)]
   if (where.doc) return [t('Is the order of this clear?'), t('What is missing here?'), t('Help me explain this step'), t('How do I add a graph?')]
   if (where.task) return [t('Where do I start?'), t('Is my last line right?'), t('Show me what this looks like'), t('Which rule do I need here?'), t('I’m stuck on this')]
-  const some = where.courses?.length ? where.courses : ['MAA2', 'MAA5', 'MAA6', 'FY4', 'MAA3', 'MAA7']
+  const some = where.courses?.length ? where.courses : ['MAA2', 'MAA5', 'MAA6', 'FY4', 'MAA3', 'MAA7'].filter(where.shown || (() => true))
   const pick = (i) => some[(turn + i) % some.length]
   if (c) return [t('What should I do next in {0}?').replace('{0}', c.id), t('Plan me a session'), t('Continue where I left off'), t('Quiz me on {0}').replace('{0}', c.id), t('How far am I in {0}?').replace('{0}', c.id), t('Which topic is hardest for me?')]
-  return [t('I’m on {0}').replace('{0}', pick(0)), t('Plan me a session'), t('Continue where I left off'), t('Help me with {0}').replace('{0}', pick(1)), t('How do I connect Google Drive?'), t('Draw the graph of sin 2x')]
+  if (!some.length) return [t('Which topic should I work on?'), t('Plan me a session'), t('Continue where I left off'), t('Quiz me on quadratic equations'), t('Show me around Desq'), t('Draw the graph of sin 2x')]
+  return [t('I’m on {0}').replace('{0}', pick(0)), t('Plan me a session'), t('Continue where I left off'), t('Help me with {0}').replace('{0}', pick(1)), t('Show me around Desq'), t('Draw the graph of sin 2x')]
 }
 
 // a real function written in x, read by the visualizers' own reader (which names its variable z)
@@ -135,14 +152,14 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
     el.id = 'tutor'
     el.className = 'tutor'
     el.innerHTML = `
-      <form class="tu-line" aria-label="Desqlab AI">
-        <span class="tu-ask"><span class="tu-tape"><span class="tu-print"><i class="tu-ticks" aria-hidden="true"></i><input type="text" name="q" autocomplete="off" maxlength="2000" enterkeyhint="send" aria-label="Ask Desqlab AI" /><span class="tu-ph" aria-hidden="true"></span></span></span></span>
-        <button type="button" class="tu-bubble" aria-label="Desqlab AI" aria-description="Drag it, or press the arrow keys, to move it" aria-expanded="false" aria-controls="tu-panel">${SKIN}${MARK}</button>
+      <form class="tu-line" aria-label="Desq AI">
+        <span class="tu-ask"><span class="tu-tape"><span class="tu-print"><i class="tu-ticks" aria-hidden="true"></i><input type="text" name="q" autocomplete="off" maxlength="2000" enterkeyhint="send" aria-label="Ask Desq AI" /><span class="tu-ph" aria-hidden="true"></span></span></span></span>
+        <button type="button" class="tu-bubble" aria-label="Desq AI" aria-description="Drag it, or press the arrow keys, to move it" aria-expanded="false" aria-controls="tu-panel">${SKIN}${MARK}</button>
       </form>
-      <section class="tu-panel" id="tu-panel" role="dialog" aria-label="Desqlab AI" inert><div class="tu-body">
+      <section class="tu-panel" id="tu-panel" role="dialog" aria-label="Desq AI" inert><div class="tu-body">
         <header class="tu-head">
           <span class="tu-face">${MARK}</span>
-          <span class="tu-name"><b class="wm" translate="no">Desq<i>lab</i><span class="tu-ai" role="img" aria-label="AI"></span></b><small>Hints, never answers</small></span>
+          <span class="tu-name"><b class="wm" translate="no">Desq<span class="tu-ai" role="img" aria-label="AI"></span></b><small>Hints, never answers</small></span>
           <button type="button" class="ibtn" data-tu="past" aria-label="Conversations" aria-expanded="false">${I.past}</button>
           <button type="button" class="ibtn tu-size" data-tu="size" aria-label="Bigger window" aria-pressed="false">${I.size}</button>
           <button type="button" class="ibtn" data-tu="close" aria-label="Close the chat">${I.close}</button>
@@ -152,7 +169,7 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
         <form class="tu-write">
           <div class="tu-sees" hidden><span>This:</span><b translate="no"></b></div>
           <div class="tu-field"><div class="tu-pen"></div><button type="submit" class="tu-send" aria-label="Send">${I.send}${I.stop}</button></div>
-          <p class="tu-note">An AI, and it can be wrong. It reads the task you have open.</p>
+          <p class="tu-note">An AI, and it can be wrong. It reads the page you have open.</p>
           <a class="tu-report" href="mailto:contact@desqlab.com">Report a reply</a>
         </form>
       </div></section>
@@ -247,7 +264,7 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
     // the last reply goes into a mail the student sees and sends, or not; Desq itself keeps nothing
     $('.tu-report').addEventListener('click', (e) => {
       const said = chat.findLast((m) => m.role === 'assistant')?.parts.flatMap((p) => Object.entries(p).filter(([k, v]) => k !== 'kind' && typeof v !== 'boolean').map(([, v]) => [v].flat().join('\n'))).join('\n') || ''
-      e.currentTarget.href = `mailto:contact@desqlab.com?subject=${encodeURIComponent('Desqlab AI')}&body=${encodeURIComponent(`${t('What was wrong with it?')}\n\n\n---\n${said.slice(0, 1200)}`)}`
+      e.currentTarget.href = `mailto:contact@desqlab.com?subject=${encodeURIComponent('Desq AI')}&body=${encodeURIComponent(`${t('What was wrong with it?')}\n\n\n---\n${said.slice(0, 1200)}`)}`
     })
     $('.tu-panel').addEventListener('click', (e) => {
       const b = e.target.closest('[data-tu]')
@@ -288,7 +305,7 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
   }
   // Enter sends, Shift+Enter is a new line; the Enter that ends a composed character (IME) does neither
   function plainPen(host, enter) {
-    host.innerHTML = '<textarea name="q" rows="1" maxlength="4000" enterkeyhint="send" aria-label="Write to Desqlab AI"></textarea>'
+    host.innerHTML = '<textarea name="q" rows="1" maxlength="4000" enterkeyhint="send" aria-label="Write to Desq AI"></textarea>'
     const a = host.firstChild
     const grow = () => {
       if (CSS.supports('field-sizing', 'content')) return
@@ -503,7 +520,7 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
     d.className = 'tu-start'
     const w = where()
     const list = promptsFor(w, turn)
-    d.innerHTML = `<span class="tu-face big">${MARK}</span><h2>${w.task ? 'What’s in the way?' : 'What are you working on?'}</h2><div class="tu-chips">${list.slice(0, 3).map((p) => `<button type="button" class="tu-chip" data-tu="say" data-say="${esc(p)}" translate="no"><span class="tu-in">${esc(p)}</span></button>`).join('')}${w.doc || w.task ? '' : '<button type="button" class="tu-chip quiet" data-tu="courses">Choose your course</button>'}</div>`
+    d.innerHTML = `<span class="tu-face big">${MARK}</span><h2>${w.task ? 'What’s in the way?' : 'What are you working on?'}</h2><div class="tu-chips">${list.slice(0, 3).map((p) => `<button type="button" class="tu-chip" data-tu="say" data-say="${esc(p)}" translate="no"><span class="tu-in">${esc(p)}</span></button>`).join('')}${w.doc || w.task || !COURSES.some((c) => w.shown?.(c.id) !== false) ? '' : '<button type="button" class="tu-chip quiet" data-tu="courses">Choose your course</button>'}</div>`
     return d
   }
   function addUser(text) {
@@ -519,8 +536,9 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
   function pickCourse() {
     const d = document.createElement('div')
     d.className = 'tu-reply live'
-    const group = (name, list) => `<div class="tu-cgroup"><h3>${name}</h3><div>${list.map((c) => `<button type="button" class="tu-course" data-tu="say" data-say="${esc(t('I’m on {0}').replace('{0}', c.id))}" translate="no"><b>${c.id}</b><small>${esc(lang() === 'fi' ? c.fi : c.en)}</small></button>`).join('')}</div></div>`
-    d.innerHTML = `<div class="tu-card tu-courses">${group('Mathematics', COURSES.filter((c) => c.id.startsWith('M')))}${group('Physics', COURSES.filter((c) => c.id.startsWith('F')))}</div>`
+    const mine = COURSES.filter((c) => where().shown?.(c.id) !== false)
+    const group = (name, list) => (!list.length ? '' : `<div class="tu-cgroup"><h3>${name}</h3><div>${list.map((c) => `<button type="button" class="tu-course" data-tu="say" data-say="${esc(t('I’m on {0}').replace('{0}', c.id))}" translate="no"><b>${c.id}</b><small>${esc(lang() === 'fi' ? c.fi : c.en)}</small></button>`).join('')}</div></div>`)
+    d.innerHTML = `<div class="tu-card tu-courses">${group('Mathematics', mine.filter((c) => c.id.startsWith('M')))}${group('Physics', mine.filter((c) => c.id.startsWith('F')))}</div>`
     log().replaceChildren(d)
     log().scrollTop = 0
   }
@@ -568,7 +586,7 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
         if (e.error) throw new Error(e.error)
         if (e.parts) parts = cleanParts(e.parts)
       }, stop.signal)
-      if (!parts?.length) throw new Error('Desqlab AI could not answer. Try again.')
+      if (!parts?.length) throw new Error('Desq AI could not answer. Try again.')
       await Promise.race([katex().catch(() => {}), new Promise((r) => setTimeout(r, 2500))])
       if (busy !== mine) return
       if (body.taskId) for (const p of parts) if (p.kind === 'spot') p.on = body.taskId
@@ -766,9 +784,11 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
       d.append(ol)
       return d
     }
-    if (p.kind === 'graph') return graphCard(p, live)
+    if (p.kind === 'tour') return tourCard(p)
+    if (['graph', 'area', 'shift'].includes(p.kind)) return graphCard(p, live)
     if (p.kind === 'visual') return visualCard(p)
     if (p.kind === 'roots') return rootsCard(p, live)
+    if (p.kind === 'solid') return solidCard(p, live)
     if (p.kind === 'spot') return spotLine(p, live)
     if (p.kind === 'typo') {
       const d = plain('p', 'tu-typo', '')
@@ -836,6 +856,38 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
       return d
     }
     return null
+  }
+
+  // a tour of a part of Desq: it begins when it is pressed, the chat makes room for it and is back when it ends
+  let tour = null
+  function tourCard(p) {
+    const { name, stops } = TOURS[p.of]
+    const d = card('tour', `<div class="tu-phead"><span class="tu-ico">${I.tour}</span><span class="tu-rt"><b></b><small></small></span></div><button type="button" class="btn primary"></button>`)
+    const [title, facts, b] = ['b', 'small', 'button'].map((s) => d.querySelector(s))
+    title.textContent = t(name)
+    const paint = () => {
+      facts.textContent = p.seen ? t('Seen') : t('{0} things to see').replace('{0}', stops.length)
+      b.textContent = t(p.seen ? 'Show it again' : 'Show me')
+      b.classList.toggle('primary', !p.seen)
+    }
+    b.addEventListener('click', () => {
+      if (tour || !act.canTour(p.of)) return
+      close()
+      el.classList.add('touring')
+      tour = startTour(p.of, {
+        to: act.tourTo, t, still, mark: MARK,
+        done: (finished) => {
+          tour = null
+          el.classList.remove('touring')
+          if (finished) p.seen = true
+          paint()
+          keep()
+          if (finished && shown) open()
+        },
+      })
+    })
+    paint()
+    return d
   }
 
   // a session to say yes to. Once begun, the card follows the tasks: which are done, and one button to the next
@@ -934,28 +986,34 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
     return d
   }
 
-  // one to three curves; dragging along them reads the values
+  // one to three curves; dragging along them reads the values. An "area" has its area coloured, or bars that a slider makes
+  // thinner, and a "shift" is one curve that a slider moves by C: neither shows a number, so neither gives a result away
   function graphCard(p, live) {
+    const [area, shift] = [p.kind === 'area', p.kind === 'shift']
+    const formulas = area ? [p.formula, p.minus].filter(Boolean) : shift ? [p.formula] : p.formulas
+    const hue = area ? [0, 2] : [0, 1, 2]
     let fns
     try {
-      fns = p.formulas.map(realFn)
+      fns = formulas.map(realFn)
     } catch {
       return p.note ? words('p', 'tu-card tu-text', p.note) : null
     }
-    const d = card('graph', `<div class="tu-fig"><canvas tabindex="0" role="img"></canvas></div><div class="tu-keys"></div>`)
+    const d = card('graph', `<div class="tu-fig"><canvas tabindex="0" role="img"></canvas></div>${area && p.show === 'bars' ? `<label class="tu-lift"><span>Thinner bars</span><input type="range" min="3" max="60" value="5"></label>` : ''}${shift ? '<label class="tu-lift"><span>Move it with C</span><input type="range" min="-100" max="100" value="55"></label>' : ''}<div class="tu-keys"></div>`)
     const canvas = d.querySelector('canvas')
-    canvas.setAttribute('aria-label', p.formulas.join(', '))
+    const slide = d.querySelector('input')
+    canvas.setAttribute('aria-label', formulas.join(', '))
     const keys = d.querySelector('.tu-keys')
     const reads = []
-    p.formulas.forEach((f, i) => {
+    formulas.forEach((f, i) => {
       const s = document.createElement('span')
-      s.className = `tu-key k${i}`
+      s.className = `tu-key k${hue[i]}`
       s.translate = false
       const m = document.createElement('span')
       let tex = f
       try {
         tex = C.toTex(C.parse(f.replace(/^\s*(?:y|[fgh]\s*\(\s*x\s*\))\s*=/, '').replace(/(?<![A-Za-z\\])x|x(?![A-Za-z])/g, 'z'))).replace(/(?<![A-Za-z\\])z(?![A-Za-z])/g, 'x')
       } catch {}
+      if (shift) tex += ' + C'
       m.textContent = f
       window.katex ? math(m, tex) : katex().then(() => math(m, tex)).catch(() => {})
       const r = document.createElement('output')
@@ -964,8 +1022,16 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
       keys.append(s)
     })
     if (p.note) d.append(words('p', 'tu-sub', p.note))
-    const [lo, hi] = rangeOf(fns, p.from, p.to)
-    let at = null
+    if (area) for (const [c, says] of p.show === 'bars' ? [['k0', 'Covered for sure'], ['k1', 'Not sure yet']] : p.minus ? [['k0', 'Blue curve on top'], ['k1', 'Purple curve on top']] : [['k0', 'Above the axis'], ['k1', 'Below the axis']]) keys.append(plain('span', `tu-key fill ${c}`, t(says)))
+    // an area is seen with a little of the curve on both sides of its limits
+    const room = area ? (p.to - p.from) * 0.18 : 0
+    const [from, to] = [p.from - room, p.to + room]
+    const [lo, hi] = (() => {
+      const [a, b] = rangeOf(area && !p.minus ? [...fns, () => 0] : fns, from, to)
+      return shift ? [a - (b - a) * 0.4, b + (b - a) * 0.4] : [a, b]
+    })()
+    const C0 = () => (slide.value / 100) * (hi - lo) * 0.22
+    let at = shift ? p.from + (p.to - p.from) * 0.7 : null
     let grown = live && !still() ? 0 : 1
     const paint = () => {
       const box = fitCanvas(canvas)
@@ -973,10 +1039,10 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
       const { w, h, k } = box
       const ctx = canvas.getContext('2d')
       const col = screenColours(d)
-      const X = (x) => ((x - p.from) / (p.to - p.from)) * w
+      const X = (x) => ((x - from) / (to - from)) * w
       const Y = (y) => h - ((y - lo) / (hi - lo)) * h
       ctx.clearRect(0, 0, w, h)
-      const sx = C.tickStep((p.to - p.from) / 2)
+      const sx = C.tickStep((to - from) / 2)
       const sy = C.tickStep((hi - lo) / 2)
       ctx.lineWidth = k
       ctx.strokeStyle = col.ink
@@ -992,7 +1058,7 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
         ctx.stroke()
         ctx.globalAlpha = 1
       }
-      for (let i = Math.ceil(p.from / sx); i * sx <= p.to; i++) {
+      for (let i = Math.ceil(from / sx); i * sx <= to; i++) {
         const x = X(i * sx)
         lineAt(x, 0, x, h, 0.05)
         if (i && x > 12 * k && x < w - 12 * k) (ctx.textAlign = 'center'), ctx.fillText(C.fmtNum(i * sx, 3), x, Math.min(ax + 13 * k, h - 4 * k))
@@ -1005,15 +1071,45 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
       lineAt(0, ax, w, ax, 0.4)
       lineAt(ay, 0, ay, h, 0.4)
       const cs = getComputedStyle(d)
+      const tone = (i) => cs.getPropertyValue(`--k${i}`).trim() || col.ink
       ctx.lineJoin = ctx.lineCap = 'round'
-      fns.forEach((f, i) => {
-        ctx.strokeStyle = cs.getPropertyValue(`--k${i}`).trim() || col.ink
+      if (area) {
+        ctx.save()
+        ctx.beginPath()
+        ctx.rect(0, 0, w * grown, h)
+        ctx.clip()
+        if (slide) {
+          const rect = (b, y0, y1, c, o) => {
+            ctx.fillStyle = tone(c)
+            ctx.globalAlpha = o
+            const gap = Math.min(k, X(b.x + b.w) / 8 - X(b.x) / 8)
+            ctx.fillRect(X(b.x), Math.min(Y(y0), Y(y1)), X(b.x + b.w) - X(b.x) - gap, Math.abs(Y(y0) - Y(y1)))
+          }
+          for (const b of bars(fns[0], p.from, p.to, Number(slide.value))) {
+            rect(b, 0, b.sure, 0, 0.32)
+            for (const [y0, y1] of b.sure ? [[b.sure, b.sure > 0 ? b.hi : b.lo]] : [[0, b.hi], [0, b.lo]]) rect(b, y0, y1, 1, 0.42)
+          }
+        } else for (const { above, pts } of pieces(fns[0], fns[1] || (() => 0), p.from, p.to)) {
+          ctx.fillStyle = tone(above ? 0 : 1)
+          ctx.globalAlpha = 0.28
+          ctx.beginPath()
+          for (const [x, y] of pts) ctx.lineTo(X(x), Y(y))
+          for (const [x, , y] of [...pts].reverse()) ctx.lineTo(X(x), Y(y))
+          ctx.fill()
+        }
+        ctx.restore()
+        for (const x of [p.from, p.to]) lineAt(X(x), 0, X(x), h, 0.28)
+      }
+      const curves = shift ? [...fns, (x) => fns[0](x) + C0()] : fns
+      curves.forEach((f, i) => {
+        ctx.strokeStyle = tone(shift ? 0 : hue[i])
+        ctx.globalAlpha = shift && !i ? 0.3 : 1
         ctx.lineWidth = 2.4 * k
         ctx.beginPath()
         let pen = false
         let last = 0
         for (let px = 0; px <= w * grown; px += Math.max(1, k * 0.75)) {
-          const y = Y(f(p.from + (px / w) * (p.to - p.from)))
+          const y = Y(f(from + (px / w) * (to - from)))
           // a gap, or a jump over the whole height (a pole), lifts the pen
           if (!Number.isFinite(y) || (pen && Math.abs(y - last) > h * 1.5)) {
             pen = Number.isFinite(y)
@@ -1022,8 +1118,26 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
           last = y
         }
         ctx.stroke()
+        ctx.globalAlpha = 1
       })
-      if (at != null) {
+      if (shift && grown === 1) {
+        // the same slope on both, at the same x
+        const e = (to - from) / 2000
+        const slope = (fns[0](at + e) - fns[0](at - e)) / (2 * e)
+        ctx.lineWidth = k
+        ctx.strokeStyle = col.ink
+        lineAt(X(at), 0, X(at), h, 0.25)
+        ctx.strokeStyle = ctx.fillStyle = tone(1)
+        ctx.lineWidth = 2.4 * k
+        if (Number.isFinite(slope)) for (const f of curves) {
+          const [dx, dy] = [w / (to - from), (-slope * h) / (hi - lo)]
+          const s = (34 * k) / Math.hypot(dx, dy)
+          lineAt(X(at) - dx * s, Y(f(at)) - dy * s, X(at) + dx * s, Y(f(at)) + dy * s, 1)
+          ctx.beginPath()
+          ctx.arc(X(at), Y(f(at)), 4 * k, 0, 7)
+          ctx.fill()
+        }
+      } else if (at != null && !shift) {
         lineAt(X(at), 0, X(at), h, 0.25)
         fns.forEach((f, i) => {
           const y = f(at)
@@ -1041,10 +1155,14 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
       at = p.from + Math.min(1, Math.max(0, (e.clientX - b.left) / b.width)) * (p.to - p.from)
       paint()
     }
-    canvas.addEventListener('pointerdown', read)
-    canvas.addEventListener('pointermove', (e) => (e.pointerType === 'mouse' || e.buttons) && read(e))
-    canvas.addEventListener('pointerleave', () => ((at = null), paint()))
-    canvas.addEventListener('keydown', (e) => {
+    slide?.addEventListener('input', paint)
+    if (area) canvas.removeAttribute('tabindex')
+    else {
+      canvas.addEventListener('pointerdown', read)
+      canvas.addEventListener('pointermove', (e) => (e.pointerType === 'mouse' || e.buttons) && read(e))
+      if (!shift) canvas.addEventListener('pointerleave', () => ((at = null), paint()))
+    }
+    if (!area) canvas.addEventListener('keydown', (e) => {
       const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key]
       if (!by) return
       e.preventDefault()
@@ -1059,10 +1177,9 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
         if (!canvas.isConnected) return
         t0 ||= now
         const s = Math.min(1, (now - t0 - 260) / 900)
-        grown = s <= 0 ? 0.0001 : 1 - (1 - s) ** 3
+        grown = s >= 1 ? 1 : s <= 0 ? 0.0001 : 1 - (1 - s) ** 3
         paint()
         if (s < 1) requestAnimationFrame(step)
-        else grown = 1
       }
       requestAnimationFrame(step)
     }
@@ -1091,6 +1208,20 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
       <div class="tu-keys"><span class="tu-key k0">Real x</span><span class="tu-key k2">Complex x</span><span class="tu-key k1 pt">Roots</span></div>`)
     if (p.note) d.append(words('p', 'tu-sub', p.note))
     repaint.set(d, drawRoots(d, p, { live, still, words: t }).paint)
+    return d
+  }
+  function solidCard(p, live) {
+    let f
+    try {
+      f = realFn(p.formula)
+    } catch {
+      return p.note ? words('p', 'tu-card tu-text', p.note) : null
+    }
+    const d = card('roots', `<div class="tu-fig"><canvas tabindex="0" role="img"></canvas></div>
+      <label class="tu-lift"><span>Turn the curve</span><input type="range" min="0" max="100" value="100"></label>
+      <label class="tu-lift k1"><span>Move the slice</span><input type="range" min="0" max="100" value="60"></label>`)
+    if (p.note) d.append(words('p', 'tu-sub', p.note))
+    repaint.set(d, drawSolid(d, f, p, { live, still, words: t }).paint)
     return d
   }
   // a small phase portrait (for "planes" too: the colours of the same function), and the way to the full page
@@ -1159,7 +1290,7 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
     shown = on && !held
     if (shown && !el) build()
     if (!el) return
-    if (!shown) magnet.letGo(), close(), busy?.stop()
+    if (!shown) magnet.letGo(), tour?.end(), close(), busy?.stop()
     el.classList.toggle('hidden', !shown)
     el.classList.toggle('bar', Boolean(bar))
     document.body.classList.toggle('has-tutor', shown)
@@ -1168,7 +1299,7 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
     for (const c of log().querySelectorAll('.tu-plan')) c.paint()
     if (shown && !chat.length && !busy && !el.querySelector('.tu-courses')) {
       // the suggestions belong to where you are now
-      const key = JSON.stringify([where().task, where().doc, where().course])
+      const key = JSON.stringify([where().view, where().task, where().doc, where().course])
       if (el.dataset.at !== key) (el.dataset.at = key), renderLog(), rotate()
     }
   }

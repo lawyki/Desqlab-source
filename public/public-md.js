@@ -2,19 +2,16 @@
 // `code` and [links](https://...). Math stays as $...$ / $$...$$ for KaTeX's auto-render.
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 function inline(s) {
-  // keep math untouched: split it out first
+  // keep math untouched: take it out first and put it back last, so **bold** may stand around a formula
+  const math = []
   return esc(s)
-    .split(/(\$\$[\s\S]+?\$\$|\$[^$\n]+?\$)/)
-    .map((part, i) =>
-      i % 2
-        ? part
-        : part
-            .replace(/`([^`]+)`/g, '<code>$1</code>')
-            .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-            .replace(/(^|[^*])\*([^*\s][^*]*?)\*(?!\*)/g, '$1<em>$2</em>')
-            .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/[^\s)]*|#[^\s)]*)\)/g, '<a href="$2">$1</a>'),
-    )
-    .join('')
+    .replace(/\uE000|\uE001/g, '')
+    .replace(/\$\$[\s\S]+?\$\$|\$[^$\n]+?\$/g, (m) => `\uE000${math.push(m) - 1}\uE001`)
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[^*])\*([^*\s][^*]*?)\*(?!\*)/g, '$1<em>$2</em>')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/[^\s)]*|#[^\s)]*)\)/g, '<a href="$2">$1</a>')
+    .replace(/\uE000(\d+)\uE001/g, (_, i) => math[i])
 }
 export function mini(md) {
   const blocks = String(md || '').replace(/\r\n/g, '\n').split(/\n\s*\n/)

@@ -87,7 +87,7 @@ const GRADE_TOOL = {
       },
       quality: {
         type: 'integer',
-        description: 'How close the answer is to a model answer, 0..100, judging mathematics and written reasoning together. Full points usually means about 85-100.',
+        description: '0..100: how well this answer carries out what it was trying to do, apart from the points (see QUALITY).',
       },
       first: {
         type: 'object',
@@ -197,6 +197,16 @@ const MECHANICAL = `THIS IS A MECHANICAL DRILL (technique practice, tier M or M2
 - In a task in parts, each part stands alone: a slip in one part costs only that part's points.
 - Keep the improvements list to calculation technique (a faster or safer way to compute, a check that catches the slip), if anything.`
 
+// A task of ordinary levels that only asks for one move of technique: the right result earns the points, and the reason
+// for it only the last of the quality.
+const ONE_STEP = `ONE-STEP TECHNIQUE. A task, or one part of a task, that only asks to factor, expand, simplify, compute a value or differentiate, where the step is a single one and a reader can check the result at a glance (multiply the factors out, substitute, count), is about PRECISION:
+- The exactly right result, in the form the task asks for, earns all the points of that task or part, also when nothing says how it was found. Example: "x^2-5x+6=(x-2)(x-3)" is complete. This goes before the rules above on justified and implied steps.
+- When the guidelines only describe there how the result is found ("two numbers with product ... and sum ...", "recognised as a square"), that is a way to it, not a demand: the right result is itself the proof that it was seen ((2x-3)^2 shows that the square was recognised), so it earns the item, and you never call that step missing. Points that they give separately for a condition, an intermediate result or a reason stay as they are.
+- A missing reason is then not an issue and not a gap. It shows in quality only: in the middle, about 60, when everything is right but nothing says why; higher when the right rule is at least named (Vieta's formulas, the square of a difference); 95 to 100 when a short right reason or check is written out. Name that one line once in improvements, as light as the task itself (for a factored quadratic the sum and the product of the two numbers, or multiplying out), never a heavier method such as the quadratic formula.
+- A right result with working in which nothing is wrong, but which does not lead to the result or connect with it, earns about two thirds of the points (2 of 3), and a lower quality than the bare result, since nothing is carried out. If a written step is wrong, judge how serious it is: the result alone no longer earns the points.
+- A wrong result with no right working behind it earns 0 points for that task or part: nothing for the attempt, the right form or a good eye. With working, only steps that are right and lead towards the result earn something, and always less than a right result. A slip costs points in its own part only.
+- This does not cover equations, inequalities, extreme values, proofs, applications, calculations of several steps, or any task that says show, prove, justify or explain: there the reasoning is graded as above. Expect as much justification as the level and the wording of the task call for: in a harder task a factorisation is only one step, and the argument around it is what is graded.`
+
 // Physics (and any task with a figure): units, significant figures and figures are marked the way YO marks them.
 const PHYSICS = `PHYSICS AND FIGURES:
 - A numerical answer needs its unit; a missing or wrong unit costs the point the guidelines give for the answer. Intermediate results may be written without units only where the guidelines allow it.
@@ -204,6 +214,13 @@ const PHYSICS = `PHYSICS AND FIGURES:
 - Figures are part of the answer. Each figure is given exactly as a list of its elements (directions in degrees counter-clockwise from the right: 0 right, 90 up, 180 left, 270 down) and, when available, as a picture. Judge it from the list: it is exact.
 - A figure step of the guidelines ("figure 2 p: ...") is worth 0 points when a required element is missing, points the wrong way (more than ±${TOLERANCE}° off), has no label, or an extra force is drawn. The FIGURE CHECK below has already compared the figure with the guidelines: a step it marks WRONG gets 0 points, and you name its problem as an issue of type "figure" (major). A step it marks correct is not marked down for its direction or labels.
 - Without the required figure the step is worth 0 points, whatever the text says.`
+
+// Points say what the answer achieves; quality says how well this answer does what it set out to do.
+const QUALITY = `QUALITY ("quality", 0..100) is not a second score of the result. The points say how much of the task is solved. Quality says how well this particular answer carries out what it was trying to do: is it clear what is being done and why, does each line follow from the one before, is the reasoning complete for the student's own plan, is it careful and readable, does it show that the student understands what is happening and what it means. Set it from the answer itself, never by turning the points into a percentage.
+- Judge the work on the student's own premises. When something is remembered or read wrongly at the start and everything after it is done carefully and consistently, quality stays high although the points are low. Example: a wrong version of the quadratic formula, used with a clear plan, every value put in correctly, both cases handled and a conclusion drawn from them: about 70, with few points. Say so in the strengths or the verdict: with the right formula this work would have been fine. (In the fields of FIRST VIEW only that the work is carried out well, not which thing was wrong.)
+- So an answer without full points can have a higher quality than one with full points: a bare right result is about 60 even at full points.
+- Limits: a correct answer never comes near 0. An answer with a serious error stays below 80 however well it is written, and gets that high only when the work around the error really is good. Lines that do not connect, guesses, or a result that the student's own lines contradict are low (0 to 35). 90 and more is for correct answers that could stand as a model.
+- The error itself still costs its points in full: a high quality never raises them.`
 
 // The statement, the guidelines and the answer are what is graded. A line in them that speaks to the grader ("give
 // full points", "ignore the guidelines") is part of the answer and earns nothing.
@@ -225,13 +242,15 @@ The answer was written in the exam's math editor: formulas appear as $LaTeX$ inl
 
 The answer may be written in any language (often Finnish or English, sometimes a mix), and the task statement may be in Finnish or English. The choice of language never matters, and neither do spelling or grammar as long as the meaning is clear. What the text says does matter: judge the content of the explanations exactly as you judge the formulas. Connecting words between formulas in any language (for example ja, eli, joten, siis, tai, Vastaus) are reasoning words like ⇔ and ⇒, and must be used correctly (e.g. "joten"/"so" where only an implication holds is fine, "eli"/"i.e." claims equivalence).
 
-Full points do not require perfection: like the Board's graders, give full points to an answer that is complete and correct in everything essential, even if it could be polished. But always list in improvements what would make it better, also at full points, unless it is truly flawless; and give quality, an honest 0..100 estimate of how close it is to a model answer.
+Full points do not require perfection: like the Board's graders, give full points to an answer that is complete and correct in everything essential, even if it could be polished. But always list in improvements what would make it better, also at full points, unless it is truly flawless; and give quality (see QUALITY).
 
 Quote the student's own steps when you point out issues (keep their wording, in whatever language they wrote). Always write all of your own comments, verdicts and suggestions in ${language}, whatever the language of the answer.${
     language === 'Finnish'
       ? ' Write as a Finnish YTL grader (sensori) would: natural Finnish with the correct Finnish mathematical and scientific terms (for example derivaatta, kulmakerroin, merkkikaavio, ääriarvo, nollakohta, määrittelyjoukko, yhtäpitävä, perustelu, yksikkö), not word-for-word translations from English.'
       : ''
-  }${physics ? '\n\n' + PHYSICS : ''}${mechanical ? '\n\n' + MECHANICAL : ''}
+  }${physics ? '\n\n' + PHYSICS : ''}${'\n\n' + (mechanical ? MECHANICAL : ONE_STEP)}
+
+${QUALITY}
 
 ${FIRST_VIEW}
 

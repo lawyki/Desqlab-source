@@ -74,7 +74,7 @@ function authServer(origin) {
 // ---------------------------------------------------------------- the routes
 export const isConnectorPath = (path) => path === '/mcp' || path === '/oauth/authorize' || path === '/oauth/token' || path.startsWith('/.well-known/oauth-')
 
-// app: what the Worker lends: { origin, identify(), prefixFor(email), notebook(prefix) -> { fetch(method, path, body), data },
+// app: what the Worker lends: { origin, identify(), prefixFor(email), hasNotebook(prefix), notebook(prefix) -> { fetch(method, path, body), data },
 // underRateLimit(weight, key) }
 export async function connectorRoute(path, request, env, ctx, app) {
   if (!configured(env)) return new Response('Not found', { status: 404 })
@@ -180,6 +180,9 @@ ${body}
 }
 const message = (title, text, status) => page(title, `  <h1>${esc(title)}</h1>\n  <p>${esc(text)}</p>\n  <p><a class="btn" href="/connections">Open Desq</a></p>`, { status })
 
+// signed in, but no notebook made yet (cloud/account.mjs)
+const NO_NOTEBOOK = ['Create your notebook first', 'This account has no notebook yet. Open Desq, create it there, and start again from the app you want to connect.', 403]
+
 async function allowPage(request, env, app) {
   if (request.method !== 'GET' && request.method !== 'POST') return new Response('Method not allowed', { status: 405, headers: { allow: 'GET, POST' } })
   if (!(await app.underRateLimit(4))) return message('One moment', 'Too many requests at once. Wait a minute and try again.', 429)
@@ -188,7 +191,7 @@ async function allowPage(request, env, app) {
   try {
     const who = await app.identify()
     const prefix = who ? await app.prefixFor(who.email) : null
-    if (request.method === 'POST') return await decide(request, env, oauth, who, prefix)
+    if (request.method === 'POST') return await decide(request, env, oauth, who, prefix, app)
 
     if (!clientAllowed(env, new URL(request.url).searchParams.get('client_id'))) return message('Desq does not know this app', 'Only Claude and ChatGPT can be connected to Desq for now. Nothing was connected.', 400)
     const asked = await oauth.parseAuthRequest(request)
@@ -202,6 +205,7 @@ ${Microsoft.configured(env) ? `  <p><a class="btn" id="microsoft" href="${esc(Mi
       )
     }
     if (!openFor(env, prefix === '')) return message('Not open for this account yet', 'Connecting AI apps to Desq is being tried out first. Nothing was connected.', 403)
+    if (!(await app.hasNotebook(prefix))) return message(...NO_NOTEBOOK)
     const d = await oauth.describeConsent(asked)
     const begun = await oauth.beginConsent(asked)
     const target = new URL(d.redirectUri)
@@ -232,7 +236,7 @@ ${wantsAdd ? `      <li><label><input type="checkbox" name="add" value="1" check
   }
 }
 
-async function decide(request, env, oauth, who, prefix) {
+async function decide(request, env, oauth, who, prefix, app) {
   const form = await request.formData()
   const handle = String(form.get('handle') || '')
   if (form.get('decision') !== 'allow') {
@@ -242,6 +246,7 @@ async function decide(request, env, oauth, who, prefix) {
   // the account that presses Allow is the one the page named (another tab may have signed in as someone else)
   if (!who || who.email !== form.get('account')) return message('Nothing was connected', 'The account changed while this page was open. Start again from the app you want to connect.', 400)
   if (!openFor(env, prefix === '')) return message('Not open for this account yet', 'Connecting AI apps to Desq is being tried out first. Nothing was connected.', 403)
+  if (!(await app.hasNotebook(prefix))) return message(...NO_NOTEBOOK)
   const yes = await oauth.approveConsent(request, handle, { scope: [READ, ...(form.get('add') === '1' ? [ADD] : [])] })
   const client = await oauth.lookupClient(yes.request.clientId)
   const { redirectTo } = await oauth.completeAuthorization({

@@ -18,7 +18,7 @@
   // deploy writes this value. Before changing it, compare the points: tests/grading/compare.mjs
   "vars": {
     "CLAUDE_MODEL": "claude-opus-5-6",
-    // Desqlab AI for everyone who signs in, within the daily limits (docs/cloud.md); "off" takes it away from all
+    // Desq AI for everyone who signs in, within the daily limits (docs/cloud.md); "off" takes it away from all
     "TUTOR": "all",
     // "Another way" in Review (docs/cloud.md): the owner first; "all" opens it to everyone who signs in, "off" ends it
     "WAYS": "owner"

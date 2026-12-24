@@ -1,4 +1,4 @@
-// What the student writes to Desqlab AI with: the editor of the answers, in one small box. Two spaces or Ctrl+E open
+// What the student writes to Desq AI with: the editor of the answers, in one small box. Two spaces or Ctrl+E open
 // and close a formula (public/doublespace.js hears every editor), and Enter sends. Its symbol bar stays away unless
 // Settings puts it there (tutor.css).
 import * as EditHistory from './edithistory.js'
@@ -59,7 +59,7 @@ export function createPen(host, { base = '', enter }) {
   new MutationObserver(() => {
     const f = field()
     if (!f) return
-    if (!f.hasAttribute('aria-label')) f.setAttribute('aria-label', 'Write to Desqlab AI')
+    if (!f.hasAttribute('aria-label')) f.setAttribute('aria-label', 'Write to Desq AI')
     for (const fn of waiting.splice(0)) fn()
     show()
   }).observe(container, { childList: true, subtree: true, characterData: true })

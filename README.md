@@ -13,7 +13,7 @@ browser. Signing in with Google or Microsoft keeps your notebook on every device
 - **Grade answers.** Claude grades the whole answer against the marking guidelines, the way the exam board's graders do. It gives points, the exact steps that lost them, and how to improve.
 - **Learn in lobbies.** Ready-made tasks are grouped into lobbies (Algebra I, Trigonometry I …), each split into topics and levels. Progress, Review and timed exams build on them.
 - **English and Finnish.** Every task and the whole app switch between EN and FI.
-- **Documents.** Assembly turns answers into solution sheets and reports, with Typeset and PDF export.
+- **Documents.** Assembly turns answers into solution sheets and reports, with Typeset and PDF export. Slides that an AI wrote in LaTeX become a deck to present: paste, look, present.
 
 How each part works: [docs/features.md](docs/features.md).
 

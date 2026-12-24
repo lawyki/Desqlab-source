@@ -457,6 +457,7 @@ export function createSequences({ host, formulaSrc, toast, colours }) {
   texReady(draw)
 
   return {
+    setTemplate,
     show() {
       st.shown = true
       st.bif = null

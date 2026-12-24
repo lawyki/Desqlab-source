@@ -1830,10 +1830,20 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
       ser?.hide()
     },
     tab: () => tab,
+    // what is drawn now, in words: Desq AI is told it, so that "this" means the picture
+    says() {
+      if (tab === 'phase') return `Tab: Phase portrait\nf(z) = ${ph.src}`
+      if (tab === 'planes') return `Tab: Two planes\nf(z) = ${pl.src}\nThe grid is bent ${Math.round(100 * pl.t)} % of the way`
+      const s = extra[tab]().state()
+      if (tab === 'iter') return `Tab: Iterations\nEach step: ${s.step}\n${s.kind === 'c' ? `Every point is a c, start z0 = ${s.z0}` : `Every point is a start, c = ${s.c}`}`
+      if (tab === 'seq') return `Tab: Sequences\nx_{n+1} = ${s.src}\nr = ${s.r}, x_0 = ${s.x0}`
+      return `Tab: Power series in their disc\nSeries of ${s.tpl}, the first ${s.n} terms`
+    },
     // a formula brought from Lens
     setFormula(name, src) {
       if (name === 'phase') phaseBox.set(src)
       else if (name === 'planes') planesBox.set(src)
+      else if (name === 'seq') seqNow().setTemplate(src) // a template's id
     },
     // for the tests
     state: () => ({ tab, phase: { src: ph.src, view: { ...ph.view }, probe: { ...ph.probe }, zp: ph.zp, bands: ph.bands, lines: ph.lines }, planes: { src: pl.src, t: pl.t, probe: { ...pl.probe }, zv: { ...pl.zv }, wr: pl.wr } }),

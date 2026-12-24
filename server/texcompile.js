@@ -46,18 +46,38 @@ function run(cmd, args, { cwd, timeout }) {
     let out = ''
     child.stdout.on('data', (d) => (out.length < 200000 ? (out += d) : null))
     child.stderr.on('data', (d) => (out.length < 200000 ? (out += d) : null))
-    const timer = setTimeout(() => {
+    let timedOut = false
+    const stop = (signal) => {
       try {
-        process.kill(-child.pid, 'SIGKILL')
+        process.kill(-child.pid, signal)
       } catch {}
-      resolve({ code: null, out, timedOut: true })
+    }
+    const timer = setTimeout(() => {
+      timedOut = true
+      // interrupted, pdflatex still writes down where it was; what does not stop at that is killed
+      stop('SIGINT')
+      setTimeout(() => {
+        stop('SIGKILL')
+        resolve({ code: null, out, timedOut })
+      }, 700)
     }, timeout)
     child.on('close', (code) => {
       clearTimeout(timer)
-      resolve({ code, out, timedOut: false })
+      resolve({ code: timedOut ? null : code, out, timedOut })
     })
   })
 }
+
+// an empty folder for one compile, gone when it is done; people take turns
+const inTexFolder = (who, work) =>
+  line.run(who, async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'desq-tex-'))
+    try {
+      return await work(dir)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
 
 // document: the whole .tex; pictures: [{ n, bytes }] written next to it as pic-<n>.png / .jpg (public/typeset.js
 // pictureKind decides which, from the bytes; anything else is left out and the page says so). Returns { ok: true, pdf: Buffer, pages: [Buffer png], pageCount }
@@ -65,37 +85,32 @@ function run(cmd, args, { cwd, timeout }) {
 // or { ok: false, error, log } (log: pdflatex's log, for errorsOf in public/typeset.js).
 async function compileLatex(document, pictures = [], who = '') {
   if (!texAvailable()) return { ok: false, unavailable: true, error: 'LaTeX (pdflatex) is not installed on this server.' }
-  return line.run(who, async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'desq-tex-'))
-    try {
-      fs.writeFileSync(path.join(dir, 'main.tex'), document)
-      const { pictureKind, MAX_PICTURES } = await typesetLib
-      for (const p of (Array.isArray(pictures) ? pictures : []).slice(0, MAX_PICTURES)) {
-        const n = Number(p?.n)
-        const kind = Number.isInteger(n) && n >= 1 && n <= MAX_PICTURES ? pictureKind(p.bytes) : null
-        if (kind) fs.writeFileSync(path.join(dir, `pic-${n}.${kind}`), p.bytes)
-      }
-      const r = await run('pdflatex', ['-interaction=nonstopmode', '-halt-on-error', '-no-shell-escape', '-file-line-error', 'main.tex'], { cwd: dir, timeout: TIMEOUT_MS })
-      let log = ''
-      try {
-        log = fs.readFileSync(path.join(dir, 'main.log'), 'latin1')
-      } catch {}
-      if (r.timedOut) return { ok: false, error: 'Compiling took too long (over 20 s) and was stopped.', log: log || r.out }
-      const pdfFile = path.join(dir, 'main.pdf')
-      if (r.code !== 0 || !fs.existsSync(pdfFile)) return { ok: false, error: 'The LaTeX did not compile.', log: log || r.out }
-      const pageCount = Number((log.match(/Output written on main\.pdf \((\d+) pages?/) || [])[1]) || 1
-      if (pageCount > MAX_PAGES) return { ok: false, error: `The PDF has ${pageCount} pages; at most ${MAX_PAGES} are made.`, log: '' }
-      const pdf = fs.readFileSync(pdfFile)
-      const pages = []
-      const p = await run('pdftoppm', ['-png', '-r', String(PREVIEW_DPI), '-f', '1', '-l', String(PREVIEW_PAGES), 'main.pdf', 'page'], { cwd: dir, timeout: TIMEOUT_MS })
-      if (p.code === 0) {
-        const files = fs.readdirSync(dir).filter((f) => /^page-\d+\.png$/.test(f)).sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0]))
-        for (const f of files) pages.push(fs.readFileSync(path.join(dir, f)))
-      }
-      return { ok: true, pdf, pages, pageCount }
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true })
+  return inTexFolder(who, async (dir) => {
+    fs.writeFileSync(path.join(dir, 'main.tex'), document)
+    const { pictureKind, MAX_PICTURES } = await typesetLib
+    for (const p of (Array.isArray(pictures) ? pictures : []).slice(0, MAX_PICTURES)) {
+      const n = Number(p?.n)
+      const kind = Number.isInteger(n) && n >= 1 && n <= MAX_PICTURES ? pictureKind(p.bytes) : null
+      if (kind) fs.writeFileSync(path.join(dir, `pic-${n}.${kind}`), p.bytes)
     }
+    const r = await run('pdflatex', ['-interaction=nonstopmode', '-halt-on-error', '-no-shell-escape', '-file-line-error', 'main.tex'], { cwd: dir, timeout: TIMEOUT_MS })
+    let log = ''
+    try {
+      log = fs.readFileSync(path.join(dir, 'main.log'), 'latin1')
+    } catch {}
+    if (r.timedOut) return { ok: false, error: 'Compiling took too long (over 20 s) and was stopped.', log: log || r.out }
+    const pdfFile = path.join(dir, 'main.pdf')
+    if (r.code !== 0 || !fs.existsSync(pdfFile)) return { ok: false, error: 'The LaTeX did not compile.', log: log || r.out }
+    const pageCount = Number((log.match(/Output written on main\.pdf \((\d+) pages?/) || [])[1]) || 1
+    if (pageCount > MAX_PAGES) return { ok: false, error: `The PDF has ${pageCount} pages; at most ${MAX_PAGES} are made.`, log: '' }
+    const pdf = fs.readFileSync(pdfFile)
+    const pages = []
+    const p = await run('pdftoppm', ['-png', '-r', String(PREVIEW_DPI), '-f', '1', '-l', String(PREVIEW_PAGES), 'main.pdf', 'page'], { cwd: dir, timeout: TIMEOUT_MS })
+    if (p.code === 0) {
+      const files = fs.readdirSync(dir).filter((f) => /^page-\d+\.png$/.test(f)).sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0]))
+      for (const f of files) pages.push(fs.readFileSync(path.join(dir, f)))
+    }
+    return { ok: true, pdf, pages, pageCount }
   })
 }
 
@@ -108,4 +123,4 @@ function compiledJson(r) {
 // pictures as JSON carries them: [{ n, data (base64) }] -> [{ n, bytes }]
 const picturesFromJson = (list) => (Array.isArray(list) ? list : []).filter((p) => p && typeof p.data === 'string').map((p) => ({ n: Number(p.n), bytes: Buffer.from(p.data, 'base64') }))
 
-module.exports = { compileLatex, compiledJson, texAvailable, picturesFromJson }
+module.exports = { compileLatex, compiledJson, texAvailable, picturesFromJson, inTexFolder, runTex: run }

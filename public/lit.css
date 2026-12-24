@@ -487,6 +487,17 @@ body[data-space='physics'] .lit-art .d { inset: -40px -120px; transform: skewX(-
 .hello.lit .goal .week i { background: rgb(255 255 255 / 0.26); }
 .hello.lit .goal .week i.on { background: #fff; }
 .hello.lit .goal .week i.now { background: var(--lit-a2, #fff); box-shadow: 0 0 8px var(--lit-a2, #fff); }
+/* reached: no ring closes round the number. A cut tile of light holds the count, with the small tick of a done level */
+.won { position: relative; display: grid; place-items: center; align-content: center; flex: none; width: 60px; height: 60px; border-radius: var(--r-card); isolation: isolate; color: rgb(var(--lit-deep, 6 47 154)); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.9), 0 10px 20px -10px rgb(var(--lit-deep, 6 47 154) / 0.7), 0 0 26px -6px color-mix(in srgb, var(--lit-a, #3fdcff) 80%, transparent); }
+.won > svg:first-child { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; border-radius: inherit; }
+.won .w1 { fill: #fff; }
+.won .w2 { fill: color-mix(in srgb, var(--lit-a, #3fdcff) 26%, #fff); }
+.won .w3 { fill: color-mix(in srgb, var(--lit-a2, #46b8ff) 52%, #fff); }
+.won .w4 { fill: color-mix(in srgb, var(--lit-a2, #46b8ff) 24%, #fff); }
+.won .w5 { fill: color-mix(in srgb, var(--lit-a, #3fdcff) 40%, #fff); }
+.won b, .hello.lit .goal .won b { font-family: var(--disp); font-size: 22px; line-height: 24px; letter-spacing: -0.02em; color: inherit; font-variant-numeric: tabular-nums; }
+.won.wide b, .hello.lit .goal .won.wide b { font-size: 17px; }
+.won-ok { width: 13px; height: 13px; margin-top: 1px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .hello.lit .goal .goal-up { color: #fff; text-decoration: underline; }
 /* the quiet note on the lit band: a glass pill, its action a white button */
 .hello.lit .nudge, :root[data-theme='dark'] .hello.lit .nudge { color: rgb(255 255 255 / 0.9); background: linear-gradient(rgb(255 255 255 / 0.12), rgb(255 255 255 / 0.12)), rgb(var(--lit-deep) / 0.3); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 14px 28px -18px rgb(var(--lit-deep) / 0.85); }
@@ -628,3 +639,19 @@ body[data-space='math'] .logo, .sm-math { color: #fff; }
 body[data-space='physics'] .logo, .sm-tile.sm-physics, :root[data-theme='dark'] body[data-space='physics'] .logo { --mk-a: #b852e6; --mk-b: #6a24bf; --mk-l: 255 143 210; --mk-la: 0.42; --mk-d: 48 10 98; --mk-glow: 138 52 220; color: #fff; }
 body[data-space='assembly'] .logo, .sm-tile.sm-assembly, :root[data-theme='dark'] body[data-space='assembly'] .logo { --mk-a: #ffd24a; --mk-b: #f5b414; --mk-l: 255 255 255; --mk-la: 0.34; --mk-d: 170 100 0; --mk-glow: 230 160 10; color: #17181c; }
 .brandbox.open .brand .logo { box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.32), 0 10px 22px -8px rgb(var(--mk-glow) / 0.75); }
+
+/* Your map's last row at the last topic of a lobby: the way on, in the next lobby's own colours. As low as a cell. */
+#home-body .ym-on { grid-column: 2 / -1; position: relative; display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; min-height: 40px; padding: 0 14px 0 16px; border: 0; border-radius: var(--r-ctl); background: var(--g); font: inherit; font-size: var(--fs-sm); font-weight: 600; color: #fff; text-align: left; cursor: pointer; transition: filter 0.3s var(--ease); }
+#home-body .ym-on > .lit-art { border-radius: inherit; }
+#home-body .ym-on > span:not(.lit-art) { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+#home-body .ym-on .ym-say { font-weight: 500; color: rgb(255 255 255 / 0.9); }
+#home-body .ym-on .ym-say svg { width: 16px; height: 16px; flex: none; }
+#home-body .ym-on .ym-go { flex: none; }
+#home-body .ym-on .lit-ch { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transition: translate 0.35s var(--out); }
+#home-body .ym-on:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px color-mix(in srgb, var(--accent) 55%, transparent); }
+#home-body .ym-on:active { filter: brightness(0.96); }
+@media (hover: hover) {
+  #home-body .ym-on:hover { filter: brightness(1.05); }
+  #home-body .ym-on:hover .lit-ch { translate: 3px 0; }
+}
+@media (max-width: 760px) { #home-body .ym-on { justify-content: flex-end; padding: 0 10px; } #home-body .ym-on > .ym-say:not(.lit-art) { display: none; } #home-body .ym-on .ym-go { white-space: normal; font-size: 12px; line-height: 14px; } }

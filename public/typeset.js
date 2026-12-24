@@ -160,8 +160,8 @@ export function stampOf(task, lang = 'en') {
 // pdflatex itself runs with no shell, and may read and write only inside its own empty folder (openin_any and
 // openout_any "p"); this check is the second wall: no reading or writing files, no PDF actions or raw PDF code,
 // no changing what characters mean (the way to spell a forbidden command without writing it), no preamble.
-const FORBIDDEN = [
-  [/\\(?:input|include|includeonly|InputIfFileExists|IfFileExists|endinput|includegraphics|lstinputlisting|verbatiminput)(?![A-Za-z])/, 'reading files'],
+export const FORBIDDEN = [
+  [/\\(?:input|include|includeonly|InputIfFileExists|IfFileExists|endinput|includegraphics|lstinputlisting|verbatiminput|[BL]?VerbatimInput)(?![A-Za-z])/, 'reading files'],
   [/\\(?:openin|openout|read|readline|write|immediate|closein|closeout|newwrite|newread)(?![A-Za-z])/, 'reading or writing files'],
   [/\\begin\s*\{\s*filecontents\*?\s*\}/, 'writing files'],
   [/\\(?:special|pdf[A-Za-z]*|directlua|latelua|luaexec|XeTeX[A-Za-z]*|shipout|output)(?![A-Za-z])/, 'raw PDF code'],

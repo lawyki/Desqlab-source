@@ -12,10 +12,11 @@
 import { formulasDropped } from './answer.js'
 import { cleanSkills } from './learning.js'
 import { cleanDoc } from './assembly.js'
+import { cleanDeck } from './slides.js'
 
 export const KEEP = 50
 export const MERGE_MS = 5 * 60 * 1000
-export const FIELDS = ['title', 'subject', 'source', 'maxPoints', 'promptHtml', 'promptHtmlFi', 'guidelines', 'answerHtml', 'answerText', 'parts']
+export const FIELDS = ['title', 'subject', 'source', 'maxPoints', 'promptHtml', 'promptHtmlFi', 'guidelines', 'answerHtml', 'answerText', 'parts', 'deck']
 const PART_FIELDS = ['id', 'label', 'maxPoints', 'promptHtml', 'promptHtmlFi', 'answerHtml', 'answerText']
 export const VIA = ['edit', 'drive', 'restore', 'import', 'earlier']
 export const VIA_LABEL = { edit: 'Edited in Desq', drive: 'Edited in Google Drive', restore: 'Restored', import: 'Imported', earlier: 'Before the history began' }
@@ -26,6 +27,10 @@ export function fieldsOf(task) {
   for (const k of FIELDS) {
     if (k === 'parts') {
       out.parts = task.parts?.length ? task.parts.map((p) => Object.fromEntries(PART_FIELDS.map((f) => [f, p[f] ?? (f === 'maxPoints' ? 0 : '')]))) : null
+    } else if (k === 'deck') {
+      // only documents that are slides have one: the others' versions read as they always did
+      const deck = cleanDeck(task.deck)
+      if (deck) out.deck = deck
     } else if (k === 'maxPoints') out.maxPoints = task.maxPoints ?? null
     else out[k] = task[k] ?? ''
   }
@@ -182,6 +187,8 @@ export function changedText(fa, fb, toText) {
   add('Statement (FI)', toText(fa.promptHtmlFi), toText(fb.promptHtmlFi))
   add('Marking guidelines', plain(fa.guidelines), plain(fb.guidelines))
   add('Answer', toText(fa.answerHtml), toText(fb.answerHtml))
+  add('Slides', plain(fa.deck?.tex), plain(fb.deck?.tex))
+  add('Look', plain(fa.deck?.look), plain(fb.deck?.look))
   const pa = fa.parts || []
   const pb = fb.parts || []
   const labels = (ps) => ps.map((p) => `${p.label} (${p.maxPoints} p)`).join(', ')

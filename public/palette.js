@@ -15,6 +15,7 @@
 // and off is a short reason when the control cannot be used here. Changing a setting keeps the palette open.
 
 import { t } from './i18n.js'
+import { lobbyTex, marked } from './lobbytex.js'
 
 export const isMac = () => /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '')
 export const modKey = () => (isMac() ? '⌘' : 'Ctrl')
@@ -213,7 +214,7 @@ export function createPalette({ commands, shortcuts, map = null, pickLobby = nul
     const desc = setting && (withDesc || c.off) ? `<span class="palette-desc">${escHtml(c.off || c.desc || '')}</span>` : ''
     const where = setting && !withDesc ? `<span class="palette-hint">${escHtml(c.section)}</span>` : ''
     return `${head}<li role="option" id="pal-${i}" data-i="${i}" class="palette-item${setting ? ' pal-setting' : ''}${c.off ? ' off' : ''}${i === active ? ' active' : ''}" aria-selected="${i === active}"${c.off ? ' aria-disabled="true"' : ''}${setting || isToggle(c) ? ` aria-description="${escHtml(setting ? stateOf(c) : t(c.on ? 'On' : 'Off'))}"` : ''}>
-      ${iconOf(setting ? { svg: c.svg } : c)}<span class="palette-text"><span class="palette-label">${highlight(t(c.label), at)}</span>${desc}</span>${where}${right}</li>`
+      ${iconOf(setting ? { svg: c.svg } : c)}<span class="palette-text"><span class="palette-label">${c.group === 'Topics' && marked(c.label) !== c.label ? lobbyTex(c.label) : highlight(t(c.label), at)}</span>${desc}</span>${where}${right}</li>`
   }
 
   function render() {

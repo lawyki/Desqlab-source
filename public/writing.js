@@ -15,6 +15,7 @@
 // The string functions need no DOM.
 
 import { MARK, runOf, stripMarks } from './display.js'
+import { isStandIn, stillWaiting, waitFor, waitOver } from './mathwait.js'
 
 const MATH_SRC = /\/math\.svg\?latex=/
 // MathJax's ex is 0.4305 of its em; formulas are drawn a little larger than the text so their x-height meets
@@ -96,8 +97,7 @@ function readMetrics(svg) {
 }
 function metricsOf(src) {
   if (metrics.has(src)) return metrics.get(src)
-  const p = fetch(src)
-    .then((r) => (r.ok ? r.text() : ''))
+  const p = drawn(src)
     .then((t) => {
       const m = readMetrics(t)
       metrics.set(src, m)
@@ -106,6 +106,31 @@ function metricsOf(src) {
     .catch(() => (metrics.set(src, null), null))
   metrics.set(src, p)
   return p
+}
+// The formula's picture as text. While the renderer is away the server answers with a stand-in (cloud/worker.js):
+// then it is asked again, with growing pauses, until the formula itself comes.
+async function drawn(src) {
+  for (let wait = 1200, cache = 'default'; ; wait *= 1.8, cache = 'reload') {
+    // a line that drops for a moment on a later try is one more pause; the first try fails as it always did
+    const r = await fetch(src, { cache }).catch((e) => (cache === 'reload' ? null : Promise.reject(e)))
+    if (r && r.headers.get('x-desq-formula') !== 'fallback') return r.ok ? r.text() : ''
+    if (wait > 60000) return ''
+    await new Promise((go) => setTimeout(go, wait))
+  }
+}
+// A formula's picture has come. A stand-in keeps the blurred place for a while; if the formula takes longer than that,
+// its LaTeX is better than nothing. Either way the picture is asked for once more when the formula is there.
+const PATIENCE_MS = 12000
+function arrived(img) {
+  const src = img.getAttribute('src') || ''
+  if (!MATH_SRC.test(src)) return
+  if (!isStandIn(img, latexOfSrc(src) || '')) return waitOver(img)
+  setTimeout(() => img.getAttribute('src') === src && waitOver(img), PATIENCE_MS)
+  Promise.resolve(metricsOf(src)).then((m) => {
+    if (!m || img.getAttribute('src') !== src) return
+    img.removeAttribute('src')
+    img.setAttribute('src', src)
+  })
 }
 const em = (ex) => `${Math.round(ex * EX_EM * SCALE * 1000) / 1000}em`
 function apply(img, m) {
@@ -132,6 +157,10 @@ export function fitOne(img) {
   if (!MATH_SRC.test(src)) return
   const fresh = freshSrc(src, img.getAttribute('data-latex') || img.getAttribute('alt'))
   if (fresh !== src) img.setAttribute('src', (src = fresh))
+  const latex = latexOfSrc(src) || ''
+  waitFor(img, latex)
+  // a new picture of a formula whose stand-in was here already: it has no load of its own to wait for
+  if (img.complete && isStandIn(img, latex)) arrived(img)
   const m = metricsOf(src)
   if (m && typeof m.then === 'function') m.then((x) => apply(img, x))
   else apply(img, m)
@@ -145,10 +174,14 @@ let watching = false
 export function watch(doc = document) {
   if (watching) return
   watching = true
+  const came = (e) => e.target.nodeName === 'IMG' && (e.type === 'load' ? arrived(e.target) : waitOver(e.target))
+  doc.addEventListener('load', came, true)
+  doc.addEventListener('error', came, true) // app.js healFormulaImages shows its LaTeX and gets it back
   fit(doc.body)
   new MutationObserver((list) => {
     for (const r of list) {
       if (r.type === 'attributes') {
+        if (r.target.nodeName === 'IMG' && r.attributeName === 'class') stillWaiting(r.target, latexOfSrc(r.target.getAttribute('src')) || '')
         if (r.attributeName === 'src') fitOne(r.target)
         // the picture of a formula that was being edited shows again: the formula was just closed
         else if (r.target.nodeName === 'IMG' && ` ${r.oldValue || ''} `.includes(' active ') && !r.target.classList.contains('active')) settle(r.target)
@@ -401,7 +434,7 @@ function tallestOnLine(field, rect, open) {
     bottom = Math.max(bottom, r.bottom)
   }
   for (const img of field.querySelectorAll('img')) if (img.style.display !== 'none') take(img.getBoundingClientRect())
-  if (open) take(open.getBoundingClientRect())
+  if (open) take(roomRect(open))
   return top === rect.top && bottom === rect.bottom ? rect : { top, bottom, height: bottom - top, left: rect.left, right: rect.right, width: rect.width }
 }
 export function attachCaretLine(container, host) {
@@ -413,16 +446,25 @@ export function attachCaretLine(container, host) {
   host.classList.add('dq-writing')
   host.appendChild(band)
   let frame = 0
+  let away = true
+  let came = 0
   const place = () => {
     frame = 0
     const field = container.querySelector('.rich-text-editor')
+    if (field) seat(field)
+    const inside = host.contains(doc.activeElement)
+    // coming in from elsewhere, the band is put on the line at once (the caret can settle a frame later): only
+    // later moves glide
+    if (inside && away) came = performance.now()
+    away = !inside
+    if (inside) band.classList.toggle('fresh', performance.now() - came < 150)
     const sel = doc.getSelection()
     if (!field || !sel?.rangeCount || !field.contains(sel.anchorNode) || doc.activeElement === null) return off()
     const base = host.getBoundingClientRect()
     const fr = field.getBoundingClientRect()
     let rect = null
     const open = field.querySelector('.math-editor-equation-field.mq-focused')
-    if (open) rect = open.getBoundingClientRect()
+    if (open) rect = roomRect(open)
     else {
       const r = sel.getRangeAt(0).cloneRange()
       r.collapse(false)
@@ -478,6 +520,9 @@ export function attachCaretLine(container, host) {
   container.addEventListener('input', later, true)
   // also when a formula that just closed gets its own size (writing.js fit) or its picture: the line moves with it
   new MutationObserver((records) => {
+    // at once, not in the next frame: the box is never shown at its own height first
+    const field = container.querySelector('.rich-text-editor')
+    if (field) seat(field)
     later()
     // the formula caret breathes (style.css). MathQuill moves it on every key, and a moved element starts its
     // animation over: the caret flashed full on and faded again. Each new start picks the breath up where a clock
@@ -534,6 +579,65 @@ function besideCaret(parent, offset, doc) {
   const r = doc.createRange()
   r.selectNodeContents(n)
   return [...r.getClientRects()].find((q) => q.height) || null
+}
+
+// The open formula takes the room of its picture. The formula box is drawn by another engine (MathQuill) than the
+// picture (MathJax), up to 20px taller for the same formula, and every line under it moved by the difference when a
+// formula opened, and back when it closed. The box hangs out of the line by that difference instead (margins, style
+// only): the line keeps the height the picture gave it. Once something is written, the room is what the picture of a
+// formula of this height usually takes: a short one fits in the text line, a tall one needs more.
+export function roomFor(H, em, lineHeight, was) {
+  const spare = (lineHeight - 1.211 * em) / 2
+  const line = { up: 0.969 * em + spare, down: 0.242 * em + spare }
+  const mid = was ? (was.up - was.down) / 2 : em / 4
+  let room = was && Math.abs(was.H - H) < 0.5 ? was : H < 2.5 * em ? { up: Math.min(line.up, mid + H / 2), down: Math.min(line.down, H / 2 - mid) } : { up: 0.51 * H + em / 4, down: 0.31 * H }
+  // never so far out that it lies on the line above or below
+  const over = 0.55 * em
+  const up = Math.max(room.up, mid + H / 2 - over - Math.max(0, line.up - room.up))
+  const down = Math.max(room.down, H / 2 - mid - over - Math.max(0, line.down - room.down))
+  return { top: up - mid - H / 2, bottom: down + mid - H / 2, down }
+}
+const seats = new WeakMap()
+function seat(field) {
+  const wrap = field.querySelector('.math-editor-wrapper')
+  const box = wrap?.firstElementChild
+  const f = box?.querySelector('.math-editor-equation-field')
+  const editor = f?.closest('.math-editor')
+  if (!editor) return
+  const H = f.offsetParent === null ? 0 : f.getBoundingClientRect().height
+  // a formula written as code (an array) or a table has a box of its own kind
+  if (!H || editor.matches('.dq-code, .dq-table') || document.documentElement.classList.contains('dq-latex-source')) {
+    if (seats.delete(box)) box.classList.remove('dq-seat')
+    return
+  }
+  const cs = getComputedStyle(wrap.parentElement)
+  const em = parseFloat(cs.fontSize)
+  let s = seats.get(box)
+  if (!s) {
+    // the hidden picture of the formula still says how tall it was, and how deep under the text's baseline
+    const img = wrap.parentElement.querySelector('img.active')
+    const h = parseFloat(img?.style.height) * em
+    const d = -parseFloat(img?.style.verticalAlign) * em
+    s = { was: h && Number.isFinite(d) ? { up: h - d, down: d, H } : null }
+    seats.set(box, s)
+  }
+  const r = roomFor(H, em, parseFloat(cs.lineHeight) || 1.75 * em, s.was)
+  const to = [r.top, r.bottom, -r.down].map((n) => n.toFixed(2) + 'px').join(' ')
+  if (s.to === to && box.classList.contains('dq-seat')) return
+  s.to = to
+  const [top, bottom, base] = to.split(' ')
+  box.style.setProperty('--seat-top', top)
+  box.style.setProperty('--seat-bottom', bottom)
+  box.style.setProperty('--seat-base', base)
+  box.classList.add('dq-seat')
+}
+// the room an open formula takes in its line: its box without what hangs out
+function roomRect(f) {
+  const r = f.getBoundingClientRect()
+  const s = seats.get(f.closest('.dq-seat'))
+  if (!s?.to) return r
+  const [up, down] = s.to.split(' ').map(parseFloat)
+  return { top: r.top - up, bottom: r.bottom + down, height: r.height + up + down, left: r.left, right: r.right, width: r.width }
 }
 
 // The box a formula was written in, as it was the moment before it closed (a key, a click, the focus leaving), so

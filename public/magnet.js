@@ -1,4 +1,4 @@
-// The pull of Desqlab AI's mark (public/tutor.js) on a mouse that comes near. Three things answer it, each on its own
+// The pull of Desq AI's mark (public/tutor.js) on a mouse that comes near. Three things answer it, each on its own
 // spring, so they never move as one stiff piece:
 //   the body   leans out to meet the pointer
 //   the skin   bends: the side that faces the pointer swells towards it, the waist narrows

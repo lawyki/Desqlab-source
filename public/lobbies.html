@@ -8,6 +8,7 @@
 <link rel="icon" href="favicon.svg?v=8" type="image/svg+xml">
 <link rel="icon" href="favicon-64.png?v=8" type="image/png" sizes="64x64">
 <link rel="stylesheet" href="public-pages.css">
+<link rel="stylesheet" href="texmath.css">
 <link rel="stylesheet" href="corners.css">
 <link rel="stylesheet" href="wordmark.css">
 <script>
@@ -40,14 +41,17 @@
   <div id="purple" class="cards" aria-label="Lobbies beyond high school"></div>
 </main>
 <script type="module">
+import { saved, coursesFor } from './profile.js'
+import { lobbyTex } from './lobbytex.js'
+const me = saved() // which course names to show
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 const AREA = { 'algebra-1': ['alg', 'x²'], 'algebra-2': ['alg', 'x²'], 'trig-1': ['trig', 'θ'], 'trig-2': ['trig', 'θ'], proof: ['proof', '∴'] }
 const card = (l) => `
   <a class="card${l.kind === 'purple' ? ' purple' : ''}${AREA[l.id] ? ' a-' + AREA[l.id][0] : ''}" href="lobby/${encodeURIComponent(l.id)}">
     ${AREA[l.id] ? `<span class="tile" aria-hidden="true">${AREA[l.id][1]}</span>` : ''}<h2>${esc(l.title)}</h2>
-    <p class="meta">${[...l.courses.map(esc), `${l.topics.length} topics`, `${l.taskCount} tasks`].join(' · ')}</p>
-    <p class="blurb">${esc(l.blurb)}</p>
-    <p class="topics">${l.topics.map((t) => esc(t.title)).join(' · ')}</p>
+    <p class="meta">${[...coursesFor(me, l.courses).map(esc), `${l.topics.length} topics`, `${l.taskCount} tasks`].join(' · ')}</p>
+    <p class="blurb">${lobbyTex(l.blurb)}</p>
+    <p class="topics">${l.topics.map((t) => lobbyTex(t.title)).join(' · ')}</p>
   </a>`
 try {
   const r = await fetch('lobby-data/index.json')

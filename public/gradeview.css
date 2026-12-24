@@ -57,6 +57,7 @@
 .gv-go .lead small { color: rgb(255 255 255 / 0.92); }
 .gv-go .lead > .ic { color: #fff; }
 .gv-go .lead i { background: rgb(255 255 255 / 0.18); color: #fff; }
+.gv:not(.changed) .gv-regrade, .gv.changed .gv-go .lead:not(.gv-regrade), .gv.changed .gv-ready { display: none; }
 .gv-go .nudge { animation: gv-nudge 520ms var(--ease); }
 @keyframes gv-nudge { 40% { transform: scale(1.02); } }
 @media (hover: hover) {
@@ -128,4 +129,35 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .gv *, .spot-note { animation: none !important; transition: none !important; }
+}
+
+/* while it grades (gradingView): an arc turns where the points will stand, a light reads down the answer */
+.gw .gw-ring { position: relative; background: var(--track); }
+.gw-ring > i { position: absolute; inset: 0; border-radius: 50%; corner-shape: round; background: conic-gradient(transparent 25%, var(--accent-text)); animation: gw-turn 1.5s linear var(--gw-at, 0s) infinite; }
+.gw-ring .ring-in { position: relative; }
+.gw-ring .num { color: var(--muted); }
+.gw-stage { animation: gv-back 300ms var(--ease); }
+.gw-paper { position: relative; margin: 16px 0 4px; padding: 14px 16px; max-height: 236px; overflow: hidden; box-sizing: border-box; border-radius: var(--r-card); background: color-mix(in srgb, var(--accent-soft) 32%, var(--panel)); -webkit-mask-image: linear-gradient(#000 88%, transparent); mask-image: linear-gradient(#000 88%, transparent); }
+.gw-text { min-height: 72px; max-height: 208px; overflow: hidden; font-size: 14px; line-height: 1.7; color: var(--ink); opacity: 0.72; }
+.gw-text img { max-width: 100%; }
+.gw-light { position: absolute; inset: 0; background: linear-gradient(transparent 30%, color-mix(in srgb, var(--accent-text) 24%, transparent) 86%, transparent); transform: translateY(-100%); animation: gw-read 3.4s cubic-bezier(0.45, 0.05, 0.55, 0.95) var(--gw-at, 0s) infinite; }
+/* work without points: Lean */
+.gw-row { display: flex; align-items: center; gap: 12px; }
+.gw-row b { font-size: 14.5px; font-weight: 650; }
+.gw-row p { margin: 2px 0 0; font-size: 13px; line-height: 1.45; color: var(--ink-2); }
+.gw-row .gw-ring { flex: none; width: 34px; height: 34px; border-radius: 50%; corner-shape: round; }
+.gw-row .gw-ring::after { content: ''; position: absolute; inset: 4px; border-radius: 50%; corner-shape: round; background: var(--panel); }
+@keyframes gw-turn { to { transform: rotate(360deg); } }
+@keyframes gw-read { 0% { transform: translateY(-100%); opacity: 1; } 78% { transform: none; opacity: 1; } 92%, 100% { transform: none; opacity: 0; } }
+/* the points land where the arc was turning */
+.gv.landed .ring { animation: gw-land 460ms var(--ease); }
+.gv.landed :is(.gv-top > div:last-child, .gv-first > :not(.gv-head)) { animation: gw-in 380ms var(--ease) backwards; }
+.gv.landed .gv-first > :not(.gv-head) { animation-delay: 90ms; }
+@keyframes gw-land { from { transform: scale(0.88); } 55% { transform: scale(1.04); } }
+@keyframes gw-in { from { opacity: 0; transform: translateY(8px); } }
+/* less motion: the arc turns slowly (the rule for all of them would stop it, and then nothing tells that the work goes on), the light stands still */
+@media (prefers-reduced-motion: reduce) {
+  .gw .gw-ring > i { animation: gw-turn 6s linear infinite !important; }
+  .gw-light, .gw-stage { animation: none; }
+  .gv.landed :is(.ring, .gv-top > div:last-child, .gv-first > :not(.gv-head)) { animation: none; }
 }

@@ -25,6 +25,11 @@
       const l = localStorage.getItem('desq-lang')
       if (l && l !== 'en') document.documentElement.classList.add('i18n-wait'), (document.documentElement.lang = l)
     } catch (e) {}
+    // a teacher's home is Assembly: a new visit that asks for nothing in particular starts there
+    try {
+      if (localStorage.getItem('desq-home') === 'assembly' && !sessionStorage.getItem('desq-visit') && !location.hash && /\/(index\.html)?$/.test(location.pathname)) localStorage.setItem('desq-space', 'assembly')
+      sessionStorage.setItem('desq-visit', '1')
+    } catch (e) {}
     // the theme before the first paint: the saved choice (light unless dark or the system's was chosen) (app.js keeps it up to date)
     try {
       const t = localStorage.getItem('desq-theme')
@@ -39,6 +44,8 @@
   <link rel="stylesheet" href="round2.css" />
   <link rel="stylesheet" href="typeset.css" />
   <link rel="stylesheet" href="assembly.css" />
+  <link rel="stylesheet" href="slides.css" />
+  <link rel="stylesheet" href="texmath.css" />
   <link rel="stylesheet" href="viz.css" />
   <link rel="stylesheet" href="lens.css" />
   <link rel="stylesheet" href="figure.css" />
@@ -59,6 +66,7 @@
   <link rel="stylesheet" href="touch.css" />
   <link rel="stylesheet" href="morph.css" />
   <link rel="stylesheet" href="craft.css" />
+  <link rel="stylesheet" href="account.css" />
   <link rel="stylesheet" href="making.css" />
   <link rel="stylesheet" href="lobbyicons.css" />
   <link rel="stylesheet" href="calendar.css" />
@@ -104,6 +112,7 @@
     <button type="button" id="arrange-btn" class="ibtn" aria-pressed="false" aria-label="Arrange the layout" title="Arrange the layout"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.9 1.9a3.8 3.8 0 0 0-3.6 5L2.6 11.6a1.4 1.4 0 0 0 2 2l4.7-4.7a3.8 3.8 0 0 0 5-3.6l-2.3.5-1.6-1.6z"/></svg></button>
     <button type="button" id="theme-btn" class="ibtn" aria-label="Switch between light and dark"><svg class="ic i-moon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 9.5A5.5 5.5 0 0 1 6.5 3 5.5 5.5 0 1 0 13 9.5z"/></svg><svg class="ic i-sun" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1"/></svg></button>
     <button type="button" id="save-indicator" class="save-ind hidden" aria-haspopup="dialog" aria-expanded="false" aria-controls="save-menu"><span class="si-dot" aria-hidden="true"></span><span class="si-text" aria-live="polite">Saved</span></button>
+    <button type="button" id="sample-leave" class="btn small primary only-sample">Leave the sample</button>
     <button type="button" id="signin-top" class="btn small primary only-guest">Sign in</button>
     <a href="#settings" id="account-btn" class="avatar only-member" aria-label="Account and settings"></a>
     <a href="#settings" id="settings-btn" class="ibtn" aria-label="Settings" title="Settings"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.86 3.24L7.15 1.66L8.85 1.66L9.14 3.24L10.56 3.82L11.88 2.91L13.09 4.12L12.18 5.44L12.76 6.86L14.34 7.15L14.34 8.85L12.76 9.14L12.18 10.56L13.09 11.88L11.88 13.09L10.56 12.18L9.14 12.76L8.85 14.34L7.15 14.34L6.86 12.76L5.44 12.18L4.12 13.09L2.91 11.88L3.82 10.56L3.24 9.14L1.66 8.85L1.66 7.15L3.24 6.86L3.82 5.44L2.91 4.12L4.12 2.91L5.44 3.82z"/><circle cx="8" cy="8" r="2.1"/></svg></a>
@@ -145,12 +154,13 @@
       <div id="select-bar" class="select-bar hidden" role="toolbar" aria-label="Selected tasks"></div>
       <ul id="task-list" class="task-list" aria-label="Tasks" aria-busy="true"><li class="skeleton" aria-hidden="true"><span class="skel w75"></span><span class="skel w40"></span></li><li class="skeleton" aria-hidden="true"><span class="skel w60"></span><span class="skel w30"></span></li><li class="skeleton" aria-hidden="true"><span class="skel w85"></span><span class="skel w40"></span></li></ul>
       <div class="sidebar-foot">
+        <div class="note only-sample"><p><b>Sample notebook</b><br />Try anything. Nothing here touches your own notebook.</p><button type="button" class="btn small wide" id="sample-back">Back to my notebook</button></div>
         <div id="signin-box" class="note signin-note hidden">
           <p id="signin-text">Your pages stay in this browser. Sign in to keep them on every device and in Google Drive.</p>
           <button type="button" class="btn small wide" id="signin-open">Sign in or create an account</button>
         </div>
         <div id="move-box" class="note move-note hidden"></div>
-        <div class="only-member connected" id="connected">
+        <div class="only-member not-sample connected" id="connected">
           <div class="eyebrow">Connected</div>
           <a href="#connections" class="srow cn hidden" id="drive-mini"><span class="ctile"><svg class="gdrive-logo" viewBox="0 0 87.3 78" width="16" height="16" aria-hidden="true"><path d="m6.6 66.85 3.85 6.65c.8 1.4 1.95 2.5 3.3 3.3l13.75-23.8h-27.5c0 1.55.4 3.1 1.2 4.5z" fill="#0066da"/><path d="m43.65 25-13.75-23.8c-1.35.8-2.5 1.9-3.3 3.3l-25.4 44a9.06 9.06 0 0 0 -1.2 4.5h27.5z" fill="#00ac47"/><path d="m73.55 76.8c1.35-.8 2.5-1.9 3.3-3.3l1.6-2.75 7.65-13.25c.8-1.4 1.2-2.95 1.2-4.5h-27.502l5.852 11.5z" fill="#ea4335"/><path d="m43.65 25 13.75-23.8c-1.35-.8-2.9-1.2-4.5-1.2h-18.5c-1.6 0-3.15.45-4.5 1.2z" fill="#00832d"/><path d="m59.8 53h-32.3l-13.75 23.8c1.35.8 2.9 1.2 4.5 1.2h50.8c1.6 0 3.15-.45 4.5-1.2z" fill="#2684fc"/><path d="m73.4 26.5-12.7-22c-.8-1.4-1.95-2.5-3.3-3.3l-13.75 23.8 16.15 28h27.45c0-1.55-.4-3.1-1.2-4.5z" fill="#ffba00"/></svg></span><span class="sn">Google Drive</span><span class="m cst" id="drive-mini-state"></span></a>
           <a href="#connections" class="srow cn" id="claude-mini"><span class="ctile claude-mark" aria-hidden="true"><svg class="ic" viewBox="0 0 16 16"><path d="m3.7 4.6 3.4 3.4-3.4 3.4M8.6 11.4h3.7"/></svg></span><span class="sn">Your Claude</span><span class="m cst" id="claude-mini-state"></span></a>
@@ -175,7 +185,7 @@
         <header class="page-head lobbies-head">
           <div><p class="eyebrow" id="lobbies-eyebrow">Lobbies</p>
           <h1 id="lobbies-title">Lobbies</h1></div>
-          <p class="legend"><span class="lvchip lv-m"><span class="lvcap lv-m" aria-hidden="true">M</span><span>Mechanical</span></span><span class="lvchip lv-m2"><span class="lvcap lv-m2" aria-hidden="true">M2</span><span>Mechanical, hard</span></span><span class="lvchip lv-1"><span class="lvcap lv-1" aria-hidden="true">I</span><span>Book level</span></span><span class="lvchip lv-2"><span class="lvcap lv-2" aria-hidden="true">II</span><span>Matriculation</span></span><span class="lvchip lv-pink"><span class="lvcap lv-pink" aria-hidden="true">III</span><span>Beyond the book</span></span></p>
+          <p class="legend"><span class="lvchip lv-m"><span class="lvcap lv-m" aria-hidden="true">M</span><span>Mechanical</span></span><span class="lvchip lv-m2"><span class="lvcap lv-m2" aria-hidden="true">M2</span><span>Mechanical, hard</span></span><span class="lvchip lv-1"><span class="lvcap lv-1" aria-hidden="true">I</span><span>Book level</span></span><span class="lvchip lv-2"><span class="lvcap lv-2" aria-hidden="true">II</span><span id="legend-2">Matriculation</span></span><span class="lvchip lv-pink"><span class="lvcap lv-pink" aria-hidden="true">III</span><span>Beyond the book</span></span></p>
           <p class="legend map-legend" aria-hidden="true"><span><i></i>not started</span><span><i class="c2"></i>under way</span><span><i class="c3"></i>done</span><span><i class="u"></i>university</span></p>
           <div class="seg-switch" id="lobbies-mode" role="group" aria-label="Show the lobbies as"><button type="button" data-mode="cards" aria-pressed="true">Cards</button><button type="button" data-mode="map" aria-pressed="false">Map</button></div>
         </header>
@@ -495,6 +505,8 @@
             </div>
           </header>
 
+          <div class="deck hidden" id="deck"></div>
+
           <section class="stmt" id="prompt-block">
             <div class="stmt-head"><h2 class="chip-s" id="prompt-title">Task</h2>
               <span class="hint" id="prompt-hint">Paste or write the task statement. Formulas: Ctrl+E</span>
@@ -545,6 +557,7 @@
       <div class="tab-body hidden" id="tab-history" role="tabpanel" aria-labelledby="tabbtn-history" tabindex="0"><p class="empty">No gradings yet.</p></div>
       <div class="tab-body hidden" id="tab-versions" role="tabpanel" aria-labelledby="tabbtn-versions" tabindex="0"></div>
       <div class="doc-rail" id="doc-rail"></div>
+      <div class="deck-rail" id="deck-rail"></div>
       <div class="actions grade-bar" id="grade-bar"><button type="button" class="btn" id="gb-try">Try again</button><button type="button" class="btn primary" id="gb-next">Next task</button></div>
     </aside>
   </div>
@@ -563,27 +576,6 @@
     <button type="button" class="tb-more" data-tb="tasks" aria-controls="sidebar"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path class="tb-lines" d="M2.5 4h11M2.5 8h11M2.5 12h7"/><path class="tb-x" d="m4 4 8 8M12 4l-8 8"/></svg><span class="sr-only" id="tb-tasks-label">Tasks</span></button>
   </nav>
 
-  <div class="modal signin-modal hidden" id="signin-dialog" role="dialog" aria-modal="true" aria-labelledby="signin-title">
-    <div class="modal-card signin-card">
-      <button type="button" class="ibtn modal-x" id="signin-close" aria-label="Close"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
-      <span class="logo lg" aria-hidden="true" id="signin-logo"><svg class="gm" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.2 6.4C9.3 4.6 10.9 3.7 12.6 3.7c2.7 0 4.4 2.5 4.4 6.6v4.9"/><circle cx="12.1" cy="15.2" r="4.9"/></svg><svg class="gp" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v16M5.6 8.3l6.8-1.7M9 14.4c0-2.300 1.500-3.900 3.500-3.900s3.500 1.500 3.500 3.900V20"/></svg></span>
-      <h2 id="signin-title">Sign in to Desq</h2>
-      <p class="muted" id="signin-why">One Google account is your notebook. The first sign-in creates it; there is no separate sign-up.</p>
-      <div id="signin-button" class="signin-button"></div>
-      <div id="signin-ms" class="signin-ms hidden">
-        <button type="button" class="ms-btn" id="signin-microsoft"><svg class="ms-logo" viewBox="0 0 21 21" width="18" height="18" aria-hidden="true"><path fill="#f25022" d="M1 1h9v9H1z"/><path fill="#7fba00" d="M11 1h9v9h-9z"/><path fill="#00a4ef" d="M1 11h9v9H1z"/><path fill="#ffb900" d="M11 11h9v9h-9z"/></svg><span>Sign in with Microsoft</span></button>
-        <p class="muted small">Microsoft: your school, work or personal account.</p>
-      </div>
-      <ul class="ticks">
-        <li><span class="mk ok" aria-hidden="true"></span>Your tasks on every device</li>
-        <li><img class="gdrive-logo" src="google-drive-logo.png" alt="" width="16" height="16" />Two-way sync with Google Drive</li>
-        <li><span class="mk ok" aria-hidden="true"></span>A progress map, a review list and exams</li>
-        <li><span class="mk cl" aria-hidden="true"></span>Your own Claude can add and read tasks</li>
-      </ul>
-      <button type="button" class="btn ghost wide" id="signin-later">Keep working without an account</button>
-      <p class="muted small" id="signin-legal">By continuing you accept how Desq handles your data, as set out on the <a href="privacy.html" target="_blank" rel="noopener">Privacy page</a><span id="signin-terms" class="hidden">, and the <a href="terms.html" target="_blank" rel="noopener">Terms of use</a></span>.</p>
-    </div>
-  </div>
   <div class="modal hidden" id="drive-browser" role="dialog" aria-label="Open from Google Drive">
     <div class="modal-card">
       <div class="modal-head"><h2 id="drive-browser-title">Open from Google Drive</h2><button class="btn ghost" id="drive-close" aria-label="Close">✕</button></div>

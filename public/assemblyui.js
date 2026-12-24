@@ -64,7 +64,15 @@ function thumb(html) {
   return bars.join('')
 }
 const STATE = { empty: ['Empty', ''], draft: ['Draft', ''], typeset: ['PDF layout ready', 'ok'] }
+// slides on the shelf: the same picture of a page, lying down
+function deckCard(row) {
+  return `<a class="asm-doc" href="#${esc(row.id)}" data-open-task="${esc(row.id)}">
+    <span class="asm-thumb wide"><span class="sl-page${row.slidesLook === 'night' ? ' night' : ''}"><i class="h" style="width:46%"></i><i style="width:62%"></i><i style="width:54%"></i></span></span>
+    <span class="asm-doc-text"><b>${esc(row.title || 'Untitled slides')}</b>
+    <span class="muted small">${plural(row.slides, 'slide', 'slides')} · ${esc(deps.fmtDate(row.updatedAt))}</span></span></a>`
+}
 function docCard(row, task) {
+  if (row.slides) return deckCard(row)
   const st = task ? A.stats(task.answerHtml) : null
   const [label, cls] = STATE[task ? A.stateOf(task) : row.answered ? 'draft' : 'empty']
   return `<a class="asm-doc" href="#${esc(row.id)}" data-open-task="${esc(row.id)}" data-doc="${esc(row.id)}">
@@ -94,7 +102,7 @@ export async function renderHome(host, alive) {
     <div class="asm-cols">
       <div class="asm-main">
         <section aria-labelledby="asm-start"><h2 id="asm-start">Start from</h2>
-          <div class="asm-templates">${A.TEMPLATES.map((t, i) => `<button type="button" class="asm-tpl" style="--i:${i}" data-asm-new="${t.id}"><b>${esc(t.title)}</b><span class="muted small">${esc(t.sub)}</span></button>`).join('')}</div>
+          <div class="asm-templates">${A.TEMPLATES.map((t, i) => `<button type="button" class="asm-tpl" style="--i:${i}" data-asm-new="${t.id}"><b>${esc(t.title)}</b><span class="muted small">${esc(t.sub)}</span></button>`).join('')}<button type="button" class="asm-tpl" style="--i:${A.TEMPLATES.length}" data-asm-slides><b>Slides</b><span class="muted small">From LaTeX</span></button></div>
         </section>
         <section aria-labelledby="asm-shelf-h"><div class="asm-h"><h2 id="asm-shelf-h">Your documents</h2><span class="muted small">${docs.length ? `${docs.length} on the shelf` : ''}</span></div>
           ${docs.length ? `<div class="asm-shelf">${docs.map((d) => docCard(d, null)).join('')}</div>` : '<p class="asm-empty">No documents yet. Pick a template above, or start with a blank page.</p>'}
@@ -108,8 +116,9 @@ export async function renderHome(host, alive) {
   if (!host.dataset.asm) {
     host.dataset.asm = '1'
     host.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-asm-new], [data-asm-from], [data-asm-import]')
+      const b = e.target.closest('[data-asm-new], [data-asm-from], [data-asm-import], [data-asm-slides]')
       if (!b || b.disabled) return
+      if ('asmSlides' in b.dataset) return deps.pasteSlides()
       if ('asmImport' in b.dataset) return deps.importOverleaf()
       if (b.dataset.asmNew) newDoc(b.dataset.asmNew)
       else newDoc('blank', b.dataset.asmFrom)
@@ -117,7 +126,7 @@ export async function renderHome(host, alive) {
   }
   // the pages and the counts come once each document is here
   const progress = []
-  await pool(docs.slice(0, 24), 4, async (row) => {
+  await pool(docs.filter((d) => !d.slides).slice(0, 24), 4, async (row) => {
     const task = await getFull(row.id)
     if (!alive()) return
     const el = host.querySelector(`[data-doc="${CSS.escape(row.id)}"]`)
@@ -141,7 +150,7 @@ function renderSideProgress(list) {
 // ---------------------------------------------------------------- a new document
 let making = false
 // template: an id of A.TEMPLATES; fromTask: the id of a task whose answer goes in as its first part
-// opts: { title, html, doc } in place of the template's (an exam set's paper, from Exams; an
+// opts: { title, html, doc, deck } in place of the template's (an exam set's paper, from Exams; an
 // Overleaf project). Returns the new document's id, or null when it could not be made
 export async function newDoc(template = 'blank', fromTask = null, opts = {}) {
   if (making) return null
@@ -160,7 +169,7 @@ export async function newDoc(template = 'blank', fromTask = null, opts = {}) {
         doc = A.withPlaced(doc, part)
       }
     }
-    const t = await deps.store().create({ title: opts.title || tpl.name, subject: A.SUBJECT, maxPoints: 1 })
+    const t = await deps.store().create({ title: opts.title || tpl.name, subject: A.SUBJECT, maxPoints: 1, ...(opts.deck ? { deck: opts.deck } : {}) })
     if (html || doc) {
       const text = A.linesOf(html).map((l) => l.text).filter(Boolean).join('\n')
       await deps.store().update(t.id, { answerHtml: html, answerText: text, ...(doc ? { doc } : {}) })
@@ -191,6 +200,7 @@ const inEditor = (node) => Boolean(node && editor()?.contains(node))
 const headings = () => [...(editor()?.querySelectorAll('.dq-heading') || [])]
 
 export function openDoc(task) {
+  if (task.deck) return closeDoc() // slides have their own view (public/slidesui.js)
   full.set(task.id, { updatedAt: task.updatedAt, task: Promise.resolve(task) })
   ui.range = null
   ui.now = -1
@@ -209,7 +219,7 @@ export function closeDoc() {
 export function changed() {
   clearTimeout(ui.timer)
   ui.timer = setTimeout(() => {
-    if (!deps.current()) return
+    if (!deps.current() || deps.current().deck) return
     renderOutline()
     deps.renderHead()
     markPlaced()

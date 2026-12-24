@@ -19,7 +19,7 @@ import * as EditHistory from './edithistory.js'
 import * as Writing from './writing.js'
 import * as Learning from './learning.js'
 import * as Ways from './ways.js'
-import { gradeView, newWayView, waysNav, tryNote } from './gradeview.js'
+import { gradeView, gradingView, workingView, STAGES, newWayView, waysNav, tryNote } from './gradeview.js'
 import * as Spot from './spot.js'
 import { modelName } from './modelname.js'
 import * as DrillRepair from './drillrepair.js'
@@ -28,8 +28,10 @@ import { titleIn, needsTitles } from './titles.js'
 import * as Typeset from './typeset.js'
 import * as TypesetUi from './typesetui.js'
 import * as OverleafUi from './overleafui.js'
+import * as Teams from './teams.js'
 import * as Assembly from './assembly.js'
 import * as AssemblyUi from './assemblyui.js'
+import * as SlidesUi from './slidesui.js'
 import { getLook, lookLocked, lockLook } from './looks.js'
 import { createVisualizers } from './vizui.js'
 import { createLens, lensFor, LENS_MARK } from './lens.js'
@@ -45,9 +47,11 @@ import * as Arrange from './arrange.js'
 import * as Bands from './bands.js'
 import * as Paths from './paths.js'
 import * as Today from './today.js'
+import { mapRows as pickMapRows } from './maprows.js'
 import * as Lit from './lit.js'
 import * as MapCells from './mapcells.js'
 import * as LIntro from './lintro.js'
+import { lobbyTex } from './lobbytex.js'
 import * as Nudges from './nudges.js'
 import * as CalendarUi from './calendarui.js'
 import * as TouchNav from './touchnav.js'
@@ -58,6 +62,8 @@ import { waysModel } from './methods.js'
 import { forgetAll } from './tutor-history.js'
 import { createPen } from './tutor-pen.js'
 import { COURSES, courseOf } from './courses.js'
+import * as Profile from './profile.js'
+import * as Account from './account.js'
 
 const $ = (sel) => document.querySelector(sel)
 
@@ -80,6 +86,8 @@ const state = {
   translateTimer: null,
   translating: null, // id of the task being translated
   signedIn: false,
+  sample: false, // the sample notebook is open instead of the person's own
+  profile: Profile.clean(null), // student or teacher, the school's courses, the subjects (public/profile.js)
   sets: [], // task sets (public/sets.js), in the order made
   setView: null, // id of the set shown in the set view
   collapsed: new Set(), // sets folded up in the sidebar
@@ -98,6 +106,8 @@ const BASE = new URL('.', document.baseURI).pathname.replace(/\/$/, '')
 
 // wait: how long to wait for the answer in ms (0: as long as it takes, for gradings and other long work)
 async function api(method, url, body, retried = false, { wait = method === 'GET' ? 45000 : 0 } = {}) {
+  // the sample notebook lives in this browser: nothing done in it may reach the person's own notebook
+  if (state.sample && url.startsWith('/api/') && !/^\/api\/(config|session|public)\b/.test(url)) throw Object.assign(new Error('This is the sample notebook. Go back to your own for that.'), { status: 409, code: 'sample' })
   const headers = body ? { 'Content-Type': 'application/json' } : {}
   const token = auth.token()
   if (token) headers.Authorization = 'Bearer ' + token
@@ -227,6 +237,8 @@ const auth = {
     auth.remember(t)
     const started = await auth.startSession(t)
     auth.waiting.splice(0).forEach((resolve) => resolve(t))
+    // the same account again, its notebook still to be made: on to the steps
+    if (state.joining && before === auth.email(t) && Account.isOpen()) return Account.open({ step: 'who' })
     // first sign-in, or another account: start again with that notebook
     if (!before || before !== auth.email(t)) {
       if (!started) return toast('The sign-in did not go through. Try again.')
@@ -261,6 +273,7 @@ const auth = {
     if (everywhere) await api('POST', '/api/session/end-all')
     else await fetch(BASE + '/api/session/end', { method: 'POST' }).catch(() => {})
     auth.held = null
+    await SlidesUi.forget()
     try {
       localStorage.removeItem('desq-was-signed-in')
       localStorage.removeItem('desq-signed-in-by')
@@ -274,12 +287,13 @@ const auth = {
   },
 }
 
-// the Terms of use (public/terms.html, published 18 Dec 2026; set to '' to hide every Terms link)
+// the Terms of use (public/terms.html, set to '' to hide every Terms link)
 const TERMS_URL = 'terms.html'
 // the free gradings left today, for a visitor (the server counts them)
 const quotaLine = (left) => `${left} of ${state.config?.freeGradesPerDay ?? left} free ${left === 1 ? 'grading' : 'gradings'} left today · step checks are unlimited`
 // signed out on the cloud version: the notebook works in this browser; the note in the sidebar and the header's
-// "Sign in" open the dialog with Google's own button (the first sign-in creates the account)
+// "Sign in" open the sign-in card (public/account.js). A new account goes on from there to the steps that make its
+// notebook; until they are done (state.joining) the page works as a visitor's.
 async function showSignIn(message) {
   $('#signin-box').classList.remove('hidden')
   if (message) {
@@ -287,36 +301,83 @@ async function showSignIn(message) {
     openSignIn(message)
   }
 }
-const signinUi = { back: null }
-async function openSignIn(message) {
-  const dlg = $('#signin-dialog')
-  $('#signin-why').textContent = message ||
-    (state.config?.microsoft
-      ? 'Each account is a notebook of its own. The first sign-in creates it, so use the same button every time.'
-      : 'One Google account is your notebook. The first sign-in creates it; there is no separate sign-up.')
-  $('#signin-ms').classList.toggle('hidden', !state.config?.microsoft)
-  $('#signin-terms').classList.toggle('hidden', !TERMS_URL)
-  if (dlg.classList.contains('hidden')) signinUi.back = document.activeElement
-  dlg.classList.remove('hidden')
-  $('#signin-close').focus()
-  const host = $('#signin-button')
+const openSignIn = (message = '') => Account.open({ step: state.joining ? 'who' : 'signin', message })
+// Google's own button: drawn by Google, in the card's place for it
+async function googleButton(host) {
   if (!state.config?.googleClientId) {
     host.innerHTML = '<p class="muted small">Signing in with Google is part of the cloud version at www.desqlab.com. This copy keeps its notebook on this computer.</p>'
     return
   }
   try {
     await auth.init()
+    if (!host.isConnected) return
     host.innerHTML = ''
-    google.accounts.id.renderButton(host, { theme: document.documentElement.dataset.theme === 'dark' ? 'filled_black' : 'outline', size: 'large', text: 'continue_with', shape: 'pill', locale: 'en', width: Math.min(320, host.clientWidth || 320) })
+    google.accounts.id.renderButton(host, { theme: document.documentElement.dataset.theme === 'dark' ? 'filled_black' : 'outline', size: 'large', text: 'continue_with', shape: 'pill', locale: 'en', width: Math.min(400, host.clientWidth || 320) })
   } catch (e) {
     host.textContent = 'Could not load Google sign-in: ' + e.message
   }
 }
-function closeSignIn() {
-  if ($('#signin-dialog').classList.contains('hidden')) return
-  $('#signin-dialog').classList.add('hidden')
-  signinUi.back?.focus?.()
-  signinUi.back = null
+const OTHER_KEY = 'desq-other-account' // this tab: signed out by "Not you?", so the sign-in card opens again
+function bindAccount() {
+  Account.init({
+    api,
+    config: () => state.config || {},
+    // the name is what Google said when this browser signed in (auth.remember)
+    who: () => ({ name: pref('desq-name') || '', address: state.config?.user || '' }),
+    hasConnector: () => Boolean(state.config?.connector),
+    googleButton,
+    microsoft: goMicrosoft,
+    pagesHere: async () => (state.member ? 0 : (await idb.all('tasks')).length),
+    otherAccount: () => {
+      try {
+        sessionStorage.setItem(OTHER_KEY, '1')
+      } catch {}
+      auth.signOut()
+    },
+    // the card was closed before a notebook was made: nothing was kept, and the page goes on as a visitor's
+    left: () => {
+      if (state.joining) auth.signOut()
+    },
+    create: createNotebook,
+    change: async (profile) => {
+      await api('PUT', '/api/account', profile)
+      applyProfile(profile)
+    },
+    connector: async () => {
+      await loadConnector()
+      return state.connector
+    },
+    copy: (text) => navigator.clipboard.writeText(text).then(() => true, () => false),
+    driveState: () => ({ on: Boolean(drive.sync?.folderId && !drive.sync.disconnected) }),
+    // resolves with what went wrong, if something did
+    connectDrive: async () => {
+      await driveSetup({ quick: true })
+      return drive.error || (drive.sync?.folderId ? '' : 'no folder')
+    },
+    finished: ({ profile, start }) => {
+      if (profile.role === 'teacher') setSpace('assembly')
+      if (start === 'sample') return openSample()
+      if (start === 'slides') {
+        goHome()
+        return SlidesUi.openPaste()
+      }
+      if (state.view === 'empty' || profile.role === 'teacher') goHome()
+      toast('Your notebook is ready.')
+    },
+  })
+}
+// "Create my notebook": the server makes it, and this page becomes that notebook where it stands
+async function createNotebook(profile, { bring }) {
+  await api('POST', '/api/account', profile)
+  const config = await patiently(() => api('GET', '/api/config'))
+  if (state.dirty) await flushSave().catch(() => {})
+  state.current = null
+  state.dirty = false
+  state.config = config
+  startNotebook()
+  if (bring) await moveIn().catch((e) => (console.error('move', e), offerMove()))
+  await patiently(loadTasks)
+  followHash()
 }
 
 // ---------------------------------------------------------------- helpers
@@ -380,6 +441,8 @@ const remoteStore = {
   saveTypeset: (id, latex, start = {}) => api('PUT', `/api/tasks/${id}/typeset`, { latex, ...start }),
   // at: { taskId, lang }, whose pictures the LaTeX may show (\dqpicture{N})
   compile: (latex, at = {}) => api('POST', '/api/typeset/compile', { latex, ...at }),
+  // Slides (public/slides.js): { tex, look, only, handout, pages } -> pages as SVG and the PDF
+  slides: (body) => api('POST', '/api/slides/compile', body, false, { wait: 150000 }),
   listSets: () => api('GET', '/api/sets'),
   createSet: (body) => api('POST', '/api/sets', body),
   updateSet: (id, body) => api('PUT', `/api/sets/${id}`, body, false, { wait: saveWait() }),
@@ -415,7 +478,7 @@ const idb = {
   db: null,
   open() {
     return (idb.db ||= new Promise((resolve, reject) => {
-      const r = indexedDB.open('desq', 3)
+      const r = indexedDB.open(state.sample ? 'desq-sample' : 'desq', 3)
       r.onupgradeneeded = () => {
         for (const n of ['tasks', 'trash', 'moved', 'sets', 'setTrash', 'movedSets']) {
           if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n, { keyPath: 'id' })
@@ -515,7 +578,7 @@ function taskSummary(t) {
   }
 }
 
-const EDITABLE = ['title', 'subject', 'source', 'maxPoints', 'promptHtml', 'promptHtmlFi', 'guidelines', 'answerHtml', 'answerText', 'parts', 'packRef', 'skills', 'originKind', 'help', 'moveOn', 'doc']
+const EDITABLE = ['title', 'subject', 'source', 'maxPoints', 'promptHtml', 'promptHtmlFi', 'guidelines', 'answerHtml', 'answerText', 'parts', 'packRef', 'skills', 'originKind', 'help', 'moveOn', 'doc', 'deck']
 const randomHex = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, '0')).join('')
 
 // a visitor's pictures live in the task as data: URLs: [{ n, data }] for pdflatex (only those the LaTeX asks for)
@@ -767,6 +830,7 @@ const browserStore = {
     const t = at.taskId ? await idb.get('tasks', at.taskId) : null
     return api('POST', '/api/public/compile', { latex, pictures: t ? browserPictures(t, at.lang, latex) : [] })
   },
+  slides: (body) => api('POST', '/api/public/slides', body, false, { wait: 150000 }),
   // Lean without signing in: the server keeps nothing, the task's Lean statement and results stay in this browser
   async lean(id, body) {
     const t0 = await browserStore.get(id)
@@ -802,35 +866,36 @@ const browserStore = {
 let store = remoteStore
 window.desqStore = { idb } // for the browser tests
 
-// after signing in: tasks written in this browser while signed out can move into the account
-async function offerMove() {
-  let local = []
-  let localSets = []
-  try {
-    local = await idb.all('tasks')
-    localSets = await idb.all('sets')
-  } catch {
-    return
+// tasks written in this browser while signed out move into the account: with the first notebook (public/account.js), or
+// later from the line in the sidebar. How many went.
+async function moveIn() {
+  const local = await idb.all('tasks')
+  const localSets = await idb.all('sets')
+  if (!local.length) return 0
+  // source: 'browser' = this notebook's own pages moving in, not an import to show in Today's activity
+  await api('POST', '/api/import', { tasks: local, sets: localSets, source: 'browser' })
+  for (const t of local) {
+    await idb.put('moved', t)
+    await idb.del('tasks', t.id)
   }
-  if (!local.length) return
+  for (const s of localSets) {
+    await idb.put('movedSets', s)
+    await idb.del('sets', s.id)
+  }
+  return local.length
+}
+async function offerMove() {
+  const n = (await idb.all('tasks').catch(() => [])).length
+  if (!n) return
   const el = $('#move-box')
   el.classList.remove('hidden')
-  el.innerHTML = `${local.length} ${local.length === 1 ? 'task' : 'tasks'} saved in this browser · <a href="#" id="move-tasks">Move to my account</a>`
+  el.innerHTML = `${n} ${n === 1 ? 'task' : 'tasks'} saved in this browser · <a href="#" id="move-tasks">Move to my account</a>`
   $('#move-tasks').onclick = async (e) => {
     e.preventDefault()
     el.textContent = 'Moving…'
     try {
-      // source: 'browser' = this notebook's own pages moving in, not an import to show in Today's activity
-      await api('POST', '/api/import', { tasks: local, sets: localSets, source: 'browser' })
-      for (const t of local) {
-        await idb.put('moved', t)
-        await idb.del('tasks', t.id)
-      }
-      for (const s of localSets) {
-        await idb.put('movedSets', s)
-        await idb.del('sets', s.id)
-      }
-      el.textContent = `Moved ${local.length} ${local.length === 1 ? 'task' : 'tasks'} to your account.`
+      const moved = await moveIn()
+      el.textContent = `Moved ${moved} ${moved === 1 ? 'task' : 'tasks'} to your account.`
       await loadTasks()
     } catch (err) {
       el.textContent = 'Could not move the tasks: ' + err.message
@@ -1096,7 +1161,7 @@ function renderList() {
     const open = (narrowed && shown.length > 0) || treeOpen('S:' + s.id, here.set === s.id || (!inTree && roomy))
     const hide = hideScores(s)
     // the average is over the graded tasks; the set view's total also gives the share of all its points
-    const meta = [`${st.done.length}/${st.tasks.length}${inTree ? '' : ' done'}`, !hide && st.avg != null ? `avg ${st.avg}%` : '', inTree ? '' : s.course, s.mode === 'exam' ? 'exam' : ''].filter(Boolean).join(' · ')
+    const meta = [`${st.done.length}/${st.tasks.length}${inTree ? '' : ' done'}`, !hide && st.avg != null ? `avg ${st.avg}%` : '', inTree ? '' : courseShown(s), s.mode === 'exam' ? 'exam' : ''].filter(Boolean).join(' · ')
     const toggle = `data-tree-toggle="S:${s.id}" data-open="${open ? 1 : 0}"`
     let h = `<li class="set-head${s.tier === 'purple' ? ' purple' : ''}${inTree ? ' in-tree' : ''}${state.setView === s.id ? ' active' : ''}" data-set="${s.id}" tabindex="0">
       <button type="button" class="caret" ${toggle} aria-expanded="${open}" aria-label="${open ? 'Hide' : 'Show'} the tasks of this set">▶</button>
@@ -1286,8 +1351,8 @@ function taskRow(t, set, deep = false) {
     const classes = [state.current?.id === t.id && 'active', state.selected.has(t.id) && 'selected', 'doc-row'].filter(Boolean).join(' ')
     return `<li data-id="${esc(t.id)}" data-loose="1" class="${classes}" tabindex="0">
     <span class="t-title">${esc(t.title)}</span>
-    <span class="t-score none">${t.answered ? '' : 'Empty'}</span>
-    <span class="t-meta">Document · ${fmtDate(t.updatedAt)}</span>
+    <span class="t-score none">${t.answered || t.slides ? '' : 'Empty'}</span>
+    <span class="t-meta">${t.slides ? 'Slides' : 'Document'} · ${fmtDate(t.updatedAt)}</span>
   </li>`
   }
   const hide = hideScores(set)
@@ -1297,7 +1362,7 @@ function taskRow(t, set, deep = false) {
   const grading = gradingNow.has(t.id)
   // the source is left out where the row above already says it (a lobby tree, a set of the same course)
   const src = (t.source || '').trim()
-  const quietSrc = deep || (set && src && src === (set.course || '').trim())
+  const quietSrc = deep || (set && src && (src === (set.course || '').trim() || !Profile.showsCourse(state.profile, src)))
   const classes = [state.current?.id === t.id && !reviewBlind(t) && 'active', state.selected.has(t.id) && 'selected', set && 'in-set', set?.tier === 'purple' && !deep && 'purple-task', deep && 'deep']
     .filter(Boolean)
     .join(' ')
@@ -1306,6 +1371,72 @@ function taskRow(t, set, deep = false) {
     <span class="t-score ${grading ? 'grading' : cls}">${grading ? 'Grading…' : esc(sc)}</span>
     <span class="t-meta">${quietSrc ? '' : `${esc(t.source || t.subject)} · `}${fmtDate(t.updatedAt)}</span>
   </li>`
+}
+
+// ---- the Finnish course names follow the profile (Settings, "You and your school")
+const natl = () => Profile.national(state.profile)
+const lobbyCourses = (l) => Profile.coursesFor(state.profile, l.courses)
+// a ready-made set's course comes from its lobby; one a person typed on a set of their own always shows
+const courseShown = (s) => (s?.course && (!Lobbies.setKey(s) || Profile.showsCourse(state.profile, s.course)) ? s.course : '')
+
+// the profile of the one who is here, and the words of the page that follow it
+function applyProfile(p) {
+  state.profile = Profile.clean(p)
+  Profile.keep(state.profile) // for the public pages and the next first paint
+  try {
+    // index.html: a teacher's visit starts in Assembly
+    state.member && state.profile.role === 'teacher' ? localStorage.setItem('desq-home', 'assembly') : localStorage.removeItem('desq-home')
+  } catch {}
+  Lobbies.nameLevels(natl())
+  $('#legend-2').textContent = Lobbies.levelName('2')
+  $('#set-course').placeholder = natl() ? 'e.g. MAA02' : 'e.g. Algebra 1'
+  $('#set-title').placeholder = natl() ? 'Set title, e.g. MAA02 · polynomial inequalities' : 'Set title, e.g. Polynomial inequalities'
+  $('#examday-name').placeholder = natl() ? 'MAA05 course exam' : 'Trigonometry exam'
+}
+// a change in Settings: shown at once, and put back when it could not be saved
+async function setProfile(change) {
+  const before = state.profile
+  applyProfile({ ...before, ...change })
+  const redraw = () => {
+    renderList()
+    renderCourseList()
+    if (state.view === 'settings') renderSettingsPage()
+  }
+  redraw()
+  if (!state.member || state.sample) return
+  try {
+    await api('PUT', '/api/account', state.profile)
+  } catch {
+    applyProfile(before)
+    redraw()
+    toast('Could not save the change. Try again.')
+  }
+}
+function profileRows() {
+  const p = state.profile
+  const teacher = p.role === 'teacher'
+  const fi = natl()
+  const subject = (id, on) => setProfile({ subjects: Profile.SUBJECTS.filter((x) => (x === id ? on : p.subjects.includes(x))) })
+  const math = p.subjects.includes('math')
+  return [
+    { id: 'role', label: 'I am a', desc: teacher ? 'Desq opens in Assembly, where material is made' : 'Desq opens in your lobbies and tasks', svg: ICONS.user, words: 'student teacher role account opettaja opiskelija',
+      control: { type: 'seg', value: p.role, set: (v) => setProfile({ role: v }), options: [['student', 'Student'], ['teacher', 'Teacher']] } },
+    ...(state.sample || (isCloud() && !state.member)
+      ? []
+      : [{ id: 'sample', sub: true, label: 'See Desq as a student', desc: 'A sample notebook with answers, gradings and the tutor', svg: ICONS.set, words: 'sample demo example student teacher show',
+          control: { type: 'go', label: 'Open', run: () => void openSample() } }]),
+    { id: 'school', label: 'High school in Finland', desc: fi ? 'Course names such as MAA02 and FY4 are shown' : 'No Finnish course names. The maths is the same', svg: ICONS.set, words: 'finland lukio course names maa fy matriculation school country',
+      control: { type: 'switch', on: fi, set: (on) => setProfile({ school: on ? 'fi' : 'none' }) } },
+    ...(fi
+      ? [
+          { id: 'maths', sub: true, label: 'Courses in maths', desc: p.maths.includes('short') ? 'Short maths is in the making' : 'The names of the long maths courses', svg: ICONS.set, words: 'long short pitkä lyhyt maa mab syllabus',
+            control: { type: 'seg', value: !math ? 'none' : p.maths.length > 1 ? 'both' : p.maths[0], set: (v) => setProfile(v === 'none' ? { subjects: p.subjects.filter((x) => x !== 'math') } : { subjects: Profile.SUBJECTS.filter((x) => x === 'math' || p.subjects.includes(x)), maths: v === 'both' ? Profile.MATHS : [v] }),
+              options: [['long', 'Long'], ['short', 'Short'], ...(teacher ? [['both', 'Both']] : []), ['none', 'None']] } },
+          { id: 'phys', sub: true, label: 'Courses in physics', desc: 'FY1 to FY8', svg: ICONS.set, words: 'physics fy fysiikka',
+            control: { type: 'switch', on: p.subjects.includes('physics'), set: (on) => subject('physics', on) } },
+        ]
+      : []),
+  ]
 }
 
 const courseRank = (c) => {
@@ -1317,7 +1448,7 @@ let drawCourses = null
 function renderCourseFilter() {
   const sets = new Map()
   for (const s of state.sets) {
-    const c = (s.course || '').trim()
+    const c = courseShown(s).trim()
     if (c) sets.set(c, (sets.get(c) || 0) + 1)
   }
   const courses = [...sets.keys()].sort(byCourse)
@@ -1335,10 +1466,10 @@ function renderCourseFilter() {
   })
   drawCourses(courses.map((name) => ({ name, sets: sets.get(name) })), state.course)
 }
-// suggestions for the course field: the YO courses, then any others already used
+// suggestions for the course field: the national courses of the profile, then any others already used
 function renderCourseList() {
   const used = state.sets.map((s) => (s.course || '').trim()).filter((c) => c && !Sets.COURSES.includes(c))
-  $('#course-list').innerHTML = [...Sets.COURSES, ...new Set(used)].map((c) => `<option value="${esc(c)}">`).join('')
+  $('#course-list').innerHTML = [...Profile.coursesFor(state.profile, Sets.COURSES), ...new Set(used)].map((c) => `<option value="${esc(c)}">`).join('')
 }
 
 // the tasks picked in the sidebar, in sidebar order
@@ -1378,16 +1509,22 @@ async function restoreMembership(snap) {
   await loadTasks()
   driveChanged()
 }
-async function changeMembership(message, fn) {
+// added: the tasks that went into a set, shown to have arrived
+async function changeMembership(message, fn, { added = [] } = {}) {
   const snap = membershipSnapshot()
   try {
     await fn()
   } catch (e) {
-    toast('Could not change the set: ' + e.message)
+    addNote('').fail('Could not change the set: ' + whyNot(e))
+    return loadTasks().catch(() => {}) // what the server has, never the message of a change that did not happen
   }
   await loadTasks()
   driveChanged()
-  if (message) toast(message, () => restoreMembership(snap))
+  if (!message) return
+  const undo = () => restoreMembership(snap)
+  if (!added.length) return toast(message, undo)
+  addNote('').done(message, { undo })
+  showArrived(added)
 }
 // A ready-made set (a level set of a lobby) keeps its tasks and their order: nothing is dragged into it, out of it or
 // around in it. Changing one starts from a personal copy (copySet).
@@ -1612,6 +1749,7 @@ function begunLobbies() {
 const startWord = (begun) => (begun ? 'Continue' : 'Start')
 // The first time into a lobby, whatever was pressed, leads to the lobby's own page and its introduction. After that
 // (or once there is work in it) the button goes where it says. An address typed or shared opens what it names.
+// Either way the introduction comes first (introFirst).
 function enterLobby(id, go) {
   if (!id || state.lobbyView === id || LIntro.visited(id) || begunLobbies().has(id) || !knownLobbies().some((l) => l.id === id)) return go()
   return openLobby(id)
@@ -1657,9 +1795,9 @@ function lobbyCard(l, refs, begun) {
   const tone = Lit.toneOf(l.id, { space: state.space, uni })
   const tps = (l.topics || []).map((tp) => ({ tp, pr: topicProgress(l, tp, refs) }))
   const firstOpen = Math.max(0, Math.min(tps.findIndex((x) => !(x.pr.total && x.pr.done === x.pr.total)), tps.length - 3))
-  const rows = tps.slice(firstOpen, firstOpen + 3).map(({ tp, pr }) => `<a class="lit-row" href="#lobby=${esc(l.id)}/${esc(tp.id)}" data-lobby-topic="${esc(l.id)}/${esc(tp.id)}"><span class="dot${pr.total && pr.done === pr.total ? ' full' : pr.done ? ' part' : ''}" aria-hidden="true"></span><span class="t">${esc(tp.title)}</span><span class="n${pr.total ? '' : ' none'}">${pr.total ? `${pr.done} / ${pr.total}` : 'No tasks'}</span>${Lit.CHEV}</a>`).join('')
+  const rows = tps.slice(firstOpen, firstOpen + 3).map(({ tp, pr }) => `<a class="lit-row" href="#lobby=${esc(l.id)}/${esc(tp.id)}" data-lobby-topic="${esc(l.id)}/${esc(tp.id)}"><span class="dot${pr.total && pr.done === pr.total ? ' full' : pr.done ? ' part' : ''}" aria-hidden="true"></span><span class="t">${lobbyTex(tp.title)}</span><span class="n${pr.total ? '' : ' none'}">${pr.total ? `${pr.done} / ${pr.total}` : 'No tasks'}</span>${Lit.CHEV}</a>`).join('')
   // (phones show the first half only: phone.css)
-  const eyeA = [uni ? 'University' : '', ...l.courses].filter(Boolean).map((x, i) => `<span${uni && i ? ' class="lc-size"' : ''}>${i ? ' · ' : ''}${esc(x)}</span>`).join('')
+  const eyeA = [uni ? 'University' : '', ...lobbyCourses(l)].filter(Boolean).map((x, i) => `<span${uni && i ? ' class="lc-size"' : ''}>${i ? ' · ' : ''}${esc(x)}</span>`).join('')
   const eye = `${eyeA ? `<span>${eyeA}</span>` : ''}<span class="lc-size">${eyeA ? ' · ' : ''}${plural(l.topics.length, 'topic', 'topics')} · ${plural(l.taskCount, 'task', 'tasks')}</span>`
   const go = startWord(begun.has(l.id))
   const pill = next
@@ -1674,7 +1812,7 @@ function lobbyCard(l, refs, begun) {
     ${l.planned ? `<span class="lc-state" title="${MAKING_TIP}">In the making</span>` : ''}
     <div class="lc-head"><span class="lc-eye">${eye}${uni ? '<span class="ldot purple" aria-hidden="true"></span>' : ''}</span>
     <div class="lc-name">${bandTile(l)}<a class="lc-title lit-go" href="#lobby=${esc(l.id)}" data-lobby-open="${esc(l.id)}">${esc(l.title)}${l.planned ? '<span class="sr-only"> (in the making)</span>' : ''}${Lit.CHEV}</a></div>
-    <span class="lc-blurb">${esc(l.blurb)}</span></div>
+    <span class="lc-blurb">${lobbyTex(l.blurb)}</span></div>
     ${rows ? `<div class="lit-glass">${rows}</div>` : ''}
     ${chips ? `<div class="lc-lv">${chips}</div>` : ''}
     ${making}
@@ -2156,13 +2294,25 @@ async function renderToday(host, token) {
   // 3. Visualizers: a window onto them, a tile each, opening the one picked
   plan.push(Today.vizWindowHtml(vizTiles))
   // the map: topics this notebook has, level by level
-  // the topics in hand: something done in them, or the next set; a notebook with nothing graded shows its first few
+  // the topics in hand and one more, or at a lobby's last topic the way on to the next lobby (public/maprows.js)
   const allTopics = []
-  for (const x of path) if (x.set && !allTopics.some((k) => k.l === x.l && k.tp === x.tp)) allTopics.push({ l: x.l, tp: x.tp })
-  const inHand = allTopics.filter(({ l, tp }) => path.some((x) => x.l === l && x.tp === tp && (x.pr.done > 0 || x === next)))
-  const topicKeys = (inHand.length ? inHand : allTopics.slice(0, 4)).slice(0, 6) // the page does not scroll: the rest is in the lobbies
+  for (const x of path) {
+    let k = allTopics.find((o) => o.l === x.l && o.tp === x.tp)
+    if (!k) allTopics.push((k = { l: x.l, tp: x.tp, lobby: x.l.id, begun: false, next: false }))
+    if (x.pr.done > 0 || x.pr.rows.some(workedOn)) k.begun = true
+    if (x === next) k.next = true
+  }
+  const workedAt = (t) => String(t.gradedAt || t.updatedAt || '')
+  const lastWork = mine.filter((t) => workedOn(t) && setOf(t)?.lobby).reduce((a, t) => (!a || workedAt(t) > workedAt(a) ? t : a), null)
+  const refs = haveRefs()
+  const onward = spaceAreas().flatMap((a) => a.lobbies).filter((l) => !l.planned).map((l) => {
+    const p = Lobbies.lobbyProgress(l, state.sets, tasksOf, refs)
+    return { id: l.id, l, uni: l.kind === 'purple', done: p.done, total: p.total }
+  })
+  const { rows: topicKeys, end: mapEnd } = pickMapRows(allTopics, { active: lastWork && setOf(lastWork).lobby, lobbies: onward })
   // M2 only where it fits: the column shows when a topic on the map has an M2 set
   const mapLevels = Lobbies.LEVEL_ORDER.filter((lv) => lv !== 'm2' || path.some((x) => String(x.ps.level) === 'm2' && topicKeys.some((k) => k.l === x.l && k.tp === x.tp)))
+  const lobbyTile = (l) => `<button type="button" class="tico" data-open-lobby="${esc(l.id)}" aria-label="Open the lobby ${esc(l.title)}"><span class="tile s" aria-hidden="true">${glyphHtml(l.id)}</span><span class="lab" aria-hidden="true"><span class="tile">${glyphHtml(l.id)}</span><span><b>${esc(l.title)}</b><span class="m">Open the lobby →</span></span></span></button>`
   const mapRows = topicKeys.map(({ l, tp }) => {
     const cells = mapLevels.map((lv) => {
       const xs = path.filter((x) => x.l === l && x.tp === tp && String(x.ps.level) === lv)
@@ -2181,8 +2331,8 @@ async function renderToday(host, token) {
     }).join('')
     const mineHere = path.filter((x) => x.l === l && x.tp === tp)
     const tot = { done: mineHere.reduce((a, x) => a + x.pr.done, 0), total: mineHere.reduce((a, x) => a + x.pr.total, 0) }
-    return `<div class="trow a-${areaOf(l.id)}"><span class="n"><button type="button" class="tico" data-open-lobby="${esc(l.id)}" aria-label="Open the lobby ${esc(l.title)}"><span class="tile s" aria-hidden="true">${glyphHtml(l.id)}</span><span class="lab" aria-hidden="true"><span class="tile">${glyphHtml(l.id)}</span><span><b>${esc(l.title)}</b><span class="m">Open the lobby →</span></span></span></button><span style="min-width: 0"><a class="tt" href="#lobby=${esc(l.id)}/${esc(tp.id)}">${esc(tp.title)}</a><span class="ts">${esc(l.title)} · ${tot.done}/${tot.total}</span></span></span>${cells}</div>`
-  }).join('')
+    return `<div class="trow a-${areaOf(l.id)}"><span class="n">${lobbyTile(l)}<span style="min-width: 0"><a class="tt" href="#lobby=${esc(l.id)}/${esc(tp.id)}">${lobbyTex(tp.title)}</a><span class="ts">${esc(l.title)} · ${tot.done}/${tot.total}</span></span></span>${cells}</div>`
+  }).join('') + mapEndHtml(mapEnd, onward, lobbyTile)
   // milestones: a finished level (every task done), a mastered skill, or full points on a first try without help.
   // Nothing else earns one.
   const earned = []
@@ -2235,7 +2385,7 @@ async function renderToday(host, token) {
   // milestones, activity and the week.
   setHome(host, `
     <div class="hello${helloLit().cls}"${helloLit().style}>${helloLit().art}<div class="hello-l${nudgeUi.note ? ' has-nudge' : ''}"><button type="button" class="mebtn" data-me="open" aria-haspopup="dialog" aria-controls="me-sheet" aria-label="${name ? `Welcome back, ${esc(name)}` : 'Welcome back'}. ${esc(sub)}. Open milestones, activity and this week"><h1>${name ? `Welcome back, ${esc(name)}` : 'Welcome back'}<span class="chevd" aria-hidden="true">${ic('next')}</span></h1><p class="muted">${esc(sub)}</p></button>${nudgeUi.note ? nudgeHtml(nudgeUi.note) : ''}</div>
-      <div class="card goal"><div class="ring s" style="background: conic-gradient(var(--ok) ${ringPct}%, var(--track) 0)" role="img" aria-label="${thisWeek.length} of ${goal} graded this week"><div class="ring-in${thisWeek.length >= goal || thisWeek.length > 99 ? ' solo' : ''}${thisWeek.length > 99 ? ' wide' : ''}"><b>${thisWeek.length}</b><span>/ ${goal}</span></div></div>
+      <div class="card goal${thisWeek.length >= goal ? ' reached' : ''}">${thisWeek.length >= goal ? goalWonHtml(thisWeek.length, goal) : `<div class="ring s" style="background: conic-gradient(var(--ok) ${ringPct}%, var(--track) 0)" role="img" aria-label="${thisWeek.length} of ${goal} graded this week"><div class="ring-in${thisWeek.length > 99 ? ' solo wide' : ''}"><b>${thisWeek.length}</b><span>/ ${goal}</span></div></div>`}
         <div><div class="eyebrow">Weekly goal${thisWeek.length >= goal ? ' reached' : ''}</div><b>${thisWeek.length >= goal ? `${plural(thisWeek.length, 'task', 'tasks')} graded` : `${thisWeek.length} of ${goal} tasks graded`}</b>${thisWeek.length >= 2 * goal ? `<a class="lnk small goal-up" href="#settings">Goal is ${goal}: raise it</a>` : ''}<div class="week" role="img" aria-label="Days of this week with a grading">${days}</div></div></div></div>
     <div class="stats3"><div><b>${thisWeek.length}</b><span>graded this week</span></div><div><b class="${pctClass(wkPct)}">${pctText(wkPct)}</b><span>of points</span></div><a href="#review"${due.length ? ' class="due"' : ''}><b>${due.length}</b><span>to review</span></a></div>
     <div class="plan" aria-label="Today's plan">${plan.join('')}</div>
@@ -2256,6 +2406,20 @@ async function renderToday(host, token) {
   toggleMe(false)
   Today.paintPictures(host)
   Today.bindLight(host)
+}
+// the weekly goal reached: no ring any more, but a cut tile of light with the count, folded like the map's finished cells
+const goalWonHtml = (n, goal) => `<div class="won${n > 99 ? ' wide' : ''}" role="img" aria-label="${n} of ${goal} graded this week"><svg viewBox="0 0 64 64" aria-hidden="true"><path class="w1" d="M0 0H40L22 34 0 22Z"/><path class="w2" d="M40 0H64V30L22 34Z"/><path class="w3" d="M64 30V64H44L22 34Z"/><path class="w4" d="M0 22 22 34 44 64H0Z"/><path class="w5" d="M0 48 22 34 14 64H0Z"/></svg><b>${n}</b><svg class="won-ok" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.4 5 8.8 9.6 3.6"/></svg></div>`
+// the last row of the map at a lobby's last topic: how that lobby stands, and the way into the next one
+function mapEndHtml(end, lobbies, tileHtml) {
+  const at = (id) => lobbies.find((x) => x.id === id)
+  const own = end && at(end.lobby)
+  if (!own) return ''
+  const on = at(end.next)
+  const to = on || own
+  const tone = Lit.toneOf(to.id, { space: state.space, uni: to.uni })
+  const say = end.left ? `Last topic, ${plural(end.left, 'task', 'tasks')} left` : 'Lobby finished'
+  const go = !on ? 'Open the lobby' : on.done ? 'Continue the next lobby' : 'Start the next lobby'
+  return `<div class="trow ym-end a-${areaOf(to.id)}"><span class="n">${tileHtml(to.l)}<span style="min-width: 0"><a class="tt" href="#lobby=${esc(to.id)}">${esc(to.l.title)}</a><span class="ts">${on ? 'Next lobby · ' : ''}${to.done}/${to.total}</span></span></span><button type="button" class="ym-on ${Lit.litCls(tone)}" style="${Lit.styleOf(tone)}" data-open-lobby="${esc(to.id)}">${Lit.artHtml(tone)}<span class="ym-say">${end.left ? '' : ic('check')}<span>${say}</span></span><span class="ym-go"><span>${go}</span>${Lit.CHEV}</span></button></div>`
 }
 // Your map's cells each wear one drawing (mapcells.js), never two the same in a level; the choice is kept between visits.
 // Returns what fits the drawings to their cells' width, to be run once the page is laid out: it reads every cell first
@@ -2498,7 +2662,7 @@ async function renderLobbyView() {
   const inNb = plan.some((p) => p.set)
   const lp = Lobbies.lobbyProgress(lobby, state.sets, tasksOf, refs)
   const total = plan.reduce((a, p) => a + p.ps.tasks.length, 0)
-  const meta = [...lobby.courses, plural(lobby.topics.length, 'topic', 'topics'), plural(total, 'task', 'tasks')]
+  const meta = [...lobbyCourses(lobby), plural(lobby.topics.length, 'topic', 'topics'), plural(total, 'task', 'tasks')]
   const packTasks = plan.reduce((a, p) => a + (p.ps.own ? 0 : p.ps.tasks.length), 0)
   const action = !packTasks ? '' : !inNb
     ? `<button type="button" class="btn primary" data-ladd="">Add whole lobby</button>`
@@ -2536,9 +2700,9 @@ async function renderLobbyView() {
     const mechSets = tp.sets.filter((ps) => Lobbies.isMechLevel(ps.level))
     const mech = mechSets.map((ps) => cell(tp, ps)).join('')
     // a topic with no tasks yet (often, in a planned lobby): where one's own come in
-    if (!tp.sets.length) return `<li class="ltopic notasks" id="lt-${esc(tp.id)}"><div class="lt-text"><span class="ix num">${String(i + 1).padStart(2, '0')}</span><span class="lt-tt"><a class="lt-title" href="#lobby=${esc(lobby.id)}/${esc(tp.id)}">${esc(tp.title)}</a><span class="lt-blurb">${esc(tp.blurb || '')}</span></span></div><div class="lt-none muted" title="${esc(inboxHint(lobby.id, tp.id).replace(/<[^>]+>/g, ''))}">No tasks yet</div><div class="lt-act"><a class="ibtn lt-go" href="#lobby=${esc(lobby.id)}/${esc(tp.id)}" aria-label="Open ${esc(tp.title)}"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg></a></div></li>`
+    if (!tp.sets.length) return `<li class="ltopic notasks" id="lt-${esc(tp.id)}"><div class="lt-text"><span class="ix num">${String(i + 1).padStart(2, '0')}</span><span class="lt-tt"><a class="lt-title" href="#lobby=${esc(lobby.id)}/${esc(tp.id)}">${lobbyTex(tp.title)}</a><span class="lt-blurb">${lobbyTex(tp.blurb)}</span></span></div><div class="lt-none muted" title="${esc(inboxHint(lobby.id, tp.id).replace(/<[^>]+>/g, ''))}">No tasks yet</div><div class="lt-act"><a class="ibtn lt-go" href="#lobby=${esc(lobby.id)}/${esc(tp.id)}" aria-label="Open ${esc(tp.title)}"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg></a></div></li>`
     const btn = !tp.sets.some((ps) => !ps.own) ? `<a class="ibtn lt-go" href="#lobby=${esc(lobby.id)}/${esc(tp.id)}" aria-label="Open ${esc(tp.title)}"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg></a>` : !tIn ? `<button type="button" class="btn small" data-ladd-topic="${esc(tp.id)}" title="Adds every level set of this topic">Add topic</button>` : tMissing ? `<button type="button" class="btn small" data-ladd-topic="${esc(tp.id)}" title="Adds the tasks you do not have yet; your answers and gradings stay">Update topic</button>` : `<a class="ibtn lt-go" href="#lobby=${esc(lobby.id)}/${esc(tp.id)}" aria-label="Open ${esc(tp.title)}"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg></a>`
-    return `<li class="ltopic" id="lt-${esc(tp.id)}"><div class="lt-text"><span class="ix num">${String(i + 1).padStart(2, '0')}</span><span class="lt-tt"><a class="lt-title" href="#lobby=${esc(lobby.id)}/${esc(tp.id)}">${esc(tp.title)}</a><span class="lt-blurb">${esc(tp.blurb || '')}</span></span></div><div class="lt-mech${mechSets.length > 1 ? ' two' : ''}">${mech}</div><div class="lt-levels">${levels}</div><div class="lt-act">${btn}</div></li>`
+    return `<li class="ltopic" id="lt-${esc(tp.id)}"><div class="lt-text"><span class="ix num">${String(i + 1).padStart(2, '0')}</span><span class="lt-tt"><a class="lt-title" href="#lobby=${esc(lobby.id)}/${esc(tp.id)}">${lobbyTex(tp.title)}</a><span class="lt-blurb">${lobbyTex(tp.blurb)}</span></span></div><div class="lt-mech${mechSets.length > 1 ? ' two' : ''}">${mech}</div><div class="lt-levels">${levels}</div><div class="lt-act">${btn}</div></li>`
   }).join('')
   // a topic's own page: the band, a card per level with its sets, and the lobby's other topics beside it
   const topic = state.lobbyTopic ? lobby.topics.find((t) => t.id === state.lobbyTopic) : null
@@ -2588,7 +2752,7 @@ async function renderLobbyView() {
       const exam = x.mode === 'exam'
       const btn = `<button type="button" class="btn small" data-lopen="${esc(x.id)}">${exam ? 'Open the exam' : ts.length && d === ts.length ? 'Done' : startWord(ts.some(workedOn))}</button>` +
         (x.origin === 'yo' && !exam && ts.length ? `<button type="button" class="btn small ghost" data-yo-exam="${esc(x.id)}" title="Run these tasks as a timed exam: their official points, graded when you submit">Take as exam</button>` : '')
-      return `<section class="lvcard src"><div class="lh"><span class="lvb l-src" aria-hidden="true">${esc(Origins.ORIGIN_LABEL[x.origin])}</span><div><b>${esc(Origins.ORIGIN_LABEL[x.origin])}</b><span>${esc(Origins.ORIGIN_ABOUT[x.origin].split('.')[0])}</span></div></div>
+      return `<section class="lvcard src"><div class="lh"><span class="lvb l-src" aria-hidden="true">${esc(Origins.originName(x.origin, natl()))}</span><div><b>${esc(Origins.originName(x.origin, natl()))}</b><span>${esc(Origins.ORIGIN_ABOUT[x.origin].split('.')[0])}</span></div></div>
         <div class="lvset"><span class="x"><b>${plural(ts.length, 'task', 'tasks')} · ${max} p</b><span class="src-n">${d} done${exam ? ' · exam' : ''}</span></span>${btn}</div></section>`
     }).join('')
     const idx = lobby.topics.indexOf(topic)
@@ -2604,20 +2768,22 @@ async function renderLobbyView() {
         const n = xs.reduce((a, p) => a + p.ps.tasks.length, 0)
         return `<i class="lv-${lv}${n && d === n ? ' d' : d ? ' u' : ''}"></i>`
       }).join('')
-      return `<li><a class="trowl${tp === topic ? ' on' : ''}" href="#lobby=${esc(lobby.id)}/${esc(tp.id)}"${tp === topic ? ' aria-current="page"' : ''}><span>${esc(tp.title)}</span><span class="tk" aria-hidden="true">${ticks}</span><span class="m">${dn}/${tt}</span></a></li>`
+      return `<li><a class="trowl${tp === topic ? ' on' : ''}" href="#lobby=${esc(lobby.id)}/${esc(tp.id)}"${tp === topic ? ' aria-current="page"' : ''}><span>${lobbyTex(tp.title)}</span><span class="tk" aria-hidden="true">${ticks}</span><span class="m">${dn}/${tt}</span></a></li>`
     }).join('')
     const tbtn = !tIn ? `<button type="button" class="btn primary" data-ladd-topic="${esc(topic.id)}" title="Adds every level set of this topic">Add this topic</button>` : tMissing ? `<button type="button" class="btn" data-ladd-topic="${esc(topic.id)}" title="Adds the tasks you do not have yet; your answers and gradings stay">Update: ${plural(tMissing, 'new task', 'new tasks')}</button>` : ''
+    const canShare = !isPlan && topic.sets.some((ps) => !ps.own) // a page everybody can open
     body.innerHTML = `
       <a class="btn small ghost back-link" href="#lobby=${esc(lobby.id)}">${ic('back')}${esc(lobby.title)}</a>
-      <div class="aband tband ${Lit.litCls(ltone)} ${areaCls(lobby)}" style="${Lit.styleOf(ltone)}">${Lit.artHtml(ltone)}<span class="dots" aria-hidden="true"></span><span class="awm" aria-hidden="true">${areaGlyphHtml(areaOf(lobby.id))}</span>${bandTile(lobby)}<div class="ab-main"><p class="eyebrow">${esc(lobby.title)} · topic ${idx + 1} of ${lobby.topics.length}${isPlan ? ' ' + PLAN_TAG : ''}</p><h1>${esc(topic.title)}</h1><p class="bs">${esc(topic.blurb || '')}</p></div>
+      <div class="aband tband ${Lit.litCls(ltone)} ${areaCls(lobby)}" style="${Lit.styleOf(ltone)}">${Lit.artHtml(ltone)}<span class="dots" aria-hidden="true"></span><span class="awm" aria-hidden="true">${areaGlyphHtml(areaOf(lobby.id))}</span>${bandTile(lobby)}<div class="ab-main"><p class="eyebrow">${esc(lobby.title)} · topic ${idx + 1} of ${lobby.topics.length}${isPlan ? ' ' + PLAN_TAG : ''}</p><h1>${lobbyTex(topic.title)}</h1><p class="bs">${lobbyTex(topic.blurb)}</p></div>
         <div class="card you"><div class="eyebrow">This topic</div><b class="big">${done} of ${all} done</b><div class="bar area"><i style="width: ${all ? Math.round((100 * done) / all) : 0}%"></i></div></div></div>
       <div class="tcols"><div class="lvgrid">${mechRow}${cards}${srcCards}${cards || mechRow || srcCards ? '' : `<section class="lvcard none"><div class="lh"><div><b>No tasks yet</b><span>${inboxHint(lobby.id, topic.id)}</span></div></div></section>`}</div>
-        <aside class="tside">${tbtn ? `<div class="tact">${tbtn}</div>` : ''}${topic.why ? `<section class="card twhy"><p class="eyebrow">Why it matters</p><p>${esc(topic.why)}</p></section>` : ''}<nav class="card tnav ${areaCls(lobby)}" aria-label="Topics of ${esc(lobby.title)}"><p class="eyebrow">In ${esc(lobby.title)}</p><ul>${others}</ul></nav></aside></div>`
+        <aside class="tside">${tbtn || canShare ? `<div class="tact">${tbtn}${canShare ? teamsBtn() : ''}</div>` : ''}${topic.why ? `<section class="card twhy"><p class="eyebrow">Why it matters</p><p>${lobbyTex(topic.why)}</p></section>` : ''}<nav class="card tnav ${areaCls(lobby)}" aria-label="Topics of ${esc(lobby.title)}"><p class="eyebrow">In ${esc(lobby.title)}</p><ul>${others}</ul></nav></aside></div>`
     body.className = areaCls(lobby)
     renderCrumb()
+    introFirst(lobby.id)
     return
   }
-  const covers = (lobby.covers || []).map((c) => `<li><span>${esc(c.item)}</span><span class="to">${c.topics.map((t) => `<a href="#lobby=${esc(lobby.id)}/${esc(t)}">${esc(lobby.topics.find((x) => x.id === t)?.title || t)}</a>`).join(', ')}</span></li>`).join('')
+  const covers = (lobby.covers || []).map((c) => `<li><span>${lobbyTex(Profile.coverText(state.profile, c.item))}</span><span class="to">${c.topics.map((t) => `<a href="#lobby=${esc(lobby.id)}/${esc(t)}">${lobbyTex(lobby.topics.find((x) => x.id === t)?.title || t)}</a>`).join(', ')}</span></li>`).join('')
   // the area: which lobby of it this is
   const area = areaList.find((a) => a.lobbies.includes(lobby.id))
   const nth = area ? area.lobbies.indexOf(lobby.id) + 1 : 0
@@ -2630,7 +2796,7 @@ async function renderLobbyView() {
     x.total += pr.total
   }
   const lbars = Lobbies.LEVEL_ORDER.filter((k) => perLv[k]?.total).map((k) => `<div class="lv-${k}"><div class="bar"><i style="width:${Math.round((100 * perLv[k].done) / perLv[k].total)}%"></i></div><span>${esc(Lobbies.levelShort(k))}<b>${perLv[k].done}/${perLv[k].total}</b></span></div>`).join('')
-  const cont = nextPlan ? `<button type="button" class="btn area-btn" data-lopen="${esc(nextPlan.set.id)}">${startWord(begunLobbies().has(lobby.id))}: ${esc(nextPlan.topic.title)} · ${esc(Lobbies.levelShort(nextPlan.ps.level))}</button>` : ''
+  const cont = nextPlan ? `<button type="button" class="btn area-btn" data-lopen="${esc(nextPlan.set.id)}">${lobbyTex(`${startWord(begunLobbies().has(lobby.id))}: ${nextPlan.topic.title} · ${Lobbies.levelShort(nextPlan.ps.level)}`)}</button>` : ''
   body.innerHTML = `
     <a class="btn small ghost back-link" href="#lobbies" data-home>${ic('back')}Lobbies</a>
     <header class="lobby-head lobby-hall aband ${Lit.litCls(ltone)} ${areaCls(lobby)}" style="${Lit.styleOf(ltone)}">${Lit.artHtml(ltone)}<span class="dots" aria-hidden="true"></span><span class="awm" aria-hidden="true">${areaGlyphHtml(areaOf(lobby.id))}</span>
@@ -2638,23 +2804,61 @@ async function renderLobbyView() {
         <p class="eyebrow">${lobby.kind === 'purple' ? '<span class="unitag">University<span class="ldot purple" aria-hidden="true"></span></span> ' : ''}${area ? `<span class="lh-at">${esc(area.title)} · lobby ${nth} of ${area.lobbies.length}</span>` : ''}${isPlan ? ' ' + PLAN_TAG : ''}</p>
         <h2>${esc(lobby.title)}</h2>
         <p class="bs">${meta.map(esc).join(' · ')}${lobby.kind === 'purple' ? '<span class="lh-at"> · beyond high school, always drill</span>' : ''}</p>
-        <div class="lobby-actions">${cont}${action}${lensLobbyBtn(lobby.id)}${LIntro.has(lobby.id) ? '<button type="button" class="btn white" data-lintro>About this lobby</button>' : introParas(lobby.intro).length > 1 ? '<button type="button" class="btn white" data-intro-more aria-expanded="false" aria-controls="lobby-intro">About this lobby</button>' : ''}${isPlan ? '' : `<a class="btn ghost" href="lobby/${esc(lobby.id)}" target="_blank" rel="noopener">Public page</a>`}</div>
+        <div class="lobby-actions">${cont}${action}${lensLobbyBtn(lobby.id)}${LIntro.has(lobby.id) ? '<button type="button" class="btn white" data-lintro>About this lobby</button>' : introParas(lobby.intro).length > 1 ? '<button type="button" class="btn white" data-intro-more aria-expanded="false" aria-controls="lobby-intro">About this lobby</button>' : ''}${isPlan ? '' : `<a class="btn ghost" href="lobby/${esc(lobby.id)}" target="_blank" rel="noopener">Public page</a>${teamsBtn('ghost')}`}</div>
       </div></div>
       <div class="card you${lp.total ? '' : ' none'}"><div class="eyebrow">Your progress</div><b class="big">${lp.done} of ${lp.total} done</b><div class="bar area"><i style="width:${lp.total ? Math.round((100 * lp.done) / lp.total) : 0}%"></i></div><div class="lbars">${lbars}</div>${inNb ? `<p class="lobby-prog sr-only">${esc(Lobbies.progressText(lp, { first: true }))}</p>` : ''}</div>
       <section class="ltable lit-table" aria-label="Topics, in order"><div class="lt-legend" aria-hidden="true"><span class="eyebrow">Topics, in order</span><span class="lt-mech">${['m', 'm2'].map((lv) => `<span class="lvchip lv-${lv}">${lvCap(lv)}<span>${lv === 'm' ? 'Drills' : 'Hard drills'}</span></span>`).join('')}</span><span class="lt-levels">${['1', '2', 'pink'].map((lv) => `<span class="lslot">${lvChip(lv)}</span>`).join('')}</span><span></span></div>
       <ul class="ltopics">${rows}</ul></section>
     </header>
-    ${LIntro.has(lobby.id) ? LIntro.sectionHtml(lobby.id, esc) : lobby.intro ? `<section class="lobby-why" aria-label="Why this lobby"><p class="eyebrow">Why this lobby</p>${introHtml(lobby, (ps) => ps[0])}</section>${introParas(lobby.intro).length > 1 ? `<div class="lobby-intro" id="lobby-intro">${introHtml(lobby, (ps) => ps.slice(1).join('\n\n'))}</div>` : ''}` : lobby.blurb ? `<p class="lobby-blurb">${esc(lobby.blurb)}${isPlan ? ' This lobby is in the making: it is not public yet, and its topics fill with your own tasks as they come in.' : ''}</p>` : ''}
+    ${LIntro.has(lobby.id) ? LIntro.sectionHtml(lobby.id, esc) : lobby.intro ? `<section class="lobby-why" aria-label="Why this lobby"><p class="eyebrow">Why this lobby</p>${introHtml(lobby, (ps) => ps[0])}</section>${introParas(lobby.intro).length > 1 ? `<div class="lobby-intro" id="lobby-intro">${introHtml(lobby, (ps) => ps.slice(1).join('\n\n'))}</div>` : ''}` : lobby.blurb ? `<p class="lobby-blurb">${lobbyTex(lobby.blurb)}${isPlan ? ' This lobby is in the making: it is not public yet, and its topics fill with your own tasks as they come in.' : ''}</p>` : ''}
     ${!covers ? '' : isPhone() ? `<details class="lobby-covers"><summary>What this lobby covers</summary><ul>${covers}</ul></details>` : `<section class="lobby-covers"><h3>What this lobby covers</h3><ul>${covers}</ul></section>`}`
   body.className = areaCls(lobby)
   LIntro.markVisited(lobby.id)
   typeset(body)
   renderCrumb()
-  // first visit: the three steps, once the page has settled
-  if (LIntro.has(lobby.id) && !LIntro.seen(lobby.id)) setTimeout(() => state.lobbyView === lobby.id && !state.lobbyTopic && lobbyIntro(lobby, ltone), 450)
+  introFirst(lobby.id)
+}
+// The first time in a lobby its introduction comes before anything else, whichever way one came: its page, a topic, a
+// set or a task of it, from a button, the search, the map or an address. Once the page has settled, and not over an
+// exam, Review (it would tell the topic), a tour or another window; then it comes the next time.
+function introFirst(id) {
+  if (!LIntro.has(id) || LIntro.seen(id)) return
+  const here = () => (state.view === 'lobby' ? state.lobbyView : state.view === 'set' ? setById(state.setView)?.lobby : state.view === 'task' ? setOf(rowOf(state.current?.id))?.lobby : null)
+  setTimeout(() => {
+    if (here() !== id || LIntro.seen(id) || runningExam() || state.review?.blind || document.querySelector('.tu-tour, dialog[open]')) return
+    const lobby = knownLobbies().find((l) => l.id === id)
+    if (lobby) lobbyIntro(lobby, Lit.toneOf(id, { space: state.space, uni: lobby.kind === 'purple' }))
+  }, 450)
+}
+// ---- Share to Teams (public/teams.js): the lobby, or the topic that is open
+const teamsBtn = (cls = '') => `<button type="button" class="btn${cls ? ' ' + cls : ''} teams-share" data-teams>${ic('share')}Share to Teams</button>`
+async function shareToTeams() {
+  const lobby = await loadLobby(state.lobbyView).catch(() => null)
+  if (!lobby) return
+  const topic = lobby.topics.find((t) => t.id === state.lobbyTopic)
+  // the topic by its id, not its number: an assignment has to lead to it also after new topics have come in between
+  const href = location.origin + BASE + Paths.pathOf('lobby=' + lobby.id + (topic ? '/' + topic.id : ''))
+  if (!Teams.worksIn(navigator.userAgent)) {
+    try {
+      await navigator.clipboard.writeText(href)
+      toast("Teams' share window opens only in Chrome and Edge on a computer. The link is copied: paste it into Teams.")
+    } catch {
+      toast('Could not copy the link: ' + href)
+    }
+    return
+  }
+  const [l, t] = [I18n.t(lobby.title), topic ? I18n.t(topic.title) : '']
+  const url = Teams.shareUrl({
+    href,
+    from: location.hostname,
+    text: t ? `${t} (${l})` : l,
+    title: t && `${l}: ${t}`.length <= 50 ? `${l}: ${t}` : t || l,
+    note: I18n.t(t ? 'Open the link, add the topic to your notebook and write full solutions. Sign in to keep your work on every device.' : 'Open the link, choose a topic and write full solutions. Sign in to keep your work on every device.'),
+  })
+  window.open(url, 'desq-teams', 'width=700,height=600,noopener')
 }
 function lobbyIntro(lobby, tone) {
-  LIntro.open(lobby.id, { title: lobby.title, esc, look: { cls: Lit.litCls(tone) + ' ' + areaCls(lobby), style: Lit.styleOf(tone), art: Lit.artHtml(tone) } })
+  LIntro.open(lobby.id, { title: lobby.title, esc, skip: state.view === 'lobby' ? 'Skip, show the lobby' : 'Skip', look: { cls: Lit.litCls(tone) + ' ' + areaCls(lobby), style: Lit.styleOf(tone), art: Lit.artHtml(tone) } })
 }
 
 let lobbyAdding = false
@@ -2667,7 +2871,11 @@ async function addFromLobby(id, opts = {}, { ask = true } = {}) {
     return toast(`That lobby could not be loaded (${e.message}).`)
   }
   await flushSave()
-  await loadTasks()
+  try {
+    await loadTasks()
+  } catch (e) {
+    return addNote('').fail('Nothing was added: ' + whyNot(e), () => addFromLobby(id, opts, { ask }))
+  }
   const plan = Lobbies.addPlan(lobby, state.sets, state.tasks, opts)
   const tp = opts.topic ? lobby.topics.find((t) => t.id === opts.topic) : null
   if (opts.topic && !tp) return toast(`${lobby.title} has no topic “${opts.topic}”.`)
@@ -2687,17 +2895,19 @@ async function addFromLobby(id, opts = {}, { ask = true } = {}) {
     : `Add ${plural(n, 'task', 'tasks')} of ${what} that your notebook does not have yet${fresh ? ` (${plural(fresh, 'new set', 'new sets')})` : ''}? Your answers and gradings stay as they are.${where}`
   if (ask && !confirm(msg)) return
   lobbyAdding = true
-  let made = 0
+  let failed = null
   let firstSet = null
+  const added = []
   const touched = []
+  const note = addNote(`Adding ${plural(n, 'task', 'tasks')}…`, n)
   try {
     for (const p of todo) {
       const set = p.set || (await store.createSet(p.create))
       firstSet = firstSet || set
       if (p.set) touched.push(p)
       for (const t of p.missing) {
-        await store.create(Lobbies.taskBody(lobby, p.ps, t, set.id))
-        made++
+        added.push((await store.create(Lobbies.taskBody(lobby, p.ps, t, set.id))).id)
+        note.step(added.length)
       }
     }
     // an updated set: the new tasks go to their place in the pack's order; tasks of the user's own stay where they are
@@ -2711,16 +2921,22 @@ async function addFromLobby(id, opts = {}, { ask = true } = {}) {
       }
     }
   } catch (e) {
-    toast(`Stopped after ${plural(made, 'task', 'tasks')}: ${e.message}`)
+    failed = e
   } finally {
     lobbyAdding = false
   }
-  await loadTasks()
+  const listed = await loadTasks().then(() => true, () => false)
   driveChanged()
-  if (made === n) toast(`Added ${plural(n, 'task', 'tasks')} of ${what}.`)
-  if (state.lobbyView === id) renderLobbyView()
-  else if (opts.topic && firstSet) openSetView(firstSet.id)
-  else openLobby(id, opts.topic || null)
+  // counted in the notebook itself when it answers: a save whose reply got lost may have landed all the same
+  const refs = new Set(listed ? state.tasks.map((t) => t.packRef) : [])
+  const landed = listed ? todo.reduce((a, p) => a + p.missing.filter((t) => refs.has(t.packRef)).length, 0) : added.length
+  if (landed >= n) note.done(`Added ${plural(n, 'task', 'tasks')} of ${what}.`)
+  else note.fail(`Added ${landed} of ${plural(n, 'task', 'tasks')}. The rest did not go through${failed ? ': ' + whyNot(failed) : '.'}`, () => addFromLobby(id, opts, { ask: false }))
+  if (!listed) return // the page keeps what it shows; the next load has the new tasks
+  if (state.lobbyView === id) await renderLobbyView()
+  else if (opts.topic && firstSet) await openSetView(firstSet.id)
+  else await openLobby(id, opts.topic || null)
+  showArrived(added)
 }
 
 // ---------------------------------------------------------------- garbled drills in the notebook
@@ -2798,7 +3014,7 @@ async function ownerPreload() {
   const n = work.reduce((a, w) => a + w.missing.length, 0)
   if (!n) return remember()
   lobbyAdding = true
-  toast(`Adding ${plural(n, 'lobby task', 'lobby tasks')} to your notebook…`)
+  const note = addNote(`Adding ${plural(n, 'lobby task', 'lobby tasks')} to your notebook…`, n)
   let made = 0
   try {
     for (const { lobby, p, missing } of work) {
@@ -2806,7 +3022,7 @@ async function ownerPreload() {
       for (const t of missing) {
         await store.create(Lobbies.taskBody(lobby, p.ps, t, set.id))
         seen.add(t.packRef)
-        made++
+        note.step(++made)
       }
       remember()
       if (p.set) {
@@ -2816,9 +3032,9 @@ async function ownerPreload() {
         if (order && JSON.stringify(order) !== JSON.stringify(now.taskIds)) await store.setTasks(now.id, { order })
       }
     }
-    toast(`Added ${plural(made, 'lobby task', 'lobby tasks')} to your notebook.`)
+    note.done(`Added ${plural(made, 'lobby task', 'lobby tasks')} to your notebook.`)
   } catch (e) {
-    toast(`Stopped after ${plural(made, 'lobby task', 'lobby tasks')}: ${e.message}`)
+    note.fail(`Stopped after ${plural(made, 'lobby task', 'lobby tasks')}: ${whyNot(e)}`)
   } finally {
     lobbyAdding = false
     remember()
@@ -2875,7 +3091,7 @@ async function openSort() {
   const rows = [...groups.values()]
     .map((g) => {
       const { lobby, topic, ps, set } = g[0]
-      return `<li><div class="sort-to">${ldot(ps.level)}${esc(lobby.title)} › ${esc(topic.title)} › ${esc(Lobbies.levelShort(ps.level))}${set ? '' : ' <span class="muted small">(new set)</span>'}</div>
+      return `<li><div class="sort-to">${ldot(ps.level)}${esc(lobby.title)} › ${lobbyTex(topic.title)} › ${esc(Lobbies.levelShort(ps.level))}${set ? '' : ' <span class="muted small">(new set)</span>'}</div>
         <ul>${g.map((mv) => `<li>${esc(nameOf(mv.task) || 'Untitled task')}${mv.task.setId && setOf(mv.task) ? ` <span class="muted small">from “${esc(setOf(mv.task).title || 'Untitled set')}”</span>` : ''}</li>`).join('')}</ul></li>`
     })
     .join('')
@@ -3078,7 +3294,7 @@ async function dropTasks(target, ids) {
   if (!set) return
   const newcomers = ids.filter((id) => !set.taskIds.includes(id))
   if (target.kind === 'into') {
-    if (newcomers.length) await changeMembership(`Added ${plural(newcomers.length, 'task', 'tasks')} to “${set.title}”.`, () => store.setTasks(set.id, { add: newcomers }))
+    if (newcomers.length) await changeMembership(`Added ${plural(newcomers.length, 'task', 'tasks')} to “${set.title}”.`, () => store.setTasks(set.id, { add: newcomers }), { added: newcomers })
     return
   }
   const order = set.taskIds.filter((id) => !ids.includes(id))
@@ -3087,7 +3303,7 @@ async function dropTasks(target, ids) {
   else if (target.after) at++
   order.splice(at, 0, ...ids)
   const msg = newcomers.length ? `Added ${plural(newcomers.length, 'task', 'tasks')} to “${set.title}”.` : ''
-  await changeMembership(msg, () => store.setTasks(set.id, { add: newcomers, order }))
+  await changeMembership(msg, () => store.setTasks(set.id, { add: newcomers, order }), { added: newcomers })
 }
 function bindDrag() {
   const list = $('#task-list')
@@ -3140,6 +3356,7 @@ function showView(name) {
   const doc = docOpen()
   document.body.classList.toggle('doc-open', doc)
   if (!doc) AssemblyUi.closeDoc()
+  if (!doc || !state.current.deck) SlidesUi.close()
   state.progressView = name === 'progress'
   state.trashView = name === 'trash'
   state.searchView = name === 'search'
@@ -3187,7 +3404,7 @@ const openExams0 = async () => {
   await openPage('exams', 'exams')
   renderExams()
   restoreScroll(viewKey())
-  if (state.member) CalendarUi.loadDays()
+  if (state.member && !state.sample) CalendarUi.loadDays()
 }
 const openConnections = () => Morph.morph(openConnections0, { view: 'connect' })
 const openConnections0 = async () => {
@@ -3296,14 +3513,14 @@ function tintScreen() {
 // the header's breadcrumb: where the open view sits
 function renderCrumb() {
   const el = $('#crumb')
-  const link = (href, text, attrs = '') => `<a href="${esc(href)}"${attrs}>${esc(text)}</a>`
+  const link = (href, text, attrs = '') => `<a href="${esc(href)}"${attrs}>${lobbyTex(text)}</a>`
   const sep = '<span class="sep" aria-hidden="true">›</span>'
   const v = state.view
   let parts = []
   if (v === 'empty') parts = [`<span>${inAssembly() ? 'Assembly' : showToday() ? 'Today' : 'Start'}</span>`]
   else if (v === 'task' && docOpen()) parts = [link('./', 'Assembly', ' data-crumb-home="1"'), `<span>${esc($('#title').value.trim() || state.current.title || 'Untitled document')}</span>`]
   else if (v === 'lobbies') parts = ['<span>Lobbies</span>']
-  else if (v === 'lobby') parts = state.lobbyTopic ? [link('#lobbies', 'Lobbies'), link(`#lobby=${state.lobbyView}`, lobbyTitle(state.lobbyView)), `<span>${esc(topicTitle(state.lobbyView, state.lobbyTopic))}</span>`] : [link('#lobbies', 'Lobbies'), `<span>${esc(lobbyTitle(state.lobbyView))}</span>`]
+  else if (v === 'lobby') parts = state.lobbyTopic ? [link('#lobbies', 'Lobbies'), link(`#lobby=${state.lobbyView}`, lobbyTitle(state.lobbyView)), `<span>${lobbyTex(topicTitle(state.lobbyView, state.lobbyTopic))}</span>`] : [link('#lobbies', 'Lobbies'), `<span>${esc(lobbyTitle(state.lobbyView))}</span>`]
   else if (v === 'set') {
     const set = state.sets.find((s) => s.id === state.setView)
     parts = set?.lobby ? [link('#lobbies', 'Lobbies'), link(`#lobby=${set.lobby}`, lobbyTitle(set.lobby)), `<span>${esc(set.title || 'Untitled set')}</span>`] : [`<span>${esc(set?.title || 'Set')}</span>`]
@@ -3346,7 +3563,7 @@ async function openSetView0(id, { focusTitle = false } = {}) {
   showView('set')
   state.setView = id
   $('#set-title').value = set.title || ''
-  $('#set-course').value = set.course || ''
+  $('#set-course').value = courseShown(set)
   $('#set-subject').value = set.subject || 'Mathematics (long)'
   $('#set-mode').value = set.mode || 'practice'
   $('#set-time').value = set.timeLimitMin ?? ''
@@ -3360,6 +3577,7 @@ async function openSetView0(id, { focusTitle = false } = {}) {
   if (isPhone()) setSidebar(false)
   restoreScroll('set:' + id)
   if (focusTitle) $('#set-title').select()
+  if (set.lobby) introFirst(set.lobby)
 }
 
 function renderSetView() {
@@ -3388,7 +3606,7 @@ function renderSetView() {
         const pct = show ? Math.round((100 * t.lastScore) / (t.maxPoints || 12)) : 0
         return `<tr data-id="${t.id}" tabindex="0">
           <td class="num">${i + 1}</td>
-          <td>${Sets.effectiveMode(t, set) === 'scored' ? LOCK : ''}${esc(nameOf(t))}${t.partCount ? `<span class="parts-badge">${t.partCount} parts</span>` : ''}${Lobbies.setKey(set) && set.level === 'pink' && i === st.tasks.length - 1 && i > 0 ? ' <span class="edge-chip" title="The last and hardest task of the level III set">Edge task</span>' : ''}${t.originKind ? `<span class="row-src">${esc(Origins.originLine(t))}</span>` : ''}</td>
+          <td>${Sets.effectiveMode(t, set) === 'scored' ? LOCK : ''}${esc(nameOf(t))}${t.partCount ? `<span class="parts-badge">${t.partCount} parts</span>` : ''}${Lobbies.setKey(set) && set.level === 'pink' && i === st.tasks.length - 1 && i > 0 ? ' <span class="edge-chip" title="The last and hardest task of the level III set">Edge task</span>' : ''}${t.originKind ? `<span class="row-src">${esc(Origins.originLine(t, natl()))}</span>` : ''}</td>
           <td class="num">${t.maxPoints ?? ''}</td>
           <td class="num">${show ? t.lastScore : '–'}</td>
           <td><span class="status ${cls}">${label}</span></td>
@@ -3487,25 +3705,29 @@ async function copySet() {
   copying = true
   $('#set-copy').disabled = true
   let copy = null
+  const note = addNote(`Copying ${plural(n, 'task', 'tasks')}…`, n)
+  const added = []
   try {
     const tasks = (await Promise.all(set.taskIds.map((id) => store.get(id).catch(() => null)))).filter(Boolean)
-    copy = await store.createSet({ title: copyName(set.title), subject: set.subject, course: set.course, description: set.description || '', copyOf: Lobbies.setKey(set), ...(set.tier ? { tier: set.tier } : {}) })
+    copy = await store.createSet({ title: copyName(set.title), subject: set.subject, course: courseShown(set), description: set.description || '', copyOf: Lobbies.setKey(set), ...(set.tier ? { tier: set.tier } : {}) })
     for (const t of tasks) {
-      await store.create({
+      const made = await store.create({
         title: t.title, titles: t.titles, subject: t.subject, source: t.source, maxPoints: t.maxPoints,
         promptHtml: t.promptHtml || '', promptHtmlFi: t.promptHtmlFi || '', guidelines: t.guidelines || '',
         parts: t.parts?.length ? t.parts.map((p) => ({ label: p.label, maxPoints: p.maxPoints, promptHtml: p.promptHtml || '', promptHtmlFi: p.promptHtmlFi || '', answerHtml: '', answerText: '' })) : undefined,
         ...(t.gradingMode === 'scored' ? { gradingMode: 'scored' } : {}),
         setId: copy.id,
       })
+      note.step(added.push(made.id))
     }
     await loadTasks()
     driveChanged()
     await openSetView(copy.id)
-    toast(`Copied to My own as “${copy.title}”.`)
+    note.done(`Copied to My own as “${copy.title}”.`)
+    showArrived(added)
   } catch (e) {
-    await loadTasks()
-    toast('Could not finish the copy: ' + e.message + (copy ? ' What was copied so far is under My own.' : ''))
+    await loadTasks().catch(() => {})
+    note.fail('Could not finish the copy: ' + whyNot(e) + (copy ? ' What was copied so far is under My own.' : ''))
   } finally {
     copying = false
     $('#set-copy').disabled = false
@@ -3843,7 +4065,7 @@ async function gradeSet(setId) {
     (official.length ? `\n\n${plural(official.length, 'exam task', 'exam tasks')}: this grading is the official score and can't be redone.` : '')
   if (!confirm(msg)) return
   const run = (setGrading.run = { setId, done: 0, total: todo.length, points: 0, max: 0, failed: [] })
-  for (const t of todo) gradingNow.set(t.id, { title: nameOf(t) || 'Untitled task' })
+  for (const t of todo) gradingNow.set(t.id, { title: nameOf(t) || 'Untitled task', at: Date.now() })
   renderSetGrading()
   renderList()
   if (openCopy(state.current?.id) && gradingNow.has(state.current.id)) updateCheckButtons()
@@ -4155,6 +4377,14 @@ async function copyStatement() {
 function renderTaskHead() {
   const t = state.current
   if (!t) return
+  if (t.deck) {
+    $('#task-head').className = 'task-head a-none doc-head'
+    $('#task-tile').innerHTML = SlidesUi.ICON
+    $('#task-tile').className = 'tile l a-none'
+    $('#task-crumb').textContent = 'Slides'
+    $('#task-chips').innerHTML = ''
+    return
+  }
   if (Assembly.isDoc(t)) {
     $('#task-head').className = 'task-head a-none doc-head'
     $('#task-tile').textContent = '¶'
@@ -4188,7 +4418,7 @@ function renderTaskHead() {
   if (set?.mode === 'exam') chips.push(`<span class="chip-s">${ic('timer')}Exam</span>`)
   const src = $('#source').value.trim()
   // a task from a book, a YO exam or the web always shows where it is from (public/origins.js)
-  if (t.originKind) chips.push(`<span class="chip-s chip-origin" title="${esc(Origins.ORIGIN_ABOUT[t.originKind] || 'Source')}">${esc(Origins.originLine({ originKind: t.originKind, source: src || t.source }))}</span>`)
+  if (t.originKind) chips.push(`<span class="chip-s chip-origin" title="${esc(Origins.ORIGIN_ABOUT[t.originKind] || 'Source')}">${esc(Origins.originLine({ originKind: t.originKind, source: src || t.source }, natl()))}</span>`)
   else if (src && !(set?.lobby && src.startsWith(lobbyTitle(set.lobby)))) chips.push(`<span class="chip-s" title="Source">${esc(src)}</span>`)
   if (Learning.isMechanical(t, set)) chips.push('<span class="chip-s" title="Mechanical drill: graded on the result and no wrong step; kept out of first-try averages, skills and Review">Mechanical drill</span>')
   if (t.officialGrade && set?.mode === 'exam') chips.push(`<span class="chip-s">${ic('lock')}Official ${t.officialGrade.points}/${t.officialGrade.max_points}</span>`)
@@ -4407,7 +4637,7 @@ function renderTaskSetSelect() {
   const row = state.current ? rowOf(state.current.id) || state.current : null
   sel.innerHTML =
     '<option value="">None</option>' +
-    state.sets.map((s) => `<option value="${s.id}">${esc(s.title)}${s.course ? ` (${esc(s.course)})` : ''}</option>`).join('')
+    state.sets.map((s) => `<option value="${s.id}">${esc(s.title)}${courseShown(s) ? ` (${esc(courseShown(s))})` : ''}</option>`).join('')
   sel.value = row?.setId && state.sets.some((s) => s.id === row.setId) ? row.setId : ''
   sel.disabled = Boolean(row?.way && mainRow(row.copyOf)) // it stands where its first way does
 }
@@ -4416,7 +4646,7 @@ async function moveCurrentToSet(setId) {
   if (!t) return
   const row = rowOf(t.id) || t
   const target = state.sets.find((s) => s.id === setId)
-  if (target) await changeMembership(`Moved to “${target.title}”.`, () => store.setTasks(setId, { add: [t.id] }))
+  if (target) await changeMembership(`Moved to “${target.title}”.`, () => store.setTasks(setId, { add: [t.id] }), { added: [t.id] })
   else if (row.setId) await changeMembership('Took the task out of its set.', () => ungroup([t.id]))
   const fresh = rowOf(t.id)
   if (state.current?.id === t.id) state.current.setId = fresh?.setId
@@ -4781,6 +5011,8 @@ let toastUndo = null
 function toast(message, undo, { open } = {}) {
   const el = $('#toast')
   endNewTaskOffer({ hide: false })
+  noteTurn++
+  el.classList.remove('toast-add', 'is-done', 'is-fail')
   clearTimeout(toastTimer)
   toastUndo = undo || null
   el.innerHTML = open
@@ -4810,6 +5042,114 @@ async function runToastUndo() {
     toast('Could not undo: ' + e.message)
   }
 }
+// ---- tasks being added
+// One note from the press to the end: a turning ring with the count and a bar while the tasks are saved, then either a
+// green tick that lands (they are in the notebook) or a red mark that says how many came and offers to try again.
+// Another toast may take its place meanwhile; the end is shown all the same.
+// a fetch that never reached the server says so in plain words, not the browser's "Failed to fetch"
+const whyNot = (e) => (e instanceof TypeError ? 'no connection to the server' : e.message)
+const NOTE_MIN_MS = 480 // a very quick add still shows that something happened
+let noteTurn = 0
+const NOTE_MARK = '<span class="ta-mark" aria-hidden="true"><i class="ta-ring"></i><i class="ta-disc"></i><span class="ta-tick"><svg viewBox="0 0 16 16"><path d="M3.8 8.4 6.8 11.3 12.2 5.2"/></svg></span><svg class="ta-bang" viewBox="0 0 16 16"><path d="M8 4v4.8M8 11.8v.1"/></svg></span>'
+function addNote(label, total = 0) {
+  const el = $('#toast')
+  const from = performance.now()
+  let turn = 0
+  const build = (text) => {
+    toast(text)
+    clearTimeout(toastTimer)
+    turn = noteTurn
+    el.classList.add('toast-add')
+    el.innerHTML = `${NOTE_MARK}<span class="ta-text">${esc(text)}</span><span class="ta-count num" aria-hidden="true"></span><i class="ta-bar" aria-hidden="true"></i>`
+  }
+  if (label) build(label)
+  const step = (made) => {
+    if (turn !== noteTurn || !total) return
+    el.querySelector('.ta-count').textContent = `${made}/${total}`
+    el.querySelector('.ta-bar').style.transform = `scaleX(${made / total})`
+  }
+  if (label) step(0)
+  const end = (cls, text, { undo, again, ms }) => {
+    const show = () => {
+      if (!turn || turn !== noteTurn) build(text)
+      else el.querySelector('.ta-text').textContent = text
+      el.classList.add(cls)
+      el.querySelector('.ta-count').remove()
+      if (undo || again) {
+        toastUndo = undo || null
+        el.insertAdjacentHTML('beforeend', undo ? '<button type="button" id="toast-undo">Undo</button>' : '<button type="button" class="ta-again">Try again</button>')
+        el.querySelector('button').onclick = undo ? runToastUndo : () => {
+          el.classList.add('hidden')
+          again()
+        }
+      }
+      toastTimer = setTimeout(() => {
+        el.classList.add('hidden')
+        toastUndo = null
+      }, ms)
+    }
+    const wait = turn && turn === noteTurn ? NOTE_MIN_MS - (performance.now() - from) : 0
+    if (wait > 0) setTimeout(show, wait)
+    else show()
+  }
+  return {
+    step,
+    done: (text, { undo } = {}) => end('is-done', text, { undo, ms: undo ? 9000 : 6000 }),
+    fail: (text, again) => end('is-fail', text, { again, ms: 20000 }),
+  }
+}
+// the new tasks light up once where they now are: their rows in the set and the side panel, their set in the lobby
+function showArrived(ids) {
+  const fresh = new Set(ids)
+  const sets = new Set(ids.map((id) => rowOf(id)?.setId).filter(Boolean))
+  const all = (sel, is) => [...document.querySelectorAll(sel)].filter(is)
+  // in the side panel a folded branch stands for what is in it: the task, else its set, else its topic, else its lobby
+  const keys = state.sets.filter((s) => sets.has(s.id) && s.lobby).map((s) => `${s.lobby}/${s.topic}`)
+  const side = [
+    () => all('#task-list li[data-id]', (el) => fresh.has(el.dataset.id)),
+    () => all('#task-list li[data-set]', (el) => sets.has(el.dataset.set)),
+    () => all('#task-list li.topic-node', (el) => keys.includes(el.dataset.lobbyNode)),
+    () => all('#task-list li.lobby-node', (el) => keys.some((k) => k.startsWith(el.dataset.lobbyNode + '/'))),
+  ].reduce((found, look) => (found.length ? found : look()), [])
+  const places = [
+    ...all('#set-rows tr[data-id]', (el) => fresh.has(el.dataset.id)),
+    ...all('#lobby-view .lcell[data-lopen], #lobby-view .lvset [data-lopen]', (el) => sets.has(el.dataset.lopen)).map((el) => el.closest('.lvset') || el),
+    ...side,
+  ]
+  places.forEach((el, i) => {
+    const wash = document.createElement('i')
+    wash.className = 'came'
+    wash.setAttribute('aria-hidden', 'true')
+    wash.style.animationDelay = `${Math.min(i, 8) * 60}ms`
+    wash.onanimationend = () => wash.remove()
+    ;(el.matches('tr') ? el.lastElementChild : el).append(wash)
+  })
+}
+// Tasks that came from outside this page (Claude through the connector, the Inbox in Drive, another device) are told
+// when the person is back on it: the list is asked quietly, and the page is drawn again only if there is something new.
+const knownIds = () => new Set([...state.tasks, ...(state.ways || [])].map((t) => t.id))
+function tellArrivals(had) {
+  const fresh = state.tasks.filter((t) => !had.has(t.id) && t.id !== state.current?.id).map((t) => t.id)
+  if (!fresh.length) return
+  addNote('').done(`${plural(fresh.length, 'new task', 'new tasks')} in your notebook.`)
+  showArrived(fresh)
+}
+const ARRIVALS_EVERY_MS = 15000
+let arrivalsAt = 0
+async function lookForArrivals() {
+  if (document.visibilityState !== 'visible' || !state.signedIn || store === browserStore || lobbyAdding || copying || !loadShown) return
+  if (Date.now() - arrivalsAt < ARRIVALS_EVERY_MS) return
+  arrivalsAt = Date.now()
+  const had = knownIds()
+  const list = await store.list().catch(() => null)
+  const here = knownIds() // one made on this page meanwhile is no news
+  if (!list || lobbyAdding || copying || !list.some((t) => !had.has(t.id) && !here.has(t.id))) return
+  await loadTasks()
+  tellArrivals(here)
+}
+document.addEventListener('visibilitychange', () => lookForArrivals().catch(() => {}))
+window.addEventListener('focus', () => lookForArrivals().catch(() => {}))
+
 // ---- a new task, taken back
 // Right after New task a small notification offers to undo it: the red arrow (or Ctrl+Z, also with the title focused)
 // goes back and moves the task to the trash. It is gone after a few seconds, with its X, on leaving the task, and with
@@ -5041,14 +5381,16 @@ function publishGone() {
 function showToolbarHeight(h) {
   toolbarH = h
   document.documentElement.style.setProperty('--rte-tb-h', h + 'px')
-  makeToolbarRoom()
   if (h) keepCaretInView()
+  else dropToolbarRoom()
 }
-// The bar is drawn over the page. So that it never hides something for good, the page under the ribbon gets as much
-// room as the bar takes (--rte-tb-room, style.css) and is scrolled by as much: nothing moves on screen when the bar
-// comes, and what it covers can be scrolled out from under it. When the bar goes, the room goes with the scroll
-// that can be taken back; what is left (the page was scrolled to its top) closes a moment later with a short
-// slide, never under a pointer that is held down: a click that takes the focus away must land where it was aimed.
+// The bar is drawn over the page, and nothing on the page changes when it comes or goes: no layout and no scrolling, so
+// a click into an answer or out of it never moves what is on screen. (It used to make room for the bar and scroll by
+// as much in the same moment. The two cancel out only when the browser shows them in one frame, and on a page
+// shorter than the window the extra height brought a scrollbar, which made the page narrower.)
+// What the bar covers can be scrolled out from under it. Only the top of the page cannot, so there, when someone
+// scrolls further up, the page slides down by the bar's height (--rte-tb-room, style.css). When the bar goes, that room goes
+// too, never under a pointer that is held down: a click that takes the focus away must land where it was aimed.
 let toolbarRoom = 0
 let roomTimer = 0
 let pointerDown = false
@@ -5057,38 +5399,50 @@ for (const type of ['pointerup', 'pointercancel']) document.addEventListener(typ
 function setToolbarRoom(px) {
   toolbarRoom = px
   document.documentElement.style.setProperty('--rte-tb-room', px + 'px')
-  // a page shorter than the window has nowhere to scroll to: with room, it is as tall as the window and the room
-  const box = scroller()
-  const cs = getComputedStyle($('#main'))
-  $('#editor-view').style.minHeight = px ? `${box.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) + px}px` : ''
 }
-function makeToolbarRoom() {
+function slideToolbarRoom(px) {
   clearTimeout(roomTimer)
+  const root = document.documentElement
+  root.classList.add('dq-room-moving')
+  setToolbarRoom(px)
+  roomTimer = setTimeout(() => root.classList.remove('dq-room-moving'), 240)
+}
+function openToolbarRoom() {
+  if (toolbarH > toolbarRoom && scroller().scrollTop <= 0 && !$('#editor-view').classList.contains('hidden')) slideToolbarRoom(toolbarH)
+}
+function dropToolbarRoom() {
+  if (toolbarH || !toolbarRoom) return
+  clearTimeout(roomTimer)
+  document.documentElement.classList.remove('dq-room-moving')
   if ($('#editor-view').classList.contains('hidden')) return setToolbarRoom(0)
+  // the part of the room that is scrolled out of sight goes unseen, the rest closes with a short slide
   const box = scroller()
-  const more = toolbarH - toolbarRoom
-  if (more > 0) {
-    // set, not added: the browser's scroll anchoring may already have moved the page for the room above it
-    const top = box.scrollTop
-    setToolbarRoom(toolbarH)
-    box.scrollTop = top + more
-    return
-  }
-  const back = Math.min(box.scrollTop, -more)
+  const top = box.scrollTop
+  const back = Math.min(Math.max(top, 0), toolbarRoom)
   if (back) {
-    const top = box.scrollTop
     setToolbarRoom(toolbarRoom - back)
     box.scrollTop = top - back
   }
-  if (toolbarRoom > toolbarH) roomTimer = setTimeout(closeToolbarRoom, 260)
+  if (toolbarRoom) roomTimer = setTimeout(closeToolbarRoom, 260)
 }
 function closeToolbarRoom() {
+  if (toolbarH) return
   if (pointerDown) return (roomTimer = setTimeout(closeToolbarRoom, 120))
-  const root = document.documentElement
-  root.classList.add('dq-room-closing')
-  setToolbarRoom(toolbarH)
-  roomTimer = setTimeout(() => root.classList.remove('dq-room-closing'), 240)
+  slideToolbarRoom(0)
 }
+// scrolling up at the top of the page, or arriving there: the wheel, a finger, the scrollbar or the keys
+let lastTop = 0
+let fingerY = 0
+document.addEventListener('scroll', (e) => {
+  const box = scroller()
+  if (e.target !== box && !(e.target === document && box === document.scrollingElement)) return
+  const top = box.scrollTop
+  if (toolbarH && top <= 0 && top < lastTop) openToolbarRoom()
+  lastTop = top
+}, { capture: true, passive: true })
+document.addEventListener('wheel', (e) => toolbarH && e.deltaY < 0 && $('#main').contains(e.target) && openToolbarRoom(), { capture: true, passive: true })
+document.addEventListener('touchstart', (e) => (fingerY = e.touches[0].clientY), { capture: true, passive: true })
+document.addEventListener('touchmove', (e) => toolbarH && e.touches[0].clientY > fingerY + 6 && $('#main').contains(e.target) && openToolbarRoom(), { capture: true, passive: true })
 const toolbarSize = typeof ResizeObserver === 'function' ? new ResizeObserver(publishToolbar) : null
 // the bar's sides are the page column's (style.css --bar-l, --bar-r), measured, since the panels beside the
 // column can be any width (Arrange, Assembly's own rail)
@@ -5313,7 +5667,13 @@ function keepCaretInView() {
   }
   if (!rect || !rect.height) return
   const below = tb.getBoundingClientRect().bottom + 8
-  if (rect.top < below) scroller().scrollBy({ top: rect.top - below - 8 })
+  if (rect.top >= below) return
+  const box = scroller()
+  const more = below + 8 - rect.top
+  const top = box.scrollTop
+  box.scrollBy({ top: -more })
+  // at the top of the page there is nothing left to scroll: the page slides out from under the bar
+  if (more > top) openToolbarRoom()
 }
 let caretFrame = 0
 document.addEventListener('selectionchange', () => {
@@ -5394,8 +5754,9 @@ async function openTask(id) {
     // a document is always there to be written: its title too
     $('#title').readOnly = false
     showTitles()
-    $('#title').placeholder = 'Document title'
+    $('#title').placeholder = t.deck ? 'Title of the slides' : 'Document title'
     AssemblyUi.openDoc(t)
+    if (t.deck) SlidesUi.open(t)
   } else $('#title').placeholder = 'Task title, e.g. Extreme values of a cubic'
   document.querySelector('#phone-tabs [data-ptab="steps"]').textContent = isDoc ? 'Parts' : 'Steps'
   document.querySelector('#phone-tabs [data-ptab="answer"]').textContent = isDoc ? 'Page' : 'Answer'
@@ -5403,7 +5764,7 @@ async function openTask(id) {
   renderSteps(t.lastCheck)
   const last = (t.gradings || []).at(-1)
   const grading = gradingNow.has(t.id)
-  if (grading) $('#tab-grade').innerHTML = GRADE_BUSY
+  if (grading) showGrading()
   else renderGrade(last)
   renderHistory()
   leanUi.err = {}
@@ -5422,6 +5783,8 @@ async function openTask(id) {
   if (isPhone()) setSidebar(false)
   // each task keeps its own scroll position, a task not seen yet opens at its top
   restoreScroll(id)
+  const lobbyOfTask = setOf(rowOf(id))?.lobby
+  if (lobbyOfTask) introFirst(lobbyOfTask)
 }
 
 function mountAnswer() {
@@ -5567,7 +5930,7 @@ const hasAnswer = (html) => Boolean(String(html || '').replace(/<br\s*\/?>|&nbsp
 // Step checks and gradings that are running, by task id. Each keeps going when another task is opened, and its result
 // goes to the task it was started for: shown if that task is open, in its sidebar row in any case ("Grading…" meanwhile).
 const checkingNow = new Map() // task id -> number of checks running
-const gradingNow = new Map() // task id -> { title }
+const gradingNow = new Map() // task id -> { title, stage, at }
 // the open copy of a task, if it is open now (closing a task and opening it again gives a new copy)
 const openCopy = (id) => (state.current?.id === id ? state.current : null)
 const taskShown = (id) => Boolean(openCopy(id)) && !$('#editor-view').classList.contains('hidden')
@@ -5864,7 +6227,7 @@ const saves = {
   offline: typeof navigator !== 'undefined' && navigator.onLine === false,
   open: false,
 }
-const saveOwner = () => state.config?.account || state.config?.user || (store === browserStore ? 'browser' : 'server')
+const saveOwner = () => (state.sample ? 'sample' : store === browserStore ? 'browser' : state.config?.account || state.config?.user || 'server')
 const waiting = () => [...saves.pending.values()].filter((e) => !e.held && !e.gone)
 const unsavedTask = (id) => (state.current?.id === id && state.dirty) || Boolean(saves.pending.get(`task:${id}`))
 
@@ -6035,6 +6398,7 @@ function depart() {
 const settleSaves = (ms = 1500) => (waiting().length || saves.attempt ? Promise.race([pumpSaves(), new Promise((r) => setTimeout(r, ms))]) : Promise.resolve())
 
 function captureEdits() {
+  SlidesUi.flush()
   if (state.current) collectEditors()
   clearTimeout(state.saveTimer)
   if (!state.current || !state.dirty) return
@@ -6054,7 +6418,7 @@ function captureEdits() {
     answerHtml: state.answerHtml,
     answerText: state.answerText,
     // what a document remembers about its placed parts (assembly.js)
-    ...(isDoc ? { subject: Assembly.SUBJECT, doc: state.current.doc || null } : {}),
+    ...(isDoc ? { subject: Assembly.SUBJECT, doc: state.current.doc || null, ...(state.current.deck ? { deck: state.current.deck } : {}) } : {}),
   }
   const parts = state.parts
   if (parts) {
@@ -6517,7 +6881,7 @@ function setPhoneTab(name) {
 // The Lean tab: the task's statement as a Lean theorem (the student approves it), then "Verify with Lean", which
 // translates the steps into a Lean proof and shows, per step, ✓ proved, ✓ proved with help, ✗ not proved (with
 // what Lean could not show) or ? not formalised. A task in parts has this per part.
-const leanUi = { status: null, timer: null, busy: {}, err: {}, feedback: {}, token: 0 }
+const leanUi = { status: null, timer: null, busy: {}, since: {}, err: {}, feedback: {}, token: 0 }
 const leanOpen = () => state.current && !$('#tab-lean').classList.contains('hidden')
 const leanTargets = () => (state.parts?.length ? state.parts.map((p) => ({ partId: p.id, label: p.label, obj: p })) : [{ partId: null, label: null, obj: state.current }])
 const leanTarget = (partId) => leanTargets().find((x) => (x.partId || null) === (partId || null))
@@ -6586,6 +6950,7 @@ async function leanDo(partId, action, extra = {}) {
   const key = leanKey(partId, t.id)
   if (leanUi.busy[key]) return
   leanUi.busy[key] = action
+  leanUi.since[key] = Date.now()
   leanUi.err[key] = null
   renderLean()
   try {
@@ -6631,7 +6996,8 @@ function leanTargetHtml({ partId, obj }) {
   const lean = obj?.lean || null
   const busy = leanUi.busy[key]
   const err = leanUi.err[key] ? `<div class="error-box">${esc(leanUi.err[key])}</div>` : ''
-  if (busy === 'statement') return `<p class="muted" role="status">Writing the task as a Lean theorem and checking that Lean can read it…</p><div class="skel-block" aria-hidden="true"><span class="skel w75"></span><span class="skel w60"></span></div>`
+  const at = leanUi.since[key]
+  if (busy === 'statement') return workingView({ title: 'Writing the theorem', line: 'The task becomes a Lean theorem, and Lean checks that it can read it.', paper: safeHtml([state.promptHtml || state.promptHtmlFi, partId && (obj.promptHtml || obj.promptHtmlFi)].filter(Boolean).join('<br>')), at })
   if (!lean) {
     return `${err}<p class="muted">Lean checks a formal version of your steps against a theorem made from the task statement. First Desq writes that theorem; you check that it says what the task says.</p>
       <button type="button" class="btn" data-lean="statement">Formalise the task</button>`
@@ -6662,7 +7028,7 @@ function leanTargetHtml({ partId, obj }) {
   if (!approved) return html
   const held = checksHeld()
   html += `<div class="lean-actions"><button type="button" class="btn primary" data-lean="run" ${busy || held ? 'disabled' : ''} ${held ? `title="${esc(heldText())}"` : ''}>${busy === 'run' ? 'Verifying…' : 'Verify with Lean'}</button>${held ? ` <span class="muted">${esc(heldText())}</span>` : ''}</div>`
-  if (busy === 'run') html += `<p class="muted" role="status">Translating your steps into Lean and checking each one. This takes about a minute.</p><div class="skel-block" aria-hidden="true"><span class="skel w90"></span><span class="skel w75"></span><span class="skel w85"></span></div>`
+  if (busy === 'run') html += workingView({ title: 'Verifying your steps', line: 'Each step is written in Lean and has to be proved. This takes about a minute.', paper: safeHtml(partId ? obj.answerHtml : state.answerHtml), at })
   else if (lean.lastRun) html += leanRunHtml(lean.lastRun, obj)
   return html
 }
@@ -6759,6 +7125,8 @@ function renderGradedVersion() {
   if (!el || !gradeShown || !state.current) return
   const changed = Answer.changedSince(gradeShown, { answerHtml: state.answerHtml, parts: state.parts })
   el.classList.toggle('outdated', changed)
+  el.closest('.gv')?.classList.toggle('changed', changed)
+  renderGradeBar()
   el.innerHTML = `<span class="gv-when">Graded version: ${esc(fmtDate(Answer.gradedVersionAt(gradeShown)))}</span>${
     changed ? '<span class="pill warn">Outdated</span><span class="gv-note">The answer has changed since this grading. Grade again to grade the answer on screen.</span>' : ''
   }`
@@ -6805,7 +7173,7 @@ function renderGrade(entry, { step = '', found = false, open = false } = {}) {
   host.innerHTML = gradeView({
     g, points: g.points, max: g.max_points, esc, rich: richText, step, found, mechanical,
     before: before && Number(before.max_points) === g.max_points ? Number(before.points) || 0 : null,
-    tutor: tutorReady(), canWay: gradeUi.canWay, secondWay: t?.way || 0, root: t?.copyOf || '',
+    tutor: tutorReady(), canWay: gradeUi.canWay, secondWay: t?.way || 0, root: t?.copyOf || '', shows: (id) => Profile.showsCourse(state.profile, id),
     tags: official
       ? `<div class="official-tag">${ic('lock')}Official score · locked</div>`
       : inExam
@@ -6860,7 +7228,7 @@ function fullGradingHtml(entry, g, official) {
     </div>
     ${(g.strengths || []).length ? `<div class="g-section"><h3>Strengths</h3><ul class="plain">${g.strengths.map((s) => `<li>${richText(s)}</li>`).join('')}</ul></div>` : ''}
     ${nextOnPathHtml()}
-    <div class="usage">${esc(modelName(entry.model))} · ${fmtDate(entry.at)}${entry.usage ? ` · ${Number(entry.usage.input_tokens) || 0} in / ${Number(entry.usage.output_tokens) || 0} out tokens` : ''}</div>`
+    <div class="usage">${entry.model === 'sample' ? '<span>An example, written by hand</span>' : esc(modelName(entry.model))} · ${fmtDate(entry.at)}${entry.usage ? ` · ${Number(entry.usage.input_tokens) || 0} in / ${Number(entry.usage.output_tokens) || 0} out tokens` : ''}</div>`
 }
 // the button at the lower edge stays where it is: only what is over it changes places
 function toggleFullGrading(open, moved = true) {
@@ -6882,7 +7250,7 @@ function gradeAct(act, el) {
   if (act === 'lock') {
     // it does not open: the point is to look for it. The way there answers instead
     el.closest('.gv-lock').classList.add('asked')
-    const go = $('#tab-grade .gv-go .lead')
+    const go = $(`#tab-grade .gv-go .lead${el.closest('.gv').classList.contains('changed') ? '.gv-regrade' : ':not(.gv-regrade)'}`)
     go?.classList.remove('nudge')
     requestAnimationFrame(() => go?.classList.add('nudge'))
     return
@@ -6894,6 +7262,7 @@ function gradeAct(act, el) {
     return tutor?.send(I18n.t(act === 'hint' ? 'Give me a hint for another way to do this' : kind === 'idea' ? 'Help me find the idea that my answer is missing' : 'Help me see where my answer has gaps'))
   }
   if (act === 'slip') return showSlip()
+  if (act === 'grade') return runGrade()
   if (act === 'fix' && Answer.changedSince(gradeUi.entry, { answerHtml: state.answerHtml, parts: state.parts })) return runGrade()
   if (act === 'try' || act === 'fix') {
     if (act === 'try') renderGrade(gradeUi.entry, { step: 'try' })
@@ -6966,7 +7335,7 @@ function writtenIn() {
   // the panel says in words what was lit
   if (slip && gradeUi.step === 'slip' && gradeUi.found) renderGrade(gradeUi.entry, { step: 'slip', open: gradeUi.open })
 }
-// Desqlab AI said "look here again": those places of the answer, lit until something is written
+// Desq AI said "look here again": those places of the answer, lit until something is written
 function tutorLook(quotes) {
   if (!tutorTask() || (!quotes.length && spotNote)) return
   unlight()
@@ -7031,7 +7400,8 @@ function renderGradeBar() {
   b.dataset.next = next?.id || ''
   b.innerHTML = next ? `Move on${ic('next')}` : 'Grade again'
   b.disabled = !next && $('#grade-btn').disabled
-  $('#gb-try').textContent = $('#tab-grade .gv').dataset.kind === 'full' && gradeUi.canWay ? 'Another way' : 'Try again'
+  const gv = $('#tab-grade .gv')
+  $('#gb-try').textContent = gv.classList.contains('changed') ? 'Grade again' : gv.dataset.kind === 'full' && gradeUi.canWay ? 'Another way' : 'Try again'
 }
 // "Next on your path": the next task of the set that is not graded yet (signed in)
 function nextOnPathHtml() {
@@ -7145,8 +7515,19 @@ function historyChart(all, maxDefault, isOfficial) {
   </figure>`
 }
 
-const GRADE_BUSY =
-  '<p class="muted" role="status">Checking steps and grading the whole answer…</p><div class="skel-block" aria-hidden="true"><span class="skel w40"></span><span class="skel w90"></span><span class="skel w75"></span><span class="skel w60"></span><span class="skel w85"></span></div>'
+// The Grade tab while the open task is graded: public/gradeview.js draws it over the answer that is being read
+function showGrading() {
+  const answers = [state.answerHtml, ...(state.parts || []).map((p) => p.answerHtml)].filter(hasAnswer)
+  $('#tab-grade').innerHTML = gradingView({ max: state.current.maxPoints, stage: gradingNow.get(state.current.id)?.stage, at: gradingNow.get(state.current.id)?.at, paper: answers.map((h) => `<div>${safeHtml(h)}</div>`).join('') })
+}
+// the step check is done: the words change, the light goes on without a jump
+function gradingStage(id, stage) {
+  const run = gradingNow.get(id)
+  if (!run || run.stage === stage) return
+  run.stage = stage
+  const p = openCopy(id) && $('#tab-grade .gw-stage')
+  if (p) p.replaceWith(Object.assign(document.createElement('p'), { className: 'gw-stage', textContent: STAGES[stage] }))
+}
 // Grades the open task. Several gradings can run at once (one per task): the result goes to the task it was
 // started for and shows only if that task is open; otherwise a toast says it is ready and opens it.
 async function runGrade() {
@@ -7170,15 +7551,16 @@ async function runGrade() {
   const req = gradeRequest(state)
   const job = checksHeld(t0) ? null : checkJob()
   const pressed = document.activeElement === $('#grade-btn')
-  gradingNow.set(id, { title })
+  gradingNow.set(id, { title, stage: job ? 'steps' : 'read', at: Date.now() })
   updateCheckButtons()
   setTab('grade')
-  $('#tab-grade').innerHTML = GRADE_BUSY
+  showGrading()
   revealResults(pressed && '#tab-grade', 'grade')
   renderList()
   try {
     await flushSave()
     if (job) await checkTask(job, { quiet: true })
+    gradingStage(id, 'read')
     const { after, ...entry } = await gradeSaved(id, req, t0)
     gradingNow.delete(id)
     const open = openCopy(id)
@@ -7211,6 +7593,9 @@ async function runGrade() {
         renderScoreLine()
       }
       renderGrade(entry)
+      const view = $('#tab-grade > .gv')
+      view?.classList.add('landed')
+      setTimeout(() => view?.classList.remove('landed'), 700) // or it would land again when the full grading closes
       renderHistory()
       renderWays()
     }
@@ -7648,6 +8033,7 @@ async function duplicateTask() {
     promptHtml: t.promptHtml || '', promptHtmlFi: t.promptHtmlFi || '', guidelines: t.guidelines || '',
     parts: t.parts?.length ? t.parts.map((p) => ({ id: p.id, label: p.label, maxPoints: p.maxPoints, promptHtml: p.promptHtml || '', promptHtmlFi: p.promptHtmlFi || '', answerHtml: p.answerHtml || '', answerText: p.answerText || '' })) : undefined,
     ...(scored ? { copyOf: t.copyOf || t.id } : {}),
+    ...(t.deck ? { deck: t.deck } : {}),
   })
   if (t.answerHtml && !t.parts?.length) await store.update(copy.id, { answerHtml: t.answerHtml, answerText: t.answerText || '' })
   driveChanged()
@@ -7778,7 +8164,7 @@ async function renderProgress() {
     .filter((x) => !x.hidden && x.avg != null && x.avg < 75)
     .sort((a, b) => a.avg - b.avg)
     .slice(0, 3)
-  const weak = weakSets.map((x) => `<li class="li a-${areaOf(x.lobby)}"><span class="tile" aria-hidden="true">${(x.lobby ? glyphHtml(x.lobby) : AREA_GLYPH.none)}</span><span class="x"><a href="#set=${esc(x.id)}" data-set="${esc(x.id)}">${esc(x.lobby ? `${topicTitle(x.lobby, x.topic)} · ${Lobbies.levelShort(x.level)}` : x.title)}</a><span>${x.avg}% · ${x.done} of ${x.total} done</span></span><a class="btn small" href="#set=${esc(x.id)}" data-set="${esc(x.id)}">Practise</a></li>`).join('')
+  const weak = weakSets.map((x) => `<li class="li a-${areaOf(x.lobby)}"><span class="tile" aria-hidden="true">${(x.lobby ? glyphHtml(x.lobby) : AREA_GLYPH.none)}</span><span class="x"><a href="#set=${esc(x.id)}" data-set="${esc(x.id)}">${x.lobby ? lobbyTex(`${topicTitle(x.lobby, x.topic)} · ${Lobbies.levelShort(x.level)}`) : esc(x.title)}</a><span>${x.avg}% · ${x.done} of ${x.total} done</span></span><a class="btn small" href="#set=${esc(x.id)}" data-set="${esc(x.id)}">Practise</a></li>`).join('')
   // the numbers sit on the page's own band (index.html, craft.css)
   if (bandStats) bandStats.innerHTML = stats
   const top3 = `${summary}
@@ -7817,7 +8203,7 @@ async function renderProgress() {
         ${[...l.topics]
           .sort((a, b) => tRank(l.lobby, a.topic) - tRank(l.lobby, b.topic))
           .map(
-            (tp) => `<div class="pg-topic"><div class="pg-row"><a href="#lobby=${esc(l.lobby)}/${esc(tp.topic)}" class="pg-name">${esc(topicTitle(l.lobby, tp.topic))}</a>${statLine(tp)}${miniSpark(tp.trend)}</div>
+            (tp) => `<div class="pg-topic"><div class="pg-row"><a href="#lobby=${esc(l.lobby)}/${esc(tp.topic)}" class="pg-name">${lobbyTex(topicTitle(l.lobby, tp.topic))}</a>${statLine(tp)}${miniSpark(tp.trend)}</div>
               <ul class="pg-sets">${tp.sets
                 .map((s) => `<li class="pg-row"><a href="#set=${esc(s.id)}" data-set="${esc(s.id)}" class="pg-name">${lvTag(s.level)}${s.setNo > 1 ? ` · set ${s.setNo}` : ''}</a>${
                   s.hidden ? '<span class="muted small">exam not submitted: scores hidden</span>' : statLine(s) + miniSpark(s.trend)
@@ -7961,7 +8347,7 @@ function lobbyTableHtml(tb = progressLobbyTable()) {
       <div class="bar area pgl-all" aria-hidden="true"><i style="width:${pct(l)}%"></i></div>
       <div class="pgl-levels">${levels.map((k) => levelBox(l.levels[k], k, `${name}, ${Lobbies.levelName(k)}`)).join('')}</div>
       <details class="pgl-more"><summary><span>Topics</span><i class="pgl-chev" aria-hidden="true">${ic('next')}</i></summary>
-        <div class="pgl-topics">${l.topics.map((tp) => `<div class="pgl-trow"><a href="#lobby=${esc(l.id)}/${esc(tp.id)}" class="pgl-tn">${esc(topicTitle(l.id, tp.id))}</a>${levels.map((k) => topicCell(tp.levels[k])).join('')}<span class="pgl-tp">${pct(tp)}%</span></div>`).join('')}</div></details>
+        <div class="pgl-topics">${l.topics.map((tp) => `<div class="pgl-trow"><a href="#lobby=${esc(l.id)}/${esc(tp.id)}" class="pgl-tn">${lobbyTex(topicTitle(l.id, tp.id))}</a>${levels.map((k) => topicCell(tp.levels[k])).join('')}<span class="pgl-tp">${pct(tp)}%</span></div>`).join('')}</div></details>
       <div class="pgl-foot"><a class="btn small" href="#lobby=${esc(l.id)}">Open the lobby</a>${nx ? `<a class="btn small primary" href="#set=${esc(nx.id)}" data-set="${esc(nx.id)}" title="${esc(nx.title || '')}">Continue</a>` : l.done === l.total ? '<span class="pill ok">Every task done</span>' : ''}</div></section>`
   }
   const own = tb.outside
@@ -8068,7 +8454,7 @@ function renderSearchFilters() {
     el.innerHTML = html
     el.value = [...el.options].some((o) => o.value === v) ? v : ''
   }
-  const courses = [...new Set(state.sets.map((s) => (s.course || '').trim()).filter(Boolean))].sort()
+  const courses = [...new Set(state.sets.map((s) => courseShown(s).trim()).filter(Boolean))].sort()
   keep('sf-course', `<option value="">Any</option>${courses.map((c) => `<option>${esc(c)}</option>`).join('')}`)
   keep('sf-set', `<option value="">Any</option><option value="none">Not in a set</option>${state.sets.map((s) => `<option value="${esc(s.id)}">${esc(s.title || 'Untitled set')}</option>`).join('')}`)
 }
@@ -8133,7 +8519,7 @@ async function runSearch() {
   list.innerHTML = shown
     .map(({ t, set, doc, m, pct }) => {
       const status = pct != null ? `${pct}%` : t.lastScore != null ? 'graded' : t.answered ? 'answered' : 'not answered'
-      const meta = [t.subject, set ? set.title || 'Untitled set' : '', set?.course, status].filter(Boolean).map(esc).join(' · ')
+      const meta = [t.subject, set ? set.title || 'Untitled set' : '', courseShown(set), status].filter(Boolean).map(esc).join(' · ')
       const name = nameOf(t) || 'Untitled task'
       const shownAs = name === doc.title ? 'title' : name === doc.titleOther ? 'titleOther' : ''
       const snips = Search.FIELDS.filter((k) => k !== 'title' && k !== shownAs && m.hits[k])
@@ -8357,8 +8743,8 @@ async function yoExam(id) {
   const n = tasksOf(set).length
   const minutes = Math.min(Sets.EXAM_MINUTES, Math.max(30, 36 * n))
   const yes = await askConfirm({
-    title: 'Take these YO tasks as an exam?',
-    text: `“${set.title || 'YO tasks'}” becomes a timed exam: ${plural(n, 'task', 'tasks')} with their official points, ${minutes} minutes from when you start it. Nothing is graded until you submit; then the gradings are your official scores and the set stays that way. Gradings you already have stay too.`,
+    title: natl() ? 'Take these YO tasks as an exam?' : 'Take these tasks as an exam?',
+    text: `“${set.title || Origins.originName('yo', natl())}” becomes a timed exam: ${plural(n, 'task', 'tasks')} with their official points, ${minutes} minutes from when you start it. Nothing is graded until you submit; then the gradings are your official scores and the set stays that way. Gradings you already have stay too.`,
     no: 'No, keep practising',
     yes: 'Yes, make it an exam',
   })
@@ -8870,6 +9256,7 @@ const printSetOf = () => (printUi.setId ? state.sets.find((s) => s.id === printU
 const radioValue = (name) => document.querySelector(`input[name="${name}"]:checked`)?.value
 
 function openPrint({ setId = null, paper = false } = {}) {
+  if (!setId && state.current?.deck) return SlidesUi.pdf('show') // slides are printed from their PDF
   const taskId = setId ? null : state.current?.id || null
   const set = setId ? state.sets.find((s) => s.id === setId) || null : taskId ? setOf(rowOf(taskId) || state.current) : null
   if (!taskId && !set) return toast('Open a task or a set to print it.')
@@ -8985,7 +9372,7 @@ const ACTION_ICONS = [
   [/^New task/, 'newTask'], [/^New set/, 'newSet'], [/^New document/, 'doc'], [/Overleaf/, 'doc'], [/^(Today|Start)$/, 'home'], [/^Back to/, 'back'],
   [/^Lobbies/, 'lobbies'], [/^Map/, 'map'], [/exam/i, 'exam'], [/^Connections/, 'plug'], [/^Settings/, 'sliders'],
   [/^Sign in/, 'signin'], [/^How Desq/, 'info'], [/^Sort/, 'sort'], [/^Add or update/, 'download'], [/^Check steps/, 'steps'],
-  [/^Grade/, 'grade'], [/^Typeset/, 'typeset'], [/^Export as PDF/, 'pdf'], [/Lean/, 'lean'], [/^(Switch to|Open Assembly)/, 'space'],
+  [/^Grade/, 'grade'], [/^Typeset/, 'typeset'], [/^Export .*PDF/, 'pdf'], [/slides/, 'doc'], [/Lean/, 'lean'], [/^(Switch to|Open Assembly)/, 'space'],
   [/^Heading/, 'heading'], [/^Next task/, 'down'], [/^Previous task/, 'up'], [/Google Drive now/, 'sync'], [/Google Drive/, 'drive'],
   [/sidebar/, 'sidebar'], [/^Versions/, 'history'], [/^Try again/, 'retry'], [/^Duplicate/, 'copy'], [/^Review/, 'review'],
   [/^Progress/, 'progress'], [/two planes/, 'planes'], [/^Visualize/, 'viz'], [/^Iterations/, 'numbers'], [/^Lens/, 'search'], [/trash/, 'trash'], [/^Search/, 'search'],
@@ -9018,12 +9405,12 @@ function paletteCommands() {
   if (state.tasks.some((t) => !t.packRef)) act('Sort my tasks into lobbies', () => openSort(), { words: 'sort match move lobby topic level organise' })
   if (state.lobbyView) act('Add or update this lobby', () => addFromLobby(state.lobbyView), { words: 'add update pack lobby tasks' })
   for (const l of [...(catalog || []), ...(ownerView() ? planned : [])]) {
-    cmds.push({ group: 'Lobbies', label: l.title, hint: [...l.courses, l.planned ? 'in the making' : ''].filter(Boolean).join(' · '), tile: lobbyTile(l), run: () => openLobby(l.id), words: `lobby ${l.courses.join(' ')} ${l.id}` })
+    cmds.push({ group: 'Lobbies', label: l.title, hint: [...lobbyCourses(l), l.planned ? 'in the making' : ''].filter(Boolean).join(' · '), tile: lobbyTile(l), run: () => openLobby(l.id), words: `lobby ${l.courses.join(' ')} ${l.id}` })
   }
-  if (state.config?.tutor && state.member && tutorOn()) act('Ask Desqlab AI', () => tutor?.open(), { words: 'ai chat tutor help hint stuck question' })
+  if (state.config?.tutor && state.member && tutorOn()) act('Ask Desq AI', () => tutor?.open(), { words: 'ai chat tutor help hint stuck question' })
   if (t && !$('#check-btn').disabled) act('Check steps', () => runCheck(), { words: 'sympy verify step check' })
   if (t && !$('#grade-btn').disabled) act('Grade answer', () => runGrade(), { words: 'grade score points claude' })
-  if (t && state.config?.canTypeset !== false) act('Typeset: LaTeX and PDF', () => TypesetUi.openTypeset(), { words: 'typeset latex tex pdf export compile layout print overleaf' })
+  if (t && !t.deck && state.config?.canTypeset !== false) act('Typeset: LaTeX and PDF', () => TypesetUi.openTypeset(), { words: 'typeset latex tex pdf export compile layout print overleaf' })
   if (t && state.config?.canLean) {
     // a plain task with an approved statement starts the check; otherwise the Lean tab opens at its next step
     const ready = !state.parts?.length && t.lean?.approvedAt && !checksHeld()
@@ -9037,10 +9424,15 @@ function paletteCommands() {
     act(otherSpace === 'assembly' ? 'Open Assembly, the document space' : `Switch to ${SPACE_NAME[otherSpace]}`, () => switchSpace(otherSpace), {
       tile: { cls: `pal-space sp-${otherSpace}`, glyph: SPACE_GLYPH[otherSpace] }, words: otherSpace === 'assembly' ? 'space world assembly documents document switch' : 'space world subject mathematics physics' })
   }
-  if (docOpen()) {
+  if (docOpen() && t.deck) {
+    act('Present the slides', () => SlidesUi.present(), { words: 'present show full screen slides' })
+    act('Export the slides as PDF', () => SlidesUi.pdf('show'), { words: 'export pdf download slides steps' })
+    act('Export a PDF to hand out', () => SlidesUi.pdf('hand'), { words: 'export pdf print handout paper slides' })
+  } else if (docOpen()) {
     act('Heading: make this line a section heading', () => ribbonAction('heading'), { words: 'heading section title outline document' })
     act('Export as PDF', () => TypesetUi.openTypeset(), { words: 'export pdf typeset document' })
   }
+  act('Make slides from LaTeX', () => SlidesUi.openPaste(), { words: 'slides beamer presentation latex paste copilot teacher powerpoint' })
   act('Import from Overleaf', () => OverleafUi.open(), { words: 'import overleaf latex tex zip document assembly project' })
   if (inAssembly()) for (const tpl of Assembly.TEMPLATES) act(`New document: ${tpl.title}`, () => AssemblyUi.newDoc(tpl.id), { words: 'new document assembly template ' + tpl.sub })
   const running = runningExam()
@@ -9106,7 +9498,7 @@ function paletteCommands() {
   }
   for (const s of state.sets) {
     const n = (s.taskIds || []).length
-    cmds.push({ group: 'Sets', svg: ICONS.set, label: s.title || 'Untitled set', hint: ['Set', s.course, plural(n, 'task', 'tasks'), s.mode === 'exam' ? 'exam' : ''].filter(Boolean).join(' · '), words: [s.course, s.subject, s.description].filter(Boolean).join(' '), run: () => openSetAnywhere(s.id) })
+    cmds.push({ group: 'Sets', svg: ICONS.set, label: s.title || 'Untitled set', hint: ['Set', courseShown(s), plural(n, 'task', 'tasks'), s.mode === 'exam' ? 'exam' : ''].filter(Boolean).join(' · '), words: [s.course, s.subject, s.description].filter(Boolean).join(' '), run: () => openSetAnywhere(s.id) })
   }
   // every topic of every lobby (found by typing; the empty palette shows the lobbies themselves above)
   for (const l of catalog || []) {
@@ -9176,6 +9568,7 @@ function paletteSettings(scope = 'palette') {
           control: sw(stillOn(), (on) => { setPref(MOTION_KEY, on ? 'still' : ''); applyMotion() }) },
       ],
     },
+    { id: 'school', title: 'You and your school', svg: ICONS.user, rows: profileRows() },
     {
       id: 'layout', title: 'Layout', svg: ICONS.layout,
       rows: [
@@ -9206,10 +9599,10 @@ function paletteSettings(scope = 'palette') {
       id: 'tasks', title: 'Tasks and goals', svg: ICONS.target,
       rows: [
         ...(state.config?.tutor && member
-          ? [{ id: 'tutor', label: 'Desqlab AI', desc: 'The tutor in the corner. It helps you find the answer and never gives it', svg: ICONS.spark || ICONS.steps, words: 'ai chat chatbot tutor bubble claude help assistant',
+          ? [{ id: 'tutor', label: 'Desq AI', desc: 'The tutor in the corner. It helps you find the answer and never gives it', svg: ICONS.spark || ICONS.steps, words: 'ai chat chatbot tutor bubble claude help assistant',
               control: sw(tutorOn(), (on) => { setPref(TUTOR_KEY, on ? '' : 'off'); tutorSync() }) },
             ...(tutorOn() && !touchOnly()
-              ? [{ id: 'tutorbar', label: 'LaTeX shortcuts in Desqlab AI', desc: 'Symbols and templates while you write to it. Two spaces open a formula either way', svg: ICONS.formula || ICONS.steps, words: 'ai latex formula symbols templates toolbar bar',
+              ? [{ id: 'tutorbar', label: 'LaTeX shortcuts in Desq AI', desc: 'Symbols and templates while you write to it. Two spaces open a formula either way', svg: ICONS.formula || ICONS.steps, words: 'ai latex formula symbols templates toolbar bar',
                   control: sw(pref(TUTOR_BAR_KEY) === '1', (on) => { setPref(TUTOR_BAR_KEY, on ? '1' : ''); tutorSync() }) }]
               : [])]
           : []),
@@ -9399,7 +9792,7 @@ function bindShell() {
   $('#side-scrim').onclick = () => setSidebar(false)
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return
-    if (!$('#signin-dialog').classList.contains('hidden')) return closeSignIn()
+    if (Account.isOpen()) return
     if (isPhone() && !document.body.classList.contains('sidebar-collapsed')) {
       setSidebar(false)
       $('#sidebar-toggle').focus()
@@ -9457,12 +9850,8 @@ function bindShell() {
   document.addEventListener('click', (e) => {
     if (e.target.closest('[data-signin]')) openSignIn()
   })
-  $('#signin-close').onclick = closeSignIn
-  $('#signin-later').onclick = closeSignIn
-  $('#signin-microsoft').onclick = goMicrosoft
-  $('#signin-dialog').addEventListener('click', (e) => {
-    if (e.target === e.currentTarget) closeSignIn()
-  })
+  bindAccount()
+  for (const id of ['#sample-leave', '#sample-back']) $(id).onclick = leaveSample
   // the task: phone tabs, the ribbon
   $('#phone-tabs').addEventListener('click', (e) => {
     const b = e.target.closest('[data-ptab]')
@@ -9493,6 +9882,7 @@ function bindShell() {
   // full points: another way, or a fresh copy where there is none; otherwise on from one's own answer
   $('#gb-try').onclick = () => {
     if (!state.current) return
+    if ($('#tab-grade .gv')?.classList.contains('changed')) return runGrade()
     if ($('#tab-grade .gv')?.dataset.kind !== 'full') return gradeAct('try')
     if (gradeUi.canWay) gradeAct('way')
     else tryAgain(state.current.id)
@@ -9547,6 +9937,28 @@ function bindShell() {
     openSet: (id) => openSetView(id),
     makeExam: (doc, tasks) => examFromPaper(doc, tasks),
     importOverleaf: () => OverleafUi.open(),
+    pasteSlides: () => SlidesUi.openPaste(),
+  })
+  SlidesUi.init({
+    store: () => store,
+    title: () => $('#title').value.trim(),
+    setTitle: (title) => {
+      if ($('#title').value.trim() === title) return
+      $('#title').value = title
+      scheduleSave()
+      renderCrumb()
+    },
+    change: (deck) => {
+      if (!state.current?.deck) return
+      state.current.deck = deck
+      const row = rowOf(state.current.id)
+      if (row) Object.assign(row, { slides: SlidesUi.slides(), slidesLook: deck.look })
+      scheduleSave()
+    },
+    newDoc: (opts) => AssemblyUi.newDoc('blank', null, opts),
+    toast,
+    phone: () => tabsLayout(),
+    blocked: () => palette.isOpen() || Account.isOpen(),
   })
   OverleafUi.init({
     store: () => store,
@@ -9583,7 +9995,7 @@ function bindShell() {
     if (nb) return onNudge(nb.dataset.nudge)
     // the Visualizers window: a tile opens its visualizer
     const vz = e.target.closest('[data-viz-open]')
-    if (vz) return openVisualizers(vz.dataset.vizOpen)
+    if (vz) return openVisualizers(vz.dataset.vizOpen, vz.dataset.vizSrc || null)
     if (e.target.id === 'me-sheet') return toggleMe(false)
     const el = e.target.closest('[data-home-act],[data-ready],[data-open-task],[data-review],[data-try],[data-open-set],[data-open-lobby],[data-add-set]')
     if (!el || e.metaKey || e.ctrlKey || e.shiftKey) return
@@ -9677,6 +10089,7 @@ function bind() {
       loadLobby(state.lobbyView).then((l) => lobbyIntro(l, Lit.toneOf(l.id, { space: state.space, uni: l.kind === 'purple' })))
       return
     }
+    if (e.target.closest('[data-teams]')) return void shareToTeams()
     const more = e.target.closest('[data-intro-more]')
     if (more) {
       const open = $('#lobby-intro').classList.toggle('open')
@@ -10098,6 +10511,108 @@ async function patiently(fn) {
     }
   }
 }
+// ---- the sample notebook (public/sample.js): Desq as a student sees it, in a browser database of its own. It opens in
+// this tab only, freshly filled each time, and everything else (Drive, calendar, connections) stays out of it.
+const SAMPLE_KEY = 'desq-sample' // sessionStorage: 'new' (fill it) or 'on'
+async function openSample() {
+  if (state.dirty) await flushSave().catch(() => {})
+  try {
+    sessionStorage.setItem(SAMPLE_KEY, 'new')
+    localStorage.setItem('desq-space', 'math')
+  } catch {}
+  location.assign(`${BASE}/`)
+}
+async function leaveSample() {
+  try {
+    sessionStorage.removeItem(SAMPLE_KEY)
+    localStorage.setItem('desq-space', state.profile.role === 'teacher' ? 'assembly' : 'math')
+  } catch {}
+  location.assign(`${BASE}/`)
+}
+async function enterSample() {
+  let want = null
+  try {
+    want = sessionStorage.getItem(SAMPLE_KEY)
+  } catch {}
+  // signed out meanwhile, or no notebook of one's own: there is nothing to come back to
+  if (!want || (state.config.googleClientId && (!state.config.user || state.config.newAccount))) return
+  state.sample = true
+  if (want === 'on') return
+  try {
+    const [lobby, Sample] = await Promise.all([fetch(`${BASE}/lobby-data/algebra-1.json`).then((r) => r.json()), import('./sample.js')])
+    const { tasks, sets } = Sample.build(lobby, state.lang === 'fi' ? 'fi' : 'en')
+    for (const name of ['tasks', 'trash', 'moved', 'sets', 'setTrash', 'movedSets', 'history']) await idb.run(name, 'readwrite', (os) => os.clear())
+    for (const x of sets) await idb.put('sets', x)
+    for (const x of tasks) await idb.put('tasks', x)
+    sessionStorage.setItem(SAMPLE_KEY, 'on')
+  } catch (e) {
+    console.error('sample', e)
+    state.sample = false
+    idb.db = null
+    sessionStorage.removeItem(SAMPLE_KEY)
+    toast('The sample notebook could not be opened. Try again.')
+  }
+}
+
+// who is here, and where their notebook is: at the start, and again when a new account's notebook has been made
+function startNotebook() {
+  const cloud = Boolean(state.config.googleClientId)
+  state.signedIn = Boolean(state.config.user)
+  // cloud version without a sign-in: the notebook lives in this browser
+  // (also right after the first sign-in, until "Create my notebook" is pressed: public/account.js)
+  state.joining = Boolean(cloud && state.signedIn && state.config.newAccount)
+  store = (cloud && (!state.signedIn || state.joining)) || state.sample ? browserStore : remoteStore
+  // who is here: a visitor gets the math-editor software, a notebook on the server (signed in, or this computer's
+  // own Desq) gets the same shell plus the restrained game layer (Today, the map, milestones, exams)
+  state.member = store !== browserStore || state.sample
+  if (state.sample) Object.assign(state.config, { connector: false, calendar: false, ways: false, canLean: false, canTranslate: false, canGroupTopics: false, isOwner: false })
+  applyProfile(state.config.profile || Profile.saved())
+  document.body.classList.toggle('in-sample', state.sample)
+  $('#tabbtn-lean').classList.toggle('hidden', !state.config.canLean)
+  applyMember()
+  if (!state.sample) Arrange.afterSignIn() // a notebook on a server: the layout saved with the account
+  $('#signin-box').classList.toggle('hidden', state.member)
+  if (state.joining) openSignIn()
+  if (cloud && !state.signedIn) {
+    try {
+      if (sessionStorage.getItem(OTHER_KEY)) openSignIn()
+      sessionStorage.removeItem(OTHER_KEY)
+    } catch {}
+    let was = false
+    try {
+      was = localStorage.getItem('desq-was-signed-in') === '1' && localStorage.getItem('desq-signed-in-by') !== 'microsoft'
+    } catch {}
+    // signed in here before with Google: Google can sign in again by itself (auto_select)
+    if (was) auth.init().then(() => google.accounts.id.prompt()).catch(() => {})
+  }
+  if (cloud && state.signedIn && !byMicrosoft()) auth.init().catch(() => {})
+  if (state.member && state.config.user && state.config.user !== 'public') {
+    $('#who').innerHTML =
+      `<span title="Your tasks are only visible to you">${esc(state.config.user)}</span>` +
+      (state.config.signedInWith === 'session' ? ' <a href="#" id="sign-out" class="btn small">Sign out</a> <a href="#" id="sign-out-all" class="btn small">Sign out everywhere</a>' : '')
+    $('#who').classList.remove('hidden')
+    $('#account-sub').textContent = byMicrosoft() ? 'Signed in with Microsoft: your notebook is only visible to you' : 'Signed in with Google: your notebook is only visible to you'
+    $('#sign-out')?.addEventListener('click', (e) => {
+      e.preventDefault()
+      auth.signOut()
+    })
+    $('#sign-out-all')?.addEventListener('click', (e) => {
+      e.preventDefault()
+      if (!confirm('Sign out on every phone and computer where this account is signed in? Your notebook stays as it is.')) return
+      auth.signOut({ everywhere: true }).catch(() => toast('Could not sign out everywhere. Try again.'))
+    })
+  }
+  if (cloud && state.member && !state.sample) {
+    driveInit()
+    offerMove()
+    bindDriveBrowser()
+  }
+  $('#model-line').textContent = !state.config.hasApiKey
+    ? 'Grading off: no API key in .env'
+    : store === browserStore
+      ? `${state.config.freeGradesPerDay} free gradings a day · step checks are unlimited`
+      : `Grading with ${modelName(state.config.model)}`
+}
 async function init() {
   // the app's language first: Finnish loads while the rest starts (the page waits for it, html.i18n-wait)
   // the formula sheet knows its own Finnish names
@@ -10116,52 +10631,8 @@ async function init() {
   state.lang = savedLang()
   auth.forgetOldToken()
   state.config = await patiently(() => api('GET', '/api/config'))
-  $('#tabbtn-lean').classList.toggle('hidden', !state.config.canLean)
-  const cloud = Boolean(state.config.googleClientId)
-  state.signedIn = Boolean(state.config.user)
-  // cloud version without a sign-in: the notebook lives in this browser
-  store = cloud && !state.signedIn ? browserStore : remoteStore
-  // who is here: a visitor gets the math-editor software, a notebook on the server (signed in, or this computer's
-  // own Desq) gets the same shell plus the restrained game layer (Today, the map, milestones, exams)
-  state.member = store !== browserStore
-  applyMember()
-  Arrange.afterSignIn() // a notebook on a server: the layout saved with the account
-  if (cloud && !state.signedIn) {
-    showSignIn()
-    let was = false
-    try {
-      was = localStorage.getItem('desq-was-signed-in') === '1' && localStorage.getItem('desq-signed-in-by') !== 'microsoft'
-    } catch {}
-    // signed in here before with Google: Google can sign in again by itself (auto_select)
-    if (was) auth.init().then(() => google.accounts.id.prompt()).catch(() => {})
-  }
-  if (cloud && state.signedIn && !byMicrosoft()) auth.init().catch(() => {})
-  if (state.config.user && state.config.user !== 'public') {
-    $('#who').innerHTML =
-      `<span title="Your tasks are only visible to you">${esc(state.config.user)}</span>` +
-      (state.config.signedInWith === 'session' ? ' <a href="#" id="sign-out" class="btn small">Sign out</a> <a href="#" id="sign-out-all" class="btn small">Sign out everywhere</a>' : '')
-    $('#who').classList.remove('hidden')
-    $('#account-sub').textContent = byMicrosoft() ? 'Signed in with Microsoft: your notebook is only visible to you' : 'Signed in with Google: your notebook is only visible to you'
-    $('#sign-out')?.addEventListener('click', (e) => {
-      e.preventDefault()
-      auth.signOut()
-    })
-    $('#sign-out-all')?.addEventListener('click', (e) => {
-      e.preventDefault()
-      if (!confirm('Sign out on every phone and computer where this account is signed in? Your notebook stays as it is.')) return
-      auth.signOut({ everywhere: true }).catch(() => toast('Could not sign out everywhere. Try again.'))
-    })
-  }
-  if (cloud && state.signedIn) {
-    driveInit()
-    offerMove()
-    bindDriveBrowser()
-  }
-  $('#model-line').textContent = !state.config.hasApiKey
-    ? 'Grading off: no API key in .env'
-    : store === browserStore
-      ? `${state.config.freeGradesPerDay} free gradings a day · step checks are unlimited`
-      : `Grading with ${modelName(state.config.model)}`
+  await enterSample()
+  startNotebook()
   state.view = 'empty'
   renderNav()
   await patiently(loadTasks)
@@ -10183,7 +10654,7 @@ async function init() {
   healFormulaImages()
 }
 
-// ---------------------------------------------------------------- Desqlab AI (public/tutor.js, server/tutor.mjs)
+// ---------------------------------------------------------------- Desq AI (public/tutor.js, server/tutor.mjs)
 // The tutor in the corner, for whoever the server offers it to (config.tutor). It is told what is on the page, never
 // the marking guidelines, and nothing about a Review task that Review itself does not show.
 const TUTOR_KEY = 'desq-tutor' // 'off' takes it away
@@ -10195,7 +10666,7 @@ function tutorSync() {
   if (!state.config?.tutor || !state.member) return
   tutor ||= createTutor({
     ask: tutorAsk, lookAt: tutorLook, context: tutorContext, where: tutorWhere, act: tutorAct, katex: loadKatex, phone: isPhone, touch: touchOnly, still: () => stillOn() || matchMedia('(prefers-reduced-motion: reduce)').matches,
-    lang: () => (state.lang === 'fi' ? 'fi' : 'en'), who: state.config.user || '', editor: (host, on) => createPen(host, { ...on, base: BASE }),
+    lang: () => (state.lang === 'fi' ? 'fi' : 'en'), who: state.sample ? 'sample' : state.config.user || '', editor: (host, on) => createPen(host, { ...on, base: BASE }),
   })
   tutor.sync({ on: tutorOn(), bar: pref(TUTOR_BAR_KEY) === '1', held: Sets.tutorHeld(state.sets, state.view === 'task' ? state.current?.id : '') })
 }
@@ -10209,7 +10680,7 @@ async function tutorAsk(body, onEvent, signal, retried = false) {
       await humanPass()
       return tutorAsk(body, onEvent, signal, true)
     }
-    throw Object.assign(new Error(data.error || 'Desqlab AI could not answer. Try again.'), { code: data.code })
+    throw Object.assign(new Error(data.error || 'Desq AI could not answer. Try again.'), { code: data.code })
   }
   // one JSON object per line, as it happens
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
@@ -10223,14 +10694,18 @@ async function tutorAsk(body, onEvent, signal, retried = false) {
     if (done) return
   }
 }
+// the course chosen in the chat, as long as its name belongs to the person (public/profile.js)
+const tutorCourse = () => ((id) => (Profile.showsCourse(state.profile, id) ? id : ''))(pref(TUTOR_COURSE_KEY) || '')
 const tutorTask = () => (state.view === 'task' && state.current ? state.current : null)
 function tutorWhere() {
   const t = tutorTask()
   const set = t ? setOfCurrent() : null
-  const courses = [...new Set(state.sets.map((s) => courseOf(s.course)?.id).filter((c) => c && c.startsWith(state.space === 'physics' ? 'FY' : 'M')))]
+  const shown = (id) => Profile.showsCourse(state.profile, id)
+  const courses = [...new Set(state.sets.map((s) => courseOf(s.course)?.id).filter((c) => c && shown(c) && c.startsWith(state.space === 'physics' ? 'FY' : 'M')))]
+  const own = courseOf(courseShown(set))
   return {
-    task: Boolean(t) && !docOpen(), id: t?.id || '', doc: docOpen(), name: t ? (reviewBlind(t) ? 'Review' : nameOf(t)) : '',
-    course: pref(TUTOR_COURSE_KEY) || '', courses: set?.course && courseOf(set.course) ? [courseOf(set.course).id] : courses,
+    view: inAssembly() ? '' : state.view, task: Boolean(t) && !docOpen(), id: t?.id || '', doc: docOpen(), name: t ? (reviewBlind(t) ? 'Review' : nameOf(t)) : '',
+    course: tutorCourse(), courses: own ? [own.id] : courses, shown,
   }
 }
 // a text of the page as Markdown with its formulas as LaTeX; pictures are only named
@@ -10244,16 +10719,17 @@ const tutorCourseOf = (set) => {
 async function tutorContext(text) {
   const md = tutorTask() ? await loadMd() : null
   const t = tutorTask()
-  const out = { lang: state.lang === 'fi' ? 'fi' : 'en', page: PAGE_WORDS[state.view] || state.view, tasks: tutorTasks(text) }
-  const course = courseOf(pref(TUTOR_COURSE_KEY) || '')
+  const out = { lang: state.lang === 'fi' ? 'fi' : 'en', ...(natl() ? {} : { school: 'none' }), page: PAGE_WORDS[state.view] || state.view, tasks: tutorTasks(text) }
+  const course = courseOf(tutorCourse())
   if (course) out.course = { id: course.id, topics: Object.fromEntries(courseProgress(course.id).topics.map((x) => [x.id, x.live ? `${x.done} of ${x.total} tasks done` : 'no tasks in Desq yet'])) }
-  if (!t) return out
+  if (!t) return { ...out, screen: tutorScreen() }
   collectEditors()
   out.taskId = t.id
   const parts = state.parts || []
   const blind = reviewBlind(t)
+  if (t.deck) return { ...out, page: `Slides in Assembly: "${nameOf(t)}"`, work: t.deck.tex.slice(0, 12000) }
   if (docOpen()) return { ...out, page: `A document in Assembly: "${nameOf(t)}"`, work: forTutor(md, state.answerHtml) }
-  out.page = blind ? 'A Review task (its topic is not shown yet: do not name it)' : `A task: "${nameOf(t)}"${setOfCurrent()?.course ? `, course ${setOfCurrent().course}` : ''}`
+  out.page = blind ? 'A Review task (its topic is not shown yet: do not name it)' : `A task: "${nameOf(t)}"${courseShown(setOfCurrent()) ? `, course ${courseShown(setOfCurrent())}` : ''}`
   if (t.way) out.page += '. The student has done it one way already and is looking for another way'
   // the course whose goals it teaches by: the one the set names, else the first that has this topic. Not said of a blind
   // Review task, which would give its topic away
@@ -10262,16 +10738,40 @@ async function tutorContext(text) {
   if (!blind && row?.lastScore != null && !hideScores(setOf(row))) out.soFar = `graded, latest ${row.lastScore} of ${row.maxPoints} points${Learning.isDone(row) ? ', done' : ', not done yet'}`
   out.exercise = [forTutor(md, statementHtml(state.promptHtml, state.promptHtmlFi)), ...parts.map((p) => `${p.label}) ${forTutor(md, statementHtml(p.promptHtml, p.promptHtmlFi))}`)].filter(Boolean).join('\n\n')
   out.work = [forTutor(md, state.answerHtml), ...parts.map((p) => (forTutor(md, p.answerHtml) ? `${p.label}) ${forTutor(md, p.answerHtml)}` : ''))].filter(Boolean).join('\n\n')
+  out.screen = taskScreen(blind)
   return out
 }
-const PAGE_WORDS = { empty: 'Today', set: 'A set of tasks', lobbies: 'Lobbies', lobby: 'A lobby', review: 'Review', progress: 'Progress', exams: 'Exams', connect: 'Connections', settings: 'Settings', viz: 'Visualizers', search: 'Search', trash: 'Trash', about: 'How Desq works' }
+// What the page shows, so that "this" and "here" also mean a lobby, an exam list or a picture of the visualizers. Only
+// the words the student sees there, and never those of pages with an address, a private link or an account on them
+const SCREEN_PAGES = { empty: '#home-body > :not(.hello)', set: '#set-view', lobbies: '#lobbies-view', lobby: '#lobby-view', review: '#review-view', progress: '#progress-view', exams: '#exams-view', about: '#about-view' }
+function tutorScreen() {
+  const space = `Space: ${SPACE_NAME[state.space]}`
+  if (state.view === 'viz' && visualizers) return `${space}\n${visualizers.says()}`
+  // the greeting on Today has the student's name in it
+  const els = document.querySelectorAll(SCREEN_PAGES[state.view] || 'none')
+  const words = [...els].map((e) => e.innerText).join('\n').split('\n').map((s) => s.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n').replace(/\S+@\S+/g, '').slice(0, 3500)
+  return [space, words].filter(Boolean).join('\n')
+}
+// beside an open task: which tab is open and what the step check said, in numbers. Of a grading only that it is there:
+// what is missing is the Grade tab's to tell, when it is asked
+function taskScreen(blind) {
+  const tab = $('.results .tabs .active')
+  const out = [`Space: ${SPACE_NAME[state.space]}`]
+  if (tab?.offsetParent) out.push(`Open tab beside the answer: ${tab.textContent.trim()}`)
+  const checks = (state.parts?.length ? state.parts : [state.current]).flatMap((p) => p.lastCheck?.results || [])
+  const n = (s) => checks.filter((r) => r.status === s).length
+  if (checks.length && !blind) out.push(`Latest Check steps: ${n('ok')} steps OK, ${n('error')} with an error, ${checks.length - n('ok') - n('error')} it could not verify`)
+  if (formulasOpen()) out.push('The formula sheet is open')
+  return out.join('\n')
+}
+const PAGE_WORDS = { empty: 'Today', set: 'A set of tasks', lobbies: 'Lobbies', lobby: 'A lobby', review: 'Review', progress: 'Progress', exams: 'Exams', connect: 'Connections', settings: 'Settings', viz: 'Visualizers', way: 'Another way, in Review: a solved task that also has a shorter way. Never say which way that is', search: 'Search', trash: 'Trash', about: 'How Desq works' }
 // tasks a card may offer: the ones begun and not done, the next ones of the course and of their sets, and what the message names
 function tutorTasks(text) {
   const open = state.tasks.filter((r) => !Learning.isDone(r) && !Assembly.isDoc(r) && !reviewBlind(r) && !Sets.gradingWaits(setOf(r)))
   const begun = open.filter((r) => r.answered || r.lastScore != null).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
   const words = Search.fold(text).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 3)
   const named = words.length ? open.filter((r) => words.some((w) => Search.fold(nameOf(r)).includes(w))) : []
-  const course = courseOf(pref(TUTOR_COURSE_KEY) || '')
+  const course = courseOf(tutorCourse())
   const inCourse = course ? open.filter((r) => ((s) => s?.lobby && course.topics.some((x) => x.id === `${s.lobby}/${s.topic}`))(setOf(r))) : []
   // the ones after them in the same sets, so that a plan has something to go on with
   const near = new Set(begun.slice(0, 4).map((r) => setOf(r)?.id).filter(Boolean))
@@ -10300,20 +10800,42 @@ const spotOf = (label) => {
   const p = (state.parts || []).find((x) => String(x.label).toLowerCase() === label)
   return p ? document.querySelector(`#parts .part[data-part="${CSS.escape(p.id)}"]`) : null
 }
+// the task a tour can show: the open one, else one that is waiting
+const tourTask = () => (tutorTask() && !docOpen() ? state.current.id : state.tasks.find((r) => !Assembly.isDoc(r) && spaceOf(r.subject) === state.space && !Sets.gradingWaits(setOf(r)))?.id)
 const tutorAct = {
+  canTour: (of) => of !== 'task' || Boolean(tourTask()) || (toast('Add a task first: Lobbies are full of them.'), false),
+  // a stop of a tour (public/tutor-tour.js)
+  async tourTo(at) {
+    if (isPhone()) setSidebar(false)
+    if (state.view === 'viz' && ['planes', 'iter', 'seq', 'phase'].includes(at)) return setRoute(vizHash(at), { replace: true }), visualizers.show(at)
+    if (['planes', 'iter', 'seq', 'phase'].includes(at)) return openVisualizers(at)
+    if (at === 'assembly') return tutorAct.go('assembly')
+    if (inAssembly()) await switchSpace('math')
+    if (at === 'task') return tutorTask()?.id === tourTask() ? null : navTo(tourTask())
+    if (at === 'lobby') {
+      // the lobby of the student's course, or the first with tasks in it
+      if (state.view === 'lobby' && !state.lobbyTopic) return
+      const own = courseOf(pref(TUTOR_COURSE_KEY) || '')?.topics.map((x) => x.id.split('/')[0]) || []
+      const live = (catalog || []).filter((l) => lobbySpace(l) === state.space)
+      const l = live.find((x) => own.includes(x.id)) || live[0]
+      return l && navTo(`lobby=${l.id}`)
+    }
+    if (here() !== TUTOR_PLACES[at]) tutorAct.go(at)
+  },
   doubleSpace: doubleSpaceOn,
   lobbyName: lobbyTitle,
   topicName: (id) => topicTitle(...id.split('/')),
   // what a conversation is about, for the list of them. A Review task is not named, nor where it is from
   about() {
     const t = tutorTask()
-    const chosen = pref(TUTOR_COURSE_KEY) || ''
+    const chosen = tutorCourse()
     if (!t || reviewBlind(t)) return { chosen }
     const set = docOpen() ? null : setOfCurrent()
-    return { title: nameOf(t), task: Boolean(set), lobby: set?.lobby || '', topic: set?.lobby ? `${set.lobby}/${set.topic}` : '', course: set?.course || '', chosen }
+    return { title: nameOf(t), task: Boolean(set), lobby: set?.lobby || '', topic: set?.lobby ? `${set.lobby}/${set.topic}` : '', course: courseShown(set), chosen }
   },
   topics: () => knownLobbies().flatMap((l) => l.topics.map((x) => ({ id: `${l.id}/${x.id}`, names: [...new Set([x.title, I18n.t(x.title)])] }))),
   go(place, point) {
+    if (place === 'assembly') return void switchSpace('assembly').then(() => state.view !== 'empty' && goHome())
     if (!(place in TUTOR_PLACES)) return
     if (here() !== TUTOR_PLACES[place]) place === 'today' ? goHome() : navTo(TUTOR_PLACES[place])
     const sel = TUTOR_POINTS[point]
@@ -10837,14 +11359,16 @@ async function runPass({ interactive = false, retried = false } = {}) {
 }
 
 async function afterPass(report) {
+  const had = report.inbox.created ? knownIds() : null
   if (report.changedTasks.length || report.inbox.created || report.conflicts.length) await loadTasks()
+  if (had) tellArrivals(had)
   // tasks made from Inbox files get their own file in Drive
   if (report.inbox.created) schedulePass(3000)
 }
 
 // "Sync with Google Drive" asks only for drive.file. Desq cannot list the user's folders with it, so the Desq folder
 // goes into My Drive; the user may move it anywhere afterwards.
-async function driveSetup() {
+async function driveSetup({ quick = false } = {}) {
   try {
     await driveToken(true)
   } catch (e) {
@@ -10855,18 +11379,20 @@ async function driveSetup() {
   // where the Desq folder goes: the person picks a place in Google's own window and Desq makes its folder inside
   // it, so their files and Desq's never mix. Nothing picked (or no picker here): My Drive.
   let place = null
-  if (canPick()) {
+  if (canPick() && !quick) {
     try {
       place = (await pickFromDrive({ folders: true, title: 'Choose where the Desq folder goes (Cancel puts it in My Drive)' }))[0] || null
     } catch {
       place = null
     }
   }
-  if (place) await createSyncFolder(place.id, place.name)
+  if (quick) await createSyncFolder(null, 'My Drive', { quick })
+  else if (place) await createSyncFolder(place.id, place.name)
   else await createSyncFolder(null, 'My Drive', { picked: false })
 }
 
-async function createSyncFolder(parentId, parentName, { picked = true } = {}) {
+// quick: from the first steps of an account, where nobody waits for the first sync
+async function createSyncFolder(parentId, parentName, { picked = true, quick = false } = {}) {
   drive.syncing = true
   drive.error = null
   renderDrive('Setting up the Desq folder…')
@@ -10888,7 +11414,8 @@ async function createSyncFolder(parentId, parentName, { picked = true } = {}) {
     drive.syncing = false
     renderDrive()
   }
-  await runPass()
+  const pass = runPass()
+  if (!quick) await pass
 }
 
 const timeShort = (iso) => {

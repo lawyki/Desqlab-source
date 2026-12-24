@@ -37,9 +37,32 @@ const THINK = {
 
 const heading = (t) => `<h4 class="gv-h">${t}</h4>`
 const button = (act, icon, title, sub, cls = '') => `<button type="button" class="${cls}" data-gv="${act}"><i class="${icon === 'ai' ? 'ai' : ''}">${icon === 'ai' ? MARK : ICONS[icon]}</i><span><b>${title}</b><small>${sub}</small></span>${ICONS.next}</button>`
-const learn = button('learn', 'ai', 'Learn it with Desqlab AI', 'Questions and hints, never the answer')
+const learn = button('learn', 'ai', 'Learn it with Desq AI', 'Questions and hints, never the answer')
 
-// c: { g (the grading's result), points, max, tutor (Desqlab AI is there), step ('' | 'try' | 'slip'), found (the slip
+// once the answer has changed since the grading, "Try again" is done: this stands in its place and grades (the .changed
+// class, set by renderGradedVersion in app.js)
+const regrade = button('grade', 'again', 'Grade the new answer', 'Your answer has changed since this grading', 'lead gv-regrade')
+
+// While Claude grades: the ring turns where the points will stand, and a light goes over the student's own answer, so
+// it reads as work on this answer and not as a page that waits for the network. paper: the answer, sanitised;
+// stage: 'steps' (the step check runs first) | 'read'
+export const STAGES = { steps: 'Checking the steps first', read: 'Reading and grading the whole answer' }
+// what is being read, under the light. since: when the work began (ms), so that drawing it again does not start it over
+const since = (at) => `--gw-at:${-Math.max(0, Date.now() - (at || Date.now()))}ms`
+const lightOver = (paper) => (paper ? `<div class="gw-paper" aria-hidden="true" inert translate="no"><div class="gw-text">${paper}</div><i class="gw-light"></i></div>` : '')
+// the same for work without points (Lean): a small ring beside the words
+export const workingView = ({ title, line, paper, at }) => `<div class="gw gw-small" style="${since(at)}" aria-busy="true">
+  <div class="gw-row"><span class="gw-ring" aria-hidden="true"><i></i></span><div role="status"><b>${title}</b><p>${line}</p></div></div>
+  ${lightOver(paper)}
+</div>`
+export const gradingView = ({ max, paper, stage, at }) => `<div class="gv gw" style="${since(at)}" aria-busy="true">
+  <div class="gv-top g-top"><div class="ring gw-ring" aria-hidden="true"><i></i><div class="ring-in"><b class="num">–</b><span class="den">/ ${Number(max) || 0}</span></div></div>
+    <div role="status"><h3>Grading your answer</h3><p class="gw-stage">${STAGES[stage] || STAGES.read}</p></div></div>
+  ${lightOver(paper)}
+  <p class="gv-c">You can open another task meanwhile. A note tells you when this one is ready.</p>
+</div>`
+
+// c: { g (the grading's result), points, max, tutor (Desq AI is there), step ('' | 'try' | 'slip'), found (the slip
 // was found in the answer), before (the points of the grading before this one), secondWay, canWay, mechanical, tags,
 // guest, full (the html of the full grading), esc, rich }
 export function gradeView(c) {
@@ -53,19 +76,19 @@ export function gradeView(c) {
   const title = kind === 'full' ? (c.secondWay ? 'Full points again' : 'Full points') : kind === 'idea' && c.mechanical ? 'Not there yet' : TITLE[kind]
   const line = kind === 'full' ? (c.secondWay ? 'A different way, and it holds on its own.' : LINE.full) : rich(first.line || LINE[kind])
   const top = `<div class="gv-top g-top score"><div class="ring${kind === 'full' ? ' gv-glow' : ''}" style="background: conic-gradient(var(--${kind === 'full' ? 'ok' : 'accent-text'}) ${pct}%, var(--track) 0)" role="img" aria-label="${points} of ${max} points"><div class="ring-in"><b class="num">${points}</b><span class="den">/ ${max}</span></div></div>
-    <div><h3>${title}</h3><p>${line}</p>${quality == null ? '' : `<div class="gv-q"><span class="muted" title="How close the answer is to a model answer, mathematics and written reasoning together">Quality</span><b class="quality">${quality}</b></div><div class="bar pur" aria-hidden="true"><i style="width:${quality}%"></i></div>`}</div></div>`
+    <div><h3>${title}</h3><p>${line}</p>${quality == null ? '' : `<div class="gv-q"><span class="muted" title="How well this answer does what it set out to do. The points say how much of the task it solves.">Quality</span><b class="quality">${quality}</b></div><div class="bar pur" aria-hidden="true"><i style="width:${quality}%"></i></div>`}</div></div>`
 
   const better = c.before != null && points > c.before && !step ? `<div class="gv-better"><b>${c.before} → ${points}</b><span>${first.better ? rich(first.better) : 'Better than last time.'}</span></div>` : ''
   let mid
-  if (step === 'try') mid = thinkCard(c, kind, first) + heading('Whenever you are ready') + '<p class="gv-say">Grade the answer again when you have changed it. It then tells what got better.</p>' + (c.tutor ? `<div class="gv-go">${learn}</div>` : '')
-  else if (kind === 'full') mid = fullView(c, way)
+  if (step === 'try') mid = thinkCard(c, kind, first) + '<div class="gv-ready">' + heading('Whenever you are ready') + '<p class="gv-say">Grade the answer again when you have changed it. It then tells what got better.</p></div>' + `<div class="gv-go">${regrade}${c.tutor ? learn : ''}</div>`
+  else if (kind === 'full') mid = `<div class="gv-go">${regrade}</div>` + fullView(c, way)
   else {
     const rows = heading('Where the points are') + rowsHtml(c, kind, step)
     if (kind === 'slip') {
       const shown = step === 'slip' && slip
       mid = (shown ? (c.found ? '' : slipCard(slip, rich)) : '<p class="gv-say">One thing changed on the way and was carried on. What comes after it is judged from there, so it costs points only once.</p>') + rows +
-        heading('What now') + `<div class="gv-go">${shown ? button('fix', 'again', 'Fix it and grade again', 'Everything after it changes with it', 'lead') : button('try', 'again', 'Find it yourself', 'Check your lines and grade again', 'lead') + (slip ? button('slip', 'look', 'Show me the slip', 'Where it is and what kind. You fix it.') : '')}</div>`
-    } else mid = rows + heading('What now') + `<div class="gv-go">${button('try', 'again', 'Try again', 'Go on from your own answer', 'lead')}${c.tutor ? learn : ''}${c.canWay && points >= Math.ceil((max * 5) / 6) ? button('way', 'way', 'Try another way', 'This one stays as it is') : ''}</div>`
+        heading('What now') + `<div class="gv-go">${regrade}${shown ? button('fix', 'again', 'Fix it and grade again', 'Everything after it changes with it', 'lead') : button('try', 'again', 'Find it yourself', 'Check your lines and grade again', 'lead') + (slip ? button('slip', 'look', 'Show me the slip', 'Where it is and what kind. You fix it.') : '')}</div>`
+    } else mid = rows + heading('What now') + `<div class="gv-go">${regrade}${button('try', 'again', 'Try again', 'Go on from your own answer', 'lead')}${c.tutor ? learn : ''}${c.canWay && points >= Math.ceil((max * 5) / 6) ? button('way', 'way', 'Try another way', 'This one stays as it is') : ''}</div>`
   }
   return `<div class="gv" data-kind="${kind}"${step ? ` data-step="${step}"` : ''}>
     <div class="gv-head">${c.tags || ''}${top}</div>
@@ -76,8 +99,9 @@ export function gradeView(c) {
   </div>`
 
   function fullView(c, way) {
-    const courses = (way?.courses || []).map(courseOf).filter(Boolean).map((x) => `<b translate="no">${x.id}</b>`)
-    const other = way?.shorter && way.shorterCourse ? courseOf(way.shorterCourse) : null
+    const shows = c.shows || (() => true) // does this course name belong to the person (public/profile.js)?
+    const courses = (way?.courses || []).filter(shows).map(courseOf).filter(Boolean).map((x) => `<b translate="no">${x.id}</b>`)
+    const other = way?.shorter && way.shorterCourse && shows(way.shorterCourse) ? courseOf(way.shorterCourse) : null
     const tips = (Array.isArray(g.improvements) ? g.improvements.length : 0) || (Array.isArray(g.issues) ? g.issues.length : 0)
     const compare = c.secondWay ? cleanCompare(g.compare) : undefined
     const about = way?.note ? heading('About this way') + `<p class="gv-say">${rich(way.note)}</p>${courses.length ? `<p class="gv-c"><span>${courses.length > 1 ? 'Courses' : 'Course'}</span> ${courses.join(', ')}</p>` : ''}${way.shorter ? `<p class="gv-c">${other ? `<span>A shorter way exists. It needs only</span> <b translate="no">${other.id}</b>` : 'A shorter way exists.'}</p>` : ''}` : ''

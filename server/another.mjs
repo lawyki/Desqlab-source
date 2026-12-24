@@ -149,7 +149,7 @@ export function recordOf(task, out, { model, now = new Date().toISOString() } = 
   }
 }
 // the hint, read by the small model. One that gives the method away, or could not be checked, is left out: the page
-// then offers Desqlab AI in its place
+// then offers Desq AI in its place
 export async function checkHint(task, rec, call, model) {
   if (!rec.hint) return rec
   const p = rec.hint.picture

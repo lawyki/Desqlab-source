@@ -4,6 +4,7 @@
 import { leanSummary, studentSteps } from './lean.js'
 import { cleanSkills, markHelp, markMovedOn, recordFirstTry, firstTryOf, firstMajors, majorsOf, shapeOf } from './learning.js'
 import { cleanDoc } from './assembly.js'
+import { cleanDeck, countSlides } from './slides.js'
 import { cleanOrigin, cleanPlace } from './origins.js'
 import { cleanTitles, titlesOf } from './titles.js'
 import { cleanDate, cleanTime } from './examdays.js'
@@ -126,7 +127,7 @@ export const GRADING_WAITS = 'Exam: the tasks are graded when you submit the exa
 // step checks during an exam: only when it was started with them allowed
 export const examChecksOff = (set) => gradingWaits(set) && !set.exam?.allowChecks
 
-// Desqlab AI is closed while any exam runs, and for the tasks of an exam that is not submitted yet
+// Desq AI is closed while any exam runs, and for the tasks of an exam that is not submitted yet
 export const tutorHeld = (sets, taskId = '') =>
   sets.some((s) => ['running', 'timeup'].includes(examPhase(s)) || (gradingWaits(s) && Boolean(taskId) && (s.taskIds || []).includes(taskId)))
 
@@ -316,6 +317,12 @@ export function applyTaskEdit(task, body, editable) {
       if (doc) task.doc = doc
       else delete task.doc
     }
+    // slides (slides.js): the pasted LaTeX and the look
+    else if (k === 'deck') {
+      const deck = cleanDeck(body.deck)
+      if (deck) task.deck = deck
+      else delete task.deck
+    }
     else if (k === 'originKind') {
       const origin = cleanOrigin(body.originKind)
       if (origin) task.originKind = origin
@@ -378,6 +385,9 @@ export function taskStatus(t) {
     // an exam paper in Assembly, and the exam set made from it (Exams lists the papers; no version bump: only new
     // documents can be papers)
     examPaper: t.doc && (t.doc.template === 'exam' || t.doc.exam) ? true : undefined,
+    // slides: how many (a deck is a document; no version bump: only new documents can hold one)
+    slides: t.deck ? countSlides(t.deck.tex) : undefined,
+    slidesLook: t.deck?.look,
     examSetId: typeof t.doc?.exam?.setId === 'string' ? t.doc.exam.setId : undefined,
   }
 }
@@ -404,6 +414,10 @@ export function creationFields(task, body) {
   const titles = cleanTitles(body.titles, task.title)
   if (titles) task.titles = titles
   else delete task.titles
+  // slides are made from what was pasted, in one go (public/slides.js)
+  const deck = body.subject === 'Document' ? cleanDeck(body.deck) : null
+  if (deck) task.deck = deck
+  else delete task.deck
   // where the task comes from (public/origins.js): book, yo or web; Desq's own tasks have none
   const origin = cleanOrigin(body.originKind)
   if (origin) task.originKind = origin

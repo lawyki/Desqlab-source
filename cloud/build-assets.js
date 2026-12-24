@@ -47,6 +47,23 @@ fs.cpSync(path.dirname(require.resolve('@digabi/mathquill/build/mathquill.css'))
   } catch (e) {
     console.warn('formula sheet not rendered:', e.message)
   }
+  // the lobbies' formulas (cloud/lobbyformulas.mjs), drawn just as the container would draw them (server/index.js,
+  // /math.svg); one that is missing here still comes from the container
+  try {
+    const { FOLDER, formulasIn, formulaFile } = await import('./lobbyformulas.mjs')
+    const { latexToSvg, isErrorSvg } = require('../server/mathsvg.js')
+    fs.mkdirSync(path.join(OUT, FOLDER), { recursive: true })
+    let drawn = 0
+    for (const tex of formulasIn(lobbies)) {
+      const { svg, stopped } = await new Promise((resolve) => latexToSvg(tex.replaceAll(' ', '\\ '), (svg, { stopped }) => resolve({ svg, stopped })))
+      if (stopped || isErrorSvg(svg)) continue
+      fs.writeFileSync(path.join(OUT, await formulaFile(tex)), svg)
+      drawn++
+    }
+    console.log('lobby formulas:', drawn)
+  } catch (e) {
+    console.warn('lobby formulas not rendered:', e.message)
+  }
   console.log('cloud assets ready in', path.relative(ROOT, OUT))
   process.exit(0)
 })()

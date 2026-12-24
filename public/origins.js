@@ -40,12 +40,17 @@ export const originSetKey = (s) => (s && cleanOrigin(s.origin) && SLUG_RE.test(S
 export const cleanPlace = (p) => (p && SLUG_RE.test(String(p.lobby || '')) && SLUG_RE.test(String(p.topic || '')) ? { lobby: String(p.lobby), topic: String(p.topic) } : null)
 // "Quadratic equations · YO"
 export const originSetName = (topicTitle, origin) => `${String(topicTitle || '').trim() || 'Topic'} · ${ORIGIN_LABEL[origin] || origin}`
+// how an origin is called on the page: "YO" says nothing outside Finland (public/profile.js)
+export const originName = (o, national = true) => (o === 'yo' && !national ? 'Finnish final exam' : ORIGIN_LABEL[o] || o)
 // what a task shows: "YO · K2019/5"
-export const originLine = (t) => {
+export const originLine = (t, national = true) => {
   const o = cleanOrigin(t?.originKind)
   if (!o) return ''
   const s = String(t?.source || '').trim()
-  if (!s) return ORIGIN_LABEL[o]
+  const name = originName(o, national)
+  if (!s) return name
   // "YO K2019, task 5" already says it is a YO task
-  return s.toLowerCase().startsWith(ORIGIN_LABEL[o].toLowerCase() + ' ') ? s : `${ORIGIN_LABEL[o]} · ${s}`
+  const label = ORIGIN_LABEL[o] + ' '
+  if (!s.toLowerCase().startsWith(label.toLowerCase())) return `${name} · ${s}`
+  return name === ORIGIN_LABEL[o] ? s : `${name} · ${s.slice(label.length)}`
 }

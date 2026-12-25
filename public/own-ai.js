@@ -17,7 +17,7 @@ export function cleanAi(v) {
   return {
     who: v.who,
     name: cleanName(v.name) || WHO[v.who].name,
-    place: /^[A-Z]{2}$/.test(v.place) ? v.place : '',
+    place: typeof v.place === 'string' && /^[A-Z]{2}$/.test(v.place) ? v.place : '',
     study: String(typeof v.study === 'string' ? v.study : '').replace(/[\p{C}<>]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, STUDY_MAX).trim(),
     lean: LEANS.includes(v.lean) ? v.lean : '',
     level: level >= 1 && level <= 4 ? level : 0,

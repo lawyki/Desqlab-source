@@ -4936,6 +4936,8 @@ async function insertFigure(starter = null, tool = FigureUi) {
   const range = sel.rangeCount && el.contains(sel.getRangeAt(0).startContainer) ? sel.getRangeAt(0).cloneRange() : null
   pinTask()
   const fig = await tool.edit(starter, { physics: state.current.subject === 'Physics' })
+  // ⌘K can lead to another page while the figure is drawn: the drawing is not lost
+  if (fig && !document.body.contains(target)) return keepFigure(fig)
   target.focus()
   if (range) {
     sel.removeAllRanges()
@@ -4952,6 +4954,10 @@ async function insertFigure(starter = null, tool = FigureUi) {
     document.execCommand('insertHTML', false, Figure.figureImgHtml(fig, BASE))
   }
 }
+function keepFigure(fig) {
+  FigureUi.keep(fig)
+  toast('The answer is no longer open. The figure is kept: open the figure builder and press Ctrl+V.')
+}
 // a click on a figure in an editor opens it; Update puts the new picture in its place
 async function editFigure(img) {
   const fig = Figure.figureOfSrc(img.getAttribute('src'))
@@ -4959,7 +4965,8 @@ async function editFigure(img) {
   const editor = img.closest('.rich-text-editor')
   pinTask()
   const next = await (Figure.isGraph(fig) ? GraphUi : FigureUi).edit(fig)
-  if (!next || !document.body.contains(img)) return
+  if (!next) return
+  if (!document.body.contains(img)) return keepFigure(next)
   img.setAttribute('src', Figure.figureSrc(next, BASE))
   img.setAttribute('alt', Figure.summary(next))
   editor?.dispatchEvent(new InputEvent('input', { bubbles: true }))
@@ -9805,6 +9812,9 @@ function bindPalette() {
         e.preventDefault()
         e.stopPropagation()
         palette.open()
+      } else if ((FigureUi.isOpen() || GraphUi.isOpen()) && !palette.isOpen()) {
+        // the figure and the graph builder have their own single keys (F fits a line) and Ctrl+P has nothing to print there
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'p') e.preventDefault()
       } else if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'p' && (state.current || state.setView) && !palette.isOpen()) {
         // Ctrl+P: the print dialog of Desq (task or set, answers or exam paper) instead of printing the page
         e.preventDefault()

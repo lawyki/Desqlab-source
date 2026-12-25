@@ -341,6 +341,9 @@ export function createPalette({ commands, shortcuts, map = null, pickLobby = nul
       return input.select()
     }
     returnFocus = document.activeElement
+    // a dialog of the browser's own (a lobby's introduction) holds everything outside it still: open inside it
+    const place = document.querySelector('dialog:modal') || document.body
+    if (root.parentNode !== place) place.append(root, sheet)
     input.value = ''
     active = 0
     root.classList.remove('hidden')
@@ -408,6 +411,7 @@ export function createPalette({ commands, shortcuts, map = null, pickLobby = nul
       run(active)
     } else if (e.key === 'Escape') {
       e.preventDefault()
+      e.stopPropagation() // what is open under it stays open
       close() // Escape always closes, whatever the mode (Tab switches modes)
     } else if (e.key === 'Tab') e.preventDefault() // the focus stays in the palette
   })

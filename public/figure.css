@@ -30,14 +30,29 @@ html.fig-open { overflow: hidden; }
 .fig-tool kbd { opacity: 0.8; }
 
 .fig-stage { position: relative; display: grid; grid-template-rows: 1fr auto; min-width: 0; min-height: 0; background: var(--bg); }
-.fig-canvas { display: grid; place-items: center; min-height: 0; padding: 18px; overflow: auto; outline: none; touch-action: none; }
+.fig-canvas { position: relative; min-width: 0; min-height: 0; overflow: hidden; outline: none; touch-action: none; user-select: none; }
 .fig-canvas:focus-visible svg { box-shadow: 0 0 0 2px var(--accent-line); }
-.fig-canvas svg { max-width: 100%; max-height: 100%; height: auto; background: #fff; border-radius: 8px; box-shadow: 0 0 0 1px var(--line); user-select: none; }
-.fig-canvas [data-id] { cursor: pointer; }
-@media (hover: hover) { .fig-canvas [data-id]:hover { filter: drop-shadow(0 0 2px rgba(11, 95, 158, 0.45)); } }
+/* the page on the stage: its place and size come from the view (figureui.js); what is drawn past its edge still shows */
+.fig-canvas svg { position: absolute; top: 0; left: 0; height: auto; overflow: visible; background: #fff; border-radius: 8px; box-shadow: 0 0 0 1px var(--line); transform-origin: 0 0; }
+.fig-canvas [data-id] { cursor: move; }
+.fig-canvas.placing, .fig-canvas.placing [data-id] { cursor: crosshair; }
+.fig-canvas.panning, .fig-canvas.panning * { cursor: grabbing !important; }
+@media (hover: hover) { .fig-canvas:not(.placing) [data-id]:hover { filter: drop-shadow(0 0 2px rgba(11, 95, 158, 0.45)); } }
 .fig-canvas [data-id].sel { filter: drop-shadow(0 0 3px rgba(11, 95, 158, 0.85)); }
-.fig-canvas .fig-h { fill: #fff; stroke: #0b5f9e; stroke-width: 2; cursor: grab; }
+.fig-canvas .fig-h { fill: #fff; stroke: #0b5f9e; stroke-width: 1.8; cursor: pointer; }
+.fig-canvas .fig-h * { vector-effect: non-scaling-stroke; }
+.fig-canvas .fig-h.turn, .fig-canvas .fig-h.end { cursor: grab; }
+.fig-canvas .fig-h.turn { fill: #0b5f9e; }
+.fig-canvas .fig-h .hit { fill: transparent; stroke: none; }
+.fig-canvas .fig-stem { stroke: #0b5f9e; stroke-width: 1.2; vector-effect: non-scaling-stroke; }
+.fig-canvas .fig-box { fill: rgba(11, 95, 158, 0.1); stroke: #0b5f9e; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.fig-canvas .fig-note { fill: #0b5f9e; stroke: #fff; paint-order: stroke; font-family: system-ui, sans-serif; font-weight: 600; pointer-events: none; }
 .fig-canvas .fig-ghost { fill: none; stroke: #0b5f9e; stroke-width: 1.6; stroke-dasharray: 5 4; }
+.fig-canvas, .fig-zoom { grid-area: 1 / 1; }
+.fig-zoom { z-index: 1; align-self: end; justify-self: end; margin: 12px; display: flex; gap: 2px; padding: 3px; border-radius: var(--r-ctl); background: var(--panel); box-shadow: 0 2px 10px var(--shadow); }
+.fig-zoom button { min-width: 28px; height: 26px; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink-2); font: inherit; font-size: 12.5px; font-variant-numeric: tabular-nums; cursor: pointer; }
+.fig-zoom [data-fig='fitview'] { min-width: 52px; }
+@media (hover: hover) { .fig-zoom button:hover { background: var(--hover); } }
 .fig-hint { margin: 0; padding: 7px 14px; min-height: 30px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12.5px; background: var(--panel); }
 .fig-starters { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; max-width: calc(100% - 28px); padding: 8px 10px; border-radius: 10px; background: var(--panel); box-shadow: 0 4px 18px var(--shadow); }
 .fig-starters[hidden] { display: none; }

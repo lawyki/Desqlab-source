@@ -1224,7 +1224,8 @@ a.pg-name:focus-visible { color: var(--accent-text); text-decoration: underline;
 .print-card > .hint { margin: 0; }
 
 /* command palette (Ctrl/Cmd+K) and the shortcuts sheet */
-.palette { position: fixed; inset: 0; z-index: 200; display: flex; justify-content: center; align-items: flex-start; padding: 12vh 16px 16px; background: var(--overlay); animation: d-fade 140ms var(--ease); }
+/* over everything the site has, the figure editor (400) and a slide show (500) included */
+.palette { position: fixed; inset: 0; z-index: 600; display: flex; justify-content: center; align-items: flex-start; padding: 12vh 16px 16px; background: var(--overlay); animation: d-fade 140ms var(--ease); }
 .palette.hidden { display: none; }
 .palette-card { display: flex; flex-direction: column; width: min(620px, 100%); max-height: 70vh; overflow: hidden; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-pop); box-shadow: var(--sh-pop); animation: d-pop 180ms var(--ease); }
 :root[data-theme='dark'] .palette-card { border-color: var(--line-strong); }

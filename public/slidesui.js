@@ -649,7 +649,7 @@ export function init(d) {
   addEventListener('resize', () => ui.id && place())
   document.addEventListener('fullscreenchange', () => !document.fullscreenElement && end())
   document.addEventListener('keydown', (e) => {
-    if (!ui.id) return
+    if (!ui.id || e.target.closest?.('.palette')) return // ⌘K open over the slides has its own keys
     const d = { ArrowRight: 1, ArrowDown: 1, PageDown: 1, ' ': 1, Enter: 1, ArrowLeft: -1, ArrowUp: -1, PageUp: -1, Backspace: -1 }[e.key]
     if (presenting()) {
       if (e.ctrlKey || e.metaKey || e.altKey) return

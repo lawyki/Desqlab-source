@@ -2,13 +2,19 @@
 // ribbon's Figure button, Ctrl+G in an editor, ⌘K, or a click on a figure in an editor, and hands back the figure's
 // JSON; the page puts it in the answer as <img src="/figure.svg?f=…">.
 //
-// Fast by keyboard: one key per tool (shown on its button), Enter types the label of what was just drawn, the arrow
-// keys move, [ and ] turn an arrow to the next snap angle, + and − change its length, Tab walks through the drawing,
-// Delete removes, Ctrl+Z / Ctrl+Shift+Z, Ctrl+Enter inserts, Esc closes. Points snap to the half grid (circuits to
-// the whole grid, where wires meet); directions snap to 0, 30, 45, 60, 90 … and to each incline's own angle.
-// Alt while dragging turns snapping off.
+// What is placed is selected and in hand at once: the tool goes back to Select, and the thing has handles to size and
+// turn it (public/figureshape.js). Shift while placing keeps the tool; arrows, wires, rays and data points keep it
+// anyway, since they come in numbers.
+//
+// The mouse: drag a thing to move it, drag from an empty place (or with Ctrl from anywhere) for a box, Ctrl or Shift
+// with a click adds to the selection, Ctrl and the wheel zooms, the wheel or the middle button moves the view.
+// The keys: one per tool (shown on its button), Enter types the label, the arrow keys move, [ and ] turn, + and −
+// grow and shrink, Tab walks through the drawing, Ctrl+A/C/X/V/D, Delete, Ctrl+Z / Ctrl+Shift+Z, Ctrl+Enter inserts,
+// Esc closes. Points snap to the half grid (circuits to the whole grid, where wires meet); directions snap to
+// 0, 30, 45, 60, 90 … and to each incline's own angle. Alt while dragging turns snapping off.
 
 import * as F from './figure.js'
+import * as Shape from './figureshape.js'
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 const r2 = (v) => Math.round(v * 100) / 100
@@ -47,6 +53,9 @@ const TOOLS = [
 ]
 const TWO_POINT = new Set(['line', 'mirror', 'interface', ...F.COMPONENTS])
 const POLY = new Set(['wire', 'ray'])
+const KEEPS = new Set(['arrow', 'wire', 'ray', 'data']) // tools that stay in hand after one
+const ZOOM = { min: 0.4, max: 6, start: 1.35 }
+let clip = null // what was cut or copied, also for the next figure
 // a small picture per tool, 16 × 16
 const ICONS = {
   select: '<path d="M4 2.5v10l3-3 2 4.5 1.6-.7-2-4.4H13z"/>',
@@ -80,10 +89,10 @@ const ICONS = {
 }
 // starters for a new figure
 const STARTERS = [
-  { id: 'incline', name: 'Forces on an incline', fig: { w: 16, h: 10, items: [{ t: 'incline', id: 'i1', x: 1, y: 1, len: 12, angle: 30 }, { t: 'body', id: 'b1', x: 7.27, y: 5.02, w: 2, h: 1.2, rot: 30, label: 'm' }] } },
-  { id: 'forces', name: 'Forces on a body', fig: { w: 14, h: 10, items: [{ t: 'line', id: 's1', x1: 2, y1: 3, x2: 12, y2: 3, surface: true }, { t: 'body', id: 'b1', x: 7, y: 3.75, w: 2.4, h: 1.5, label: 'm' }] } },
+  { id: 'incline', name: 'Forces on an incline', fig: { w: 16, h: 10, items: [{ t: 'incline', id: 'i1', x: 4, y: 2, len: 8, angle: 30 }, { t: 'body', id: 'b1', x: 7.78, y: 4.65, w: 1.2, h: 0.8, rot: 30, label: 'm' }] } },
+  { id: 'forces', name: 'Forces on a body', fig: { w: 14, h: 10, items: [{ t: 'line', id: 's1', x1: 4, y1: 4, x2: 10, y2: 4, surface: true }, { t: 'body', id: 'b1', x: 7, y: 4.4, w: 1.2, h: 0.8, label: 'm' }] } },
   { id: 'circuit', name: 'Circuit', fig: { w: 16, h: 10, items: [{ t: 'comp', id: 'e1', kind: 'battery', x1: 2, y1: 3, x2: 2, y2: 7 }, { t: 'wire', id: 'w1', pts: [[2, 7], [2, 9], [14, 9], [14, 1], [2, 1], [2, 3]] }] } },
-  { id: 'graph', name: 'Graph with a fitted line', fig: { w: 16, h: 10, items: [{ t: 'axes', id: 'ax', x: 2, y: 1.5, w: 12, h: 7, xl: 't', xu: 's', yl: 'v', yu: 'm/s', xmin: 0, xmax: 5, ymin: 0, ymax: 12 }] } },
+  { id: 'graph', name: 'Graph with a fitted line', fig: { w: 16, h: 10, items: [{ t: 'axes', id: 'ax', x: 4, y: 2.5, w: 8, h: 5, xl: 't', xu: 's', yl: 'v', yu: 'm/s', xmin: 0, xmax: 5, ymin: 0, ymax: 12 }] } },
   { id: 'rays', name: 'Ray diagram', fig: { w: 16, h: 10, items: [{ t: 'interface', id: 'if', x1: 1, y1: 5, x2: 15, y2: 5, n1: 'air', n2: 'water' }] } },
   { id: 'blank', name: 'Blank', fig: { w: 16, h: 10, items: [] } },
 ]
@@ -114,6 +123,8 @@ export async function toPng(figure, scale = 2) {
 
 let open = null
 export const isOpen = () => Boolean(open)
+// a figure that had nowhere to go: Ctrl+V brings it back in the next one
+export const keep = (fig) => (clip = { times: -1, items: structuredClone(fig.items) })
 
 // Opens the editor. figure: a figure to change, or null for a new one. Resolves with the figure (JSON object) when
 // it is inserted, or null when it is closed without.
@@ -131,9 +142,14 @@ function mount(start, existing, title, done) {
   const back = document.activeElement
   let fig = start ? structuredClone(start) : { v: 1, w: 16, h: 10, items: [] }
   let tool = 'select'
-  let sel = null // the selected item's id
+  let sels = [] // the ids that are selected
+  let sel = null // the one selected item's id, when it is only one
   let op = null // the drag or the polyline being drawn
   let armedEsc = false
+  const pick = (...ids) => {
+    sels = [...new Set(ids)].filter(Boolean)
+    sel = sels.length === 1 ? sels[0] : null
+  }
   const undo = []
   const redo = []
   let n = fig.items.length
@@ -149,11 +165,11 @@ function mount(start, existing, title, done) {
   const root = document.createElement('div')
   root.className = 'fig-modal'
   root.innerHTML = `<div class="fig-dialog" role="dialog" aria-modal="true" aria-labelledby="fig-title">
-    <header class="fig-head"><h2 id="fig-title">${esc(title || (existing ? 'Change the figure' : 'New figure'))}</h2><span class="fig-keys" aria-hidden="true"><kbd>Enter</kbd> label<i></i><kbd>[</kbd><kbd>]</kbd> turn<i></i><kbd>+</kbd><kbd>−</kbd> length<i></i><kbd>Del</kbd> remove<i></i><kbd>Ctrl</kbd><kbd>Enter</kbd> insert</span><span class="grow"></span>
+    <header class="fig-head"><h2 id="fig-title">${esc(title || (existing ? 'Change the figure' : 'New figure'))}</h2><span class="fig-keys" aria-hidden="true"><kbd>Enter</kbd> label<i></i><kbd>[</kbd><kbd>]</kbd> turn<i></i><kbd>+</kbd><kbd>−</kbd> size<i></i><kbd>Del</kbd> remove<i></i><kbd>Ctrl</kbd><kbd>Enter</kbd> insert</span><span class="grow"></span>
       <button type="button" class="btn small ghost" data-fig="cancel">Cancel</button><button type="button" class="btn small primary" data-fig="done">${existing ? 'Update figure' : 'Insert figure'}</button></header>
     <div class="fig-body">
       <nav class="fig-tools" aria-label="Tools"></nav>
-      <div class="fig-stage"><div class="fig-starters" hidden></div><div class="fig-canvas" tabindex="0" role="application" aria-label="Drawing area. Tools have one-key shortcuts; the list on the right reads the drawing."></div><p class="fig-hint" aria-live="polite"></p></div>
+      <div class="fig-stage"><div class="fig-starters" hidden></div><div class="fig-canvas" data-own-zoom tabindex="0" role="application" aria-label="Drawing area. Tools have one-key shortcuts; the list on the right reads the drawing."></div><div class="fig-zoom"><button type="button" data-fig="out" aria-label="Zoom out">−</button><button type="button" data-fig="fitview" aria-label="Show the whole figure">100 %</button><button type="button" data-fig="in" aria-label="Zoom in">+</button></div><p class="fig-hint" aria-live="polite"></p></div>
       <aside class="fig-side"><div class="fig-insp"></div><section class="fig-reads"><h3>What the grader reads</h3><ol></ol></section></aside>
     </div></div>`
   document.body.appendChild(root)
@@ -170,20 +186,23 @@ function mount(start, existing, title, done) {
     if (t === 'fit') return fitLine()
     tool = t
     op = null
+    // the handles of something else would be in the way of the new one
+    if (t !== 'select' && sels.length) pick(), inspect()
+    canvas.classList.toggle('placing', t !== 'select')
     for (const b of root.querySelectorAll('[data-tool]')) b.setAttribute('aria-pressed', String(b.dataset.tool === t))
     say(TOOL_HINT[t] || '')
     draw()
   }
   const TOOL_HINT = {
-    select: 'Click to select, drag to move. Arrow keys move, [ ] turn an arrow, + − change its length.',
-    body: 'Click to place a body. Near an incline it sits on the slope.',
+    select: 'Drag to move, pull a handle to size or turn. Drag over an empty place to select many. Ctrl and scroll zooms, the middle button moves the view.',
+    body: 'Click to place a body. Near an incline or a surface it sits on it.',
     arrow: 'Drag from a body (or anywhere) to draw an arrow; it snaps to 0, 30, 45, 60, 90° and the incline. Then type its label.',
     line: 'Drag to draw a line.',
-    incline: 'Click to place an incline; set its angle on the right.',
+    incline: 'Click to place an incline, or drag to its top.',
     wire: 'Click grid points to lay a wire; Enter or a double click ends it.',
     ray: 'Click points along the ray; Enter or a double click ends it.',
     data: 'Click inside the axes to add a measured point, or type the points on the right.',
-    axes: 'Click where the origin goes; set the quantities and units on the right.',
+    axes: 'Click where the origin goes, or drag to the size; set the quantities and units on the right.',
     text: 'Click where the text goes, then type it.',
   }
   for (const c of F.COMPONENTS) TOOL_HINT[c] = 'Drag from one grid point to another: the component sits between them. Wires join at grid points.'
@@ -198,7 +217,7 @@ function mount(start, existing, title, done) {
   }
   const restore = (json) => {
     fig = JSON.parse(json)
-    if (sel && !fig.items.some((i) => i.id === sel)) sel = null
+    pick(...sels.filter((id) => fig.items.some((i) => i.id === id)))
     draw()
     inspect()
   }
@@ -211,7 +230,55 @@ function mount(start, existing, title, done) {
     return [(ev.clientX - r.left) / k / F.UNIT - PAD / F.UNIT, fig.h - ((ev.clientY - r.top) / k - PAD) / F.UNIT]
   }
   const snapPt = (p, step = 0.5, free = false) => (free ? p.map(r2) : p.map((v) => Math.round(v / step) * step))
-  const itemAt = (ev) => ev.target.closest?.('[data-id]')?.dataset.id || null
+  // the thing under the pointer, or a few pixels from it (a thin line is hard to hit), or the one it is inside of
+  const itemAt = (ev, p = null) => {
+    for (const d of [0, 2, 4, 6, 8]) {
+      for (const [x, y] of d ? [[d, 0], [-d, 0], [0, d], [0, -d], [d, d], [-d, d], [d, -d], [-d, -d]] : [[0, 0]]) {
+        const at = d ? under(ev, x, y) : ev.target
+        const id = canvas.contains(at) && at.closest('[data-id]')?.dataset.id
+        if (id) return id
+      }
+    }
+    return p && Shape.insideOf(fig, p)
+  }
+  const under = (ev, x, y) => document.elementFromPoint(ev.clientX + x, ev.clientY + y)
+
+  // ---- the view: z is the zoom, x and y where the page's corner is on the stage; mine: moved by hand, so left alone
+  const view = { z: 1, x: 0, y: 0, mine: false }
+  const pageSize = () => [fig.w * F.UNIT + 2 * PAD, fig.h * F.UNIT + 2 * PAD]
+  const showView = () => {
+    const svg = canvas.querySelector('svg')
+    if (svg) {
+      svg.style.width = pageSize()[0] * view.z + 'px'
+      svg.style.transform = `translate(${view.x}px, ${view.y}px)`
+    }
+    $('[data-fig="fitview"]').textContent = `${Math.round(view.z * 100)} %`
+  }
+  const wholeView = () => {
+    const [w, h] = pageSize()
+    const [W, H] = [canvas.clientWidth, canvas.clientHeight]
+    view.z = Math.max(0.2, Math.min(ZOOM.start, (W - 36) / w, (H - 36) / h))
+    view.x = (W - w * view.z) / 2
+    view.y = (H - h * view.z) / 2
+    view.mine = false
+  }
+  // zoom about a place on the stage (its middle when none is given)
+  const zoomBy = (k, ev = null) => {
+    const r = canvas.getBoundingClientRect()
+    const [cx, cy] = ev ? [ev.clientX - r.left, ev.clientY - r.top] : [r.width / 2, r.height / 2]
+    const z = Math.max(ZOOM.min, Math.min(ZOOM.max, view.z * k))
+    pan(cx - ((cx - view.x) / view.z) * z - view.x, cy - ((cy - view.y) / view.z) * z - view.y, z)
+    draw() // the handles keep their size on the screen
+  }
+  const pan = (dx, dy, z = view.z) => {
+    const [w, h] = pageSize()
+    view.z = z
+    // a corner of the page always stays in sight
+    view.x = Math.max(60 - w * z, Math.min(canvas.clientWidth - 60, view.x + dx))
+    view.y = Math.max(60 - h * z, Math.min(canvas.clientHeight - 60, view.y + dy))
+    view.mine = true
+    showView()
+  }
   const get = (id) => fig.items.find((i) => i.id === id)
   const nearBodyOrPoint = (p) => {
     let best = null
@@ -226,21 +293,28 @@ function mount(start, existing, title, done) {
 
   // ---- drawing
   function draw() {
-    let svg = F.render(fig, { grid: true, ids: true, transparent: true })
+    // an empty figure is still a page with its grid (render draws "No figure" for one, at another size)
+    const empty = !fig.items.length
+    let svg = F.render(empty ? { ...fig, items: [{ t: 'point', id: 'none', x: 0, y: 0 }] } : fig, { grid: true, ids: true, transparent: true })
+    if (empty) svg = svg.replace(/<g data-id="none">.*?<\/g>/, '')
     // the selection, the handles and what is being drawn, on top
     const X = (x) => PAD + x * F.UNIT
     const Y = (y) => PAD + (fig.h - y) * F.UNIT
     let over = ''
     const it = sel ? get(sel) : null
-    const byId = new Map(fig.items.map((i) => [i.id, i]))
-    const handle = (x, y, h) => `<circle class="fig-h" data-handle="${h}" cx="${X(x)}" cy="${Y(y)}" r="6"/>`
-    if (it) {
-      if (it.t === 'arrow') {
-        const e = F.arrowEnd(it, byId)
-        over += handle(e[0], e[1], 'tip')
-      } else if ('x1' in it) over += handle(it.x1, it.y1, 'p1') + handle(it.x2, it.y2, 'p2')
-      else if (it.pts) over += it.pts.map((p, k) => handle(p[0], p[1], 'pt' + k)).join('')
+    const px = 1 / view.z
+    if (it && op?.kind !== 'poly' && op?.kind !== 'box') {
+      for (const h of Shape.handlesOf(fig, it, px / F.UNIT)) {
+        const [x, y] = [X(h.x), Y(h.y)]
+        if (h.stem) over += `<path class="fig-stem" d="M${X(h.stem[0])} ${Y(h.stem[1])}L${x} ${y}"/>`
+        over += `<g class="fig-h ${h.kind}" data-handle="${h.h}"><circle class="hit" cx="${x}" cy="${y}" r="${10 * px}"/><circle cx="${x}" cy="${y}" r="${(h.kind === 'size' ? 4.5 : 5.5) * px}"/></g>`
+      }
     }
+    if (op?.kind === 'box' && op.to) {
+      const [[ax, ay], [bx, by]] = [op.p, op.to]
+      over += `<rect class="fig-box" x="${X(Math.min(ax, bx))}" y="${Y(Math.max(ay, by))}" width="${Math.abs(bx - ax) * F.UNIT}" height="${Math.abs(by - ay) * F.UNIT}"/>`
+    }
+    if (op?.note) over += `<text class="fig-note" x="${X(op.at[0]) + 16 * px}" y="${Y(op.at[1]) - 14 * px}" font-size="${12.5 * px}" stroke-width="${4 * px}">${esc(op.note)}</text>`
     if (op?.kind === 'poly' && op.pts.length) {
       const pts = [...op.pts, op.hover || op.pts.at(-1)]
       over += `<path class="fig-ghost" d="${pts.map((p, k) => `${k ? 'L' : 'M'}${X(p[0])} ${Y(p[1])}`).join('')}"/>`
@@ -248,8 +322,8 @@ function mount(start, existing, title, done) {
     if (op?.kind === 'hover' && op.p) over += `<circle class="fig-cross" cx="${X(op.p[0])}" cy="${Y(op.p[1])}" r="3"/>`
     svg = svg.replace('</svg>', `<g class="fig-over">${over}</g></svg>`)
     canvas.innerHTML = svg
-    const g = it ? canvas.querySelector(`[data-id="${CSS.escape(it.id)}"]`) : null
-    if (g) g.classList.add('sel')
+    showView()
+    for (const id of sels) canvas.querySelector(`[data-id="${CSS.escape(id)}"]`)?.classList.add('sel')
     $('.fig-reads ol').innerHTML = F.describe(fig).map((l) => `<li>${esc(l)}</li>`).join('') || '<li class="muted">Nothing drawn yet.</li>'
     $('.fig-starters').hidden = fig.items.length > 0 || existing
   }
@@ -279,6 +353,10 @@ function mount(start, existing, title, done) {
   function inspect(focusLabel = false) {
     const it = sel ? get(sel) : null
     const box = $('.fig-insp')
+    if (sels.length > 1) {
+      box.innerHTML = `<h3>${sels.length} selected</h3><p class="muted small">Drag one of them to move them all.</p><button type="button" class="btn small" data-fig="copies">Duplicate (Ctrl+D)</button> <button type="button" class="btn small ghost fi-del" data-fig="delete">Remove (Del)</button>`
+      return
+    }
     if (!it) {
       box.innerHTML = `<h3>Figure</h3><label class="fi-row"><span>Title</span><input data-f="title" value="${esc(fig.title || '')}" placeholder="for example Forces on the block"></label>
         <label class="fi-row"><span>Width</span><input data-f="w" type="number" step="1" value="${fig.w}"></label><label class="fi-row"><span>Height</span><input data-f="h" type="number" step="1" value="${fig.h}"></label>
@@ -352,46 +430,27 @@ function mount(start, existing, title, done) {
     snapshot()
     fig.items.push(it)
     fig = F.clean(fig) || fig
-    sel = it.id
+    pick(it.id)
     draw()
     inspect(label)
   }
+  // after one is placed the tool goes back to Select, unless it is a tool for many or Shift is held
+  const placed = (ev) => {
+    if (!KEEPS.has(tool) && !ev?.shiftKey) setTool('select')
+    say(PLACED)
+  }
+  const PLACED = 'Placed. Drag it to move it, pull a handle to size or turn it, Enter types its label.'
   function place(p, ev) {
     const free = ev?.altKey
     const q = snapPt(p, 0.5, free)
     switch (tool) {
       case 'body': {
-        const body = { t: 'body', id: newId('body'), x: q[0], y: q[1], w: 2, h: 1.2, rot: 0 }
-        // near an incline: on the slope, tilted with it
-        const inc = F.inclineOf({ items: fig.items }, { ...body, w: 2, h: 1.2 })
-        if (inc) {
-          const g = F.inclineGeom(inc)
-          const [ax, ay] = g.low
-          const u = [Math.cos((g.up * Math.PI) / 180), Math.sin((g.up * Math.PI) / 180)]
-          const nrm = [Math.cos((g.normal * Math.PI) / 180), Math.sin((g.normal * Math.PI) / 180)]
-          const t = Math.max(1, Math.min(Math.hypot(g.top[0] - ax, g.top[1] - ay) - 1, (q[0] - ax) * u[0] + (q[1] - ay) * u[1]))
-          body.x = r2(ax + u[0] * t + nrm[0] * 0.6)
-          body.y = r2(ay + u[1] * t + nrm[1] * 0.6)
-          body.rot = r2(g.up > 90 && g.up < 270 ? g.up - 180 : g.up)
-        }
-        return add(body)
+        const body = { t: 'body', id: newId('body'), x: q[0], y: q[1], ...Shape.START.body }
+        if (!free) Shape.seat(fig, body, 1)
+        return add(body, { label: false })
       }
-      case 'point':
-        return add({ t: 'point', id: newId('point'), x: q[0], y: q[1] })
-      case 'incline':
-        return add({ t: 'incline', id: newId('incline'), x: q[0], y: q[1], len: Math.min(10, Math.max(4, fig.w - q[0] - 1)), angle: 30 }, { label: false })
-      case 'angle':
-        return add({ t: 'angle', id: newId('angle'), x: q[0], y: q[1], a1: 0, a2: 30, r: 1.4, label: 'α' })
-      case 'arc':
-        return add({ t: 'arc', id: newId('arc'), x: q[0], y: q[1], r: 2, a1: 0, a2: 90 }, { label: false })
-      case 'text':
-        return add({ t: 'text', id: newId('text'), x: q[0], y: q[1], text: 'text' })
-      case 'axes':
-        return add({ t: 'axes', id: newId('axes'), x: q[0], y: q[1], w: Math.max(4, Math.min(12, fig.w - q[0] - 2)), h: Math.max(3, Math.min(7, fig.h - q[1] - 1.5)), xl: 't', xu: 's', yl: 'v', yu: 'm/s', xmin: 0, xmax: 10, ymin: 0, ymax: 10 }, { label: false })
-      case 'lens':
-        return add({ t: 'lens', id: newId('lens'), x: q[0], y: q[1], h: 5, kind: 'convex', f: 3 }, { label: false })
-      case 'wave':
-        return add({ t: 'wave', id: newId('wave'), x: q[0], y: q[1], len: Math.min(10, fig.w - q[0]), amp: 1, lambda: 4 }, { label: false })
+      case 'point': case 'incline': case 'angle': case 'arc': case 'circle': case 'text': case 'axes': case 'lens': case 'wave':
+        return add({ t: tool, id: newId(tool), x: q[0], y: q[1], ...Shape.START[tool], ...(tool === 'angle' ? { label: 'α' } : {}) }, { label: false })
       case 'data': {
         const a = fig.items.find((i) => i.t === 'axes' && p[0] >= i.x - 0.5 && p[0] <= i.x + i.w + 0.5 && p[1] >= i.y - 0.5 && p[1] <= i.y + i.h + 0.5) || fig.items.find((i) => i.t === 'axes')
         if (!a) return say('Draw the axes first (X).')
@@ -401,7 +460,7 @@ function mount(start, existing, title, done) {
         if (!d) fig.items.push((d = { t: 'data', id: newId('data'), axes: a.id, pts: [] }))
         d.pts.push([dx, dy])
         refit(a.id)
-        sel = d.id
+        pick(d.id)
         draw()
         return inspect()
       }
@@ -424,138 +483,217 @@ function mount(start, existing, title, done) {
     let f = fig.items.find((i) => i.t === 'fit' && i.axes === a.id)
     if (!f) fig.items.push((f = { t: 'fit', id: newId('fit'), axes: a.id, data: d.id }))
     Object.assign(f, ls)
-    sel = f.id
+    pick(f.id)
     draw()
     inspect()
     say(`Fitted: slope ${Number(ls.slope.toPrecision(4))}${a.yu && a.xu ? ` ${a.yu}/${a.xu}` : ''}.`)
   }
 
   // ---- pointer
+  const stepOf = (ids) => (ids.some((id) => ['comp', 'wire'].includes(get(id)?.t)) ? 1 : 0.5)
+  // one undo step for a drag, and none when nothing changed
+  const commit = (before) => {
+    if (JSON.stringify(fig) === before) return
+    undo.push(before)
+    if (undo.length > 200) undo.shift()
+    redo.length = 0
+  }
+  const cancelOp = () => {
+    const before = op?.before
+    op = null
+    canvas.classList.remove('panning')
+    return before ? restore(before) : draw()
+  }
+  const hold = (o, ev) => {
+    op = { before: JSON.stringify(fig), at: [0, 0], px: [ev.clientX, ev.clientY], ...o }
+    canvas.setPointerCapture(ev.pointerId)
+  }
+  const holdHandle = (h, ev, more = {}) => hold({ kind: 'handle', h, id: sel, o: structuredClone(get(sel)), riders: Shape.riders(fig, sel), ...more }, ev)
+  const holdMove = (p, ev, more = {}) => {
+    const ids = Shape.movers(fig, sels)
+    const one = ids.length === 1 && get(ids[0]).t === 'body' ? get(ids[0]) : null
+    hold({ kind: 'move', ids, step: stepOf(ids), from: p, orig: new Map(ids.map((id) => [id, structuredClone(get(id))])), body: one?.id, sat: Boolean(one && Shape.seatOf(fig, one)), ...more }, ev)
+  }
+
   canvas.addEventListener('pointerdown', (ev) => {
+    if (op && op.kind !== 'poly') return
+    if (ev.button === 1) {
+      ev.preventDefault()
+      const poly = op
+      hold({ kind: 'pan', before: null, poly }, ev)
+      return canvas.classList.add('panning')
+    }
     if (ev.button !== 0) return
     canvas.focus()
     const p = toUnits(ev)
     const free = ev.altKey
-    const h = ev.target.closest?.('[data-handle]')?.dataset.handle
-    if (h && sel) {
-      snapshot()
-      op = { kind: 'handle', h, id: sel }
-      canvas.setPointerCapture(ev.pointerId)
-      return
-    }
+    const mod = ev.ctrlKey || ev.metaKey
+    // Ctrl: a box from anywhere; without a drag it adds the thing under the pointer to the selection, or takes it out
+    if (mod && op?.kind !== 'poly') return hold({ kind: 'box', p, toggle: itemAt(ev, p), keep: sels }, ev)
+    const h = op ? null : ev.target.closest?.('[data-handle]')?.dataset.handle
+    if (h && sel) return holdHandle(h, ev, { poly: POLY.has(tool) })
     if (tool === 'select') {
-      const id = itemAt(ev)
-      sel = id
-      if (id) {
-        snapshot()
-        op = { kind: 'move', id, from: snapPt(p), orig: JSON.stringify(get(id)) }
-        canvas.setPointerCapture(ev.pointerId)
+      const id = itemAt(ev, p)
+      if (id && ev.shiftKey) {
+        pick(...(sels.includes(id) ? sels.filter((x) => x !== id) : [...sels, id]))
+        draw()
+        return inspect()
       }
+      if (!id) return hold({ kind: 'box', p, keep: ev.shiftKey ? sels : [] }, ev)
+      const many = sels.length > 1 && sels.includes(id)
+      if (!many) pick(id)
+      const it = get(id)
+      // an arrow that starts from its body cannot move away from it: a drag turns it
+      if (sel && it.t === 'arrow' && it.from) holdHandle('turn', ev)
+      else holdMove(p, ev, { only: many ? id : null })
       draw()
       return inspect()
     }
     if (tool === 'arrow') {
       const b = nearBodyOrPoint(p)
       const s = b ? [b.x, b.y] : snapPt(p, 0.5, free)
-      snapshot()
+      const before = JSON.stringify(fig)
       const a = { t: 'arrow', id: newId('arrow'), ...(b ? { from: b.id } : {}), x: s[0], y: s[1], dir: 270, len: 0.01 }
       fig.items.push(a)
-      sel = a.id
-      op = { kind: 'arrow', id: a.id, s }
-      canvas.setPointerCapture(ev.pointerId)
+      pick(a.id)
+      holdHandle('tip', ev, { fresh: true, before })
       return draw()
     }
-    if (TWO_POINT.has(tool) || tool === 'circle') {
-      const step = F.COMPONENTS.includes(tool) ? 1 : 0.5
-      const s = snapPt(p, step, free)
-      snapshot()
-      const it = tool === 'circle'
-        ? { t: 'circle', id: newId('circle'), x: s[0], y: s[1], r: 0.2 }
-        : F.COMPONENTS.includes(tool)
-          ? { t: 'comp', id: newId('comp'), kind: tool, x1: s[0], y1: s[1], x2: s[0], y2: s[1] }
-          : { t: tool, id: newId(tool), x1: s[0], y1: s[1], x2: s[0], y2: s[1] }
+    if (TWO_POINT.has(tool)) {
+      const comp = F.COMPONENTS.includes(tool)
+      const s = snapPt(p, comp ? 1 : 0.5, free)
+      const before = JSON.stringify(fig)
+      const it = { t: comp ? 'comp' : tool, id: newId(comp ? 'comp' : tool), ...(comp ? { kind: tool } : {}), x1: s[0], y1: s[1], x2: s[0], y2: s[1] }
       fig.items.push(it)
-      sel = it.id
-      op = { kind: 'two', id: it.id, s, step }
-      canvas.setPointerCapture(ev.pointerId)
+      pick(it.id)
+      holdHandle('p2', ev, { fresh: true, before })
       return draw()
     }
-    if (POLY.has(tool)) {
-      const step = tool === 'wire' ? 1 : 0.5
-      const q = snapPt(p, step, free)
-      if (!op || op.kind !== 'poly') op = { kind: 'poly', t: tool, pts: [], step }
-      const last = op.pts.at(-1)
-      if (last && last[0] === q[0] && last[1] === q[1]) return finishPoly()
-      op.pts.push(q)
-      return draw()
-    }
+    if (POLY.has(tool)) return polyPoint(p, free)
+    const before = JSON.stringify(fig)
+    const had = fig.items.length
     place(p, ev)
+    if (tool === 'data' || fig.items.length === had) return
+    // still held down: a drag now gives the new thing its size, or its place
+    const ask = tool === 'text'
+    const grip = { incline: 'top', axes: 'ne', wave: 'len', circle: 'r' }[tool]
+    placed(ev)
+    undo.pop()
+    if (grip) holdHandle(grip, ev, { before })
+    else holdMove(p, ev, { before, ask })
+    draw()
   })
+  function polyPoint(p, free) {
+    const step = tool === 'wire' ? 1 : 0.5
+    const q = snapPt(p, step, free)
+    if (op?.kind !== 'poly') op = { kind: 'poly', t: tool, pts: [], step }
+    const last = op.pts.at(-1)
+    if (last && last[0] === q[0] && last[1] === q[1]) return finishPoly()
+    op.pts.push(q)
+    draw()
+  }
+
   canvas.addEventListener('pointermove', (ev) => {
+    if (!op) return
     const p = toUnits(ev)
     const free = ev.altKey
-    if (!op) return
     if (op.kind === 'poly') {
       op.hover = snapPt(p, op.step, free)
       return draw()
     }
-    const it = get(op.id)
-    if (!it) return
-    if (op.kind === 'arrow' || (op.kind === 'handle' && op.h === 'tip')) {
-      const s = F.arrowStart(it, new Map(fig.items.map((i) => [i.id, i])))
-      let dir = (Math.atan2(p[1] - s[1], p[0] - s[0]) * 180) / Math.PI
-      dir = free ? F.norm360(r2(dir)) : F.snapAngle(dir, fig)
-      let len = Math.hypot(p[0] - s[0], p[1] - s[1])
-      len = free ? r2(len) : Math.max(0.5, Math.round(len * 2) / 2)
-      Object.assign(it, { dir, len })
-    } else if (op.kind === 'two') {
-      const q = snapPt(p, op.step, free)
-      if (it.t === 'circle') it.r = Math.max(0.5, Math.round(Math.hypot(q[0] - it.x, q[1] - it.y) * 2) / 2)
-      else Object.assign(it, { x2: q[0], y2: q[1] })
-    } else if (op.kind === 'handle') {
-      const step = it.t === 'comp' || it.t === 'wire' ? 1 : 0.5
-      const q = snapPt(p, step, free)
-      if (op.h === 'p1') Object.assign(it, { x1: q[0], y1: q[1] })
-      else if (op.h === 'p2') Object.assign(it, { x2: q[0], y2: q[1] })
-      else if (op.h.startsWith('pt')) it.pts[Number(op.h.slice(2))] = q
+    if (op.kind === 'pan') {
+      pan(ev.clientX - op.px[0], ev.clientY - op.px[1])
+      op.px = [ev.clientX, ev.clientY]
+      return
+    }
+    // a click with an unsteady hand is not a drag
+    if (!op.moved && Math.hypot(ev.clientX - op.px[0], ev.clientY - op.px[1]) < 4) return
+    op.moved = true
+    op.at = p
+    if (op.kind === 'box') {
+      op.to = p
+      return draw()
+    }
+    if (op.kind === 'handle') {
+      const it = get(op.id)
+      op.note = Shape.dragHandle(fig, it, op.h, p, op.o, free)
+      Shape.reseat(fig, op.id, op.riders)
+      if (it.t === 'data') refit(it.axes)
     } else if (op.kind === 'move') {
-      const q = snapPt(p, it.t === 'comp' || it.t === 'wire' ? 1 : 0.5, free)
-      const dx = q[0] - op.from[0]
-      const dy = q[1] - op.from[1]
-      Object.assign(it, shifted(JSON.parse(op.orig), dx, dy))
+      const [dx, dy] = free ? [p[0] - op.from[0], p[1] - op.from[1]] : [p[0] - op.from[0], p[1] - op.from[1]].map((v) => Math.round(v / op.step) * op.step)
+      for (const id of op.ids) Object.assign(get(id), Shape.shifted(structuredClone(op.orig.get(id)), dx, dy))
+      if (op.body && !free) {
+        // a body dragged near a slope sits down on it, and stands straight again when it is taken off
+        const b = get(op.body)
+        const on = Object.assign(structuredClone(b), { x: op.orig.get(b.id).x + p[0] - op.from[0], y: op.orig.get(b.id).y + p[1] - op.from[1] })
+        if (Shape.seat(fig, on, 0.4)) Object.assign(b, on)
+        else if (op.sat) b.rot = 0
+      }
     }
     draw()
   })
-  const shifted = (o, dx, dy) => {
-    for (const k of ['x', 'x1', 'x2']) if (k in o) o[k] = r2(o[k] + dx)
-    for (const k of ['y', 'y1', 'y2']) if (k in o) o[k] = r2(o[k] + dy)
-    if (o.pts && o.t !== 'data') o.pts = o.pts.map((p) => [r2(p[0] + dx), r2(p[1] + dy)])
-    return o
-  }
-  canvas.addEventListener('pointerup', () => {
+
+  canvas.addEventListener('pointerup', (ev) => {
     if (!op || op.kind === 'poly') return
-    const it = get(op.id)
-    const kind = op.kind
+    const o = op
     op = null
-    if (it && kind === 'arrow') {
-      // a click without a drag: an arrow of length 2 straight down (the weight is the usual first force)
-      if (it.len < 0.4) Object.assign(it, { dir: 270, len: 2 })
-      fig = F.clean(fig) || fig
-      draw()
-      return inspect(true)
+    if (o.kind === 'pan') {
+      canvas.classList.remove('panning')
+      op = o.poly?.kind === 'poly' ? o.poly : null
+      return
     }
-    if (it && kind === 'two') {
-      if (it.t === 'circle' && it.r < 0.5) it.r = 2
-      if ('x1' in it && it.x1 === it.x2 && it.y1 === it.y2) it.x2 = r2(it.x1 + (it.t === 'comp' ? 2 : 4))
-      fig = F.clean(fig) || fig
+    if (o.kind === 'box') {
+      if (o.moved && o.to) pick(...o.keep, ...inBox(o.p, o.to))
+      else if (o.toggle) pick(...(o.keep.includes(o.toggle) ? o.keep.filter((x) => x !== o.toggle) : [...o.keep, o.toggle]))
+      else if (!ev.shiftKey) pick()
+      if (tool !== 'select') setTool('select')
       draw()
-      return inspect(it.t !== 'comp' || true)
+      return inspect()
+    }
+    // with the wire or the ray in hand, a click on an end starts the next one there
+    if (o.poly && !o.moved) return polyPoint(toUnits(ev), ev.altKey)
+    // a click, not a drag, on one of many: only that one from now on
+    if (o.only && !o.moved) pick(o.only)
+    const it = get(o.id)
+    if (o.fresh && it) {
+      if (it.t === 'arrow') {
+        // a click without a drag: straight down (the weight is the usual first force)
+        if (!o.moved) Object.assign(it, { dir: 270, len: Shape.START_LENGTH.arrow })
+      } else if (it.x1 === it.x2 && it.y1 === it.y2) it.x2 += Shape.START_LENGTH[it.t]
     }
     fig = F.clean(fig) || fig
+    commit(o.before)
     draw()
-    inspect()
+    inspect(o.ask || (o.fresh && it?.t === 'arrow'))
+    if (o.fresh) placed(ev)
   })
-  canvas.addEventListener('dblclick', () => op?.kind === 'poly' && finishPoly())
+  canvas.addEventListener('pointercancel', () => op && op.kind !== 'poly' && cancelOp())
+  // the middle button would start the browser's own scrolling, and Ctrl+click opens a menu on a Mac
+  canvas.addEventListener('mousedown', (ev) => ev.button === 1 && ev.preventDefault())
+  canvas.addEventListener('contextmenu', (ev) => ev.ctrlKey && ev.preventDefault())
+  // what lies (mostly) in the box from a to b
+  const inBox = (a, b) => {
+    const X = [a[0], b[0]].map((v) => PAD + v * F.UNIT).sort((m, n) => m - n)
+    const Y = [a[1], b[1]].map((v) => PAD + (fig.h - v) * F.UNIT).sort((m, n) => m - n)
+    return [...canvas.querySelectorAll('[data-id]')].filter((g) => {
+      const r = g.getBBox()
+      const [w, h] = [Math.max(1, r.width), Math.max(1, r.height)]
+      const part = Math.max(0, Math.min(X[1], r.x + w) - Math.max(X[0], r.x)) * Math.max(0, Math.min(Y[1], r.y + h) - Math.max(Y[0], r.y))
+      return part >= 0.6 * w * h
+    }).map((g) => g.dataset.id)
+  }
+  canvas.addEventListener('wheel', (ev) => {
+    ev.preventDefault()
+    const k = ev.deltaMode === 1 ? 32 : ev.deltaMode === 2 ? 400 : 1
+    // a pinch on a trackpad comes as small steps with Ctrl, a wheel as large ones
+    if (ev.ctrlKey || ev.metaKey) return zoomBy(Math.exp(-Math.max(-120, Math.min(120, ev.deltaY * k)) * (Math.abs(ev.deltaY) < 40 ? 0.01 : 0.0018)), ev)
+    pan(...(ev.shiftKey && !ev.deltaX ? [-ev.deltaY * k, 0] : [-ev.deltaX * k, -ev.deltaY * k]))
+  }, { passive: false })
+  canvas.addEventListener('dblclick', (ev) => {
+    if (op?.kind === 'poly') return finishPoly()
+    // a double click on a thing types its label
+    if (tool === 'select' && sel && itemAt({ target: under(ev, 0, 0), clientX: ev.clientX, clientY: ev.clientY }, toUnits(ev)) === sel) inspect(true)
+  })
   canvas.addEventListener('pointerleave', () => {
     if (op?.kind === 'poly') {
       op.hover = null
@@ -566,7 +704,7 @@ function mount(start, existing, title, done) {
     const o = op
     op = null
     if (!o || o.pts.length < 2) return draw()
-    add({ t: o.t, id: newId(o.t), pts: o.pts }, { label: o.t === 'ray' })
+    add({ t: o.t, id: newId(o.t), pts: o.pts }, { label: false })
   }
 
   // ---- keys
@@ -581,13 +719,15 @@ function mount(start, existing, title, done) {
       e.preventDefault()
       e.stopPropagation()
       if (inField) return canvas.focus()
+      if (op && op.kind !== 'poly') return cancelOp()
       if (op) {
         if (op.kind === 'poly' && op.pts.length >= 2) return finishPoly()
         op = null
         return draw()
       }
-      if (sel) {
-        sel = null
+      if (tool !== 'select') return setTool('select')
+      if (sels.length) {
+        pick()
         draw()
         return inspect()
       }
@@ -603,12 +743,19 @@ function mount(start, existing, title, done) {
       e.preventDefault()
       const ids = fig.items.map((i) => i.id)
       const k = ids.indexOf(sel)
-      sel = ids[(k + (e.shiftKey ? -1 : 1) + ids.length + (k < 0 && e.shiftKey ? 1 : 0)) % ids.length]
+      pick(ids[(k + (e.shiftKey ? -1 : 1) + ids.length + (k < 0 && e.shiftKey ? 1 : 0)) % ids.length])
       draw()
       inspect()
       return say(F.describe({ ...fig, items: [get(sel)] })[0] || '')
     }
+    // in the empty label field of a new arrow these are still about the drawing
+    const letter = e.key.toLowerCase()
+    if (mod && !e.altKey && !e.shiftKey && 'axcvd'.includes(letter) && (!inField || (letter !== 'v' && e.target.matches('input[data-k="label"]') && !e.target.value))) {
+      e.preventDefault()
+      return commands[letter]()
+    }
     if (inField) return
+    if (op && op.kind !== 'poly') return
     if (mod && (e.key === 'z' || e.key === 'Z')) {
       e.preventDefault()
       const from = e.shiftKey ? redo : undo
@@ -631,35 +778,33 @@ function mount(start, existing, title, done) {
       if (it) return inspect(true)
       return
     }
-    if ((e.key === 'Delete' || e.key === 'Backspace') && it) {
+    if ((e.key === 'Delete' || e.key === 'Backspace') && sels.length) {
       e.preventDefault()
-      return remove(it.id)
+      return remove(sels)
     }
-    if (it && e.key.startsWith('Arrow')) {
+    if (sels.length && e.key.startsWith('Arrow')) {
       e.preventDefault()
-      const step = e.shiftKey ? 0.1 : it.t === 'comp' || it.t === 'wire' ? 1 : 0.5
+      if (it?.t === 'arrow' && it.from) return say('This arrow starts from its body: move the body, or turn the arrow with [ and ].')
+      const ids = Shape.movers(fig, sels)
+      const step = e.shiftKey ? 0.1 : stepOf(ids)
       const [dx, dy] = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[e.key]
       snapshot()
-      if (it.t === 'arrow' && it.from) return say('This arrow starts from its body: move the body, or turn the arrow with [ and ].')
-      Object.assign(it, shifted(structuredClone(it), dx, dy))
+      for (const id of ids) Shape.shifted(get(id), dx, dy)
       return draw()
     }
-    if (it?.t === 'arrow' && (e.key === '[' || e.key === ']')) {
+    if (it && ('[]+=-−'.includes(e.key))) {
       e.preventDefault()
-      snapshot()
-      const list = F.snapAngles(fig)
-      const cur = F.norm360(it.dir)
-      it.dir = e.key === ']' ? list.find((a) => a > cur + 0.01) ?? list[0] : [...list].reverse().find((a) => a < cur - 0.01) ?? list.at(-1)
+      const before = JSON.stringify(fig)
+      const held = Shape.riders(fig, it.id)
+      const on = it.t === 'body' && Shape.seatOf(fig, it)
+      const turning = e.key === '[' || e.key === ']'
+      if (!(turning ? Shape.turn(fig, it, e.key === ']' ? 1 : -1) : Shape.grow(it, '-−'.includes(e.key) ? -1 : 1))) return
+      Shape.reseat(fig, it.id, held)
+      if (on && !turning) Shape.seat(fig, it)
+      commit(before)
       draw()
       inspect()
-      return say(`${it.label || 'Arrow'}: ${it.dir}°`)
-    }
-    if (it?.t === 'arrow' && (e.key === '+' || e.key === '=' || e.key === '-' || e.key === '−')) {
-      e.preventDefault()
-      snapshot()
-      it.len = Math.max(0.5, r2(it.len + (e.key === '-' || e.key === '−' ? -0.5 : 0.5)))
-      draw()
-      return inspect()
+      return it.t === 'arrow' && turning && say(`${it.label || 'Arrow'}: ${it.dir}°`)
     }
     if (e.key.length === 1 && !e.altKey) {
       const t = TOOLS.find((x) => x[1] === e.key.toLowerCase())
@@ -669,14 +814,65 @@ function mount(start, existing, title, done) {
       }
     }
   })
-  function remove(id) {
+  function remove(ids) {
     snapshot()
     // an arrow that starts from the body goes with it; data and its fitted line go with their axes
-    fig.items = fig.items.filter((i) => i.id !== id && i.from !== id && i.axes !== id)
-    sel = null
+    const gone = new Set(ids)
+    fig.items = fig.items.filter((i) => !gone.has(i.id) && !gone.has(i.from) && !gone.has(i.axes))
+    pick()
     fig = F.clean(fig) || { ...fig, items: [] }
     draw()
     inspect()
+    canvas.focus()
+  }
+
+  // ---- Ctrl+A, C, X, V, D
+  const commands = {
+    a() {
+      canvas.focus()
+      setTool('select')
+      pick(...fig.items.map((i) => i.id))
+      draw()
+      inspect()
+    },
+    c() {
+      if (!sels.length) return
+      const ids = new Set(sels)
+      clip = { times: 0, items: structuredClone(fig.items.filter((i) => ids.has(i.id) || ids.has(i.from) || ids.has(i.axes))) }
+    },
+    x() {
+      if (!sels.length) return
+      commands.c()
+      clip.times = -1 // what was cut comes back where it was
+      remove(sels)
+    },
+    v() {
+      if (!clip) return
+      const off = ++clip.times
+      const names = new Map(clip.items.map((i) => [i.id, newId(i.t)]))
+      const copies = structuredClone(clip.items).map((i) => {
+        i.id = names.get(i.id)
+        // an arrow copied without its body starts where the body is
+        if (i.from && names.has(i.from)) i.from = names.get(i.from)
+        for (const k of ['axes', 'data']) if (names.has(i[k])) i[k] = names.get(i[k])
+        return Shape.shifted(i, off, -off)
+      })
+      snapshot()
+      const all = [...fig.items, ...copies]
+      if (all.length > F.MAX_ITEMS) return say('The figure is full.')
+      fig.items = all
+      fig = F.clean(fig) || fig
+      setTool('select')
+      pick(...copies.map((i) => i.id).filter(get))
+      draw()
+      inspect()
+    },
+    d() {
+      const kept = clip
+      commands.c()
+      if (sels.length) commands.v()
+      clip = kept
+    },
   }
 
   // ---- buttons
@@ -686,7 +882,10 @@ function mount(start, existing, title, done) {
     const a = e.target.closest('[data-fig]')?.dataset.fig
     if (a === 'cancel') return finish(false)
     if (a === 'done') return finish(true)
-    if (a === 'delete' && sel) return remove(sel)
+    if (a === 'delete' && sels.length) return remove(sels)
+    if (a === 'copies') return commands.d()
+    if (a === 'in' || a === 'out') return zoomBy(a === 'in' ? 1.25 : 0.8)
+    if (a === 'fitview') return wholeView(), draw()
     if (a === 'fit') return fitLine()
     const s = e.target.closest('[data-starter]')
     if (s) {
@@ -694,7 +893,8 @@ function mount(start, existing, title, done) {
       snapshot()
       fig = F.clean(st.fig) || { v: 1, w: 16, h: 10, items: [] }
       n = fig.items.length
-      setTool(st.id === 'circuit' ? 'wire' : st.id === 'graph' ? 'data' : st.id === 'rays' ? 'ray' : st.id === 'blank' ? 'select' : 'arrow')
+      setTool(st.id === 'graph' ? 'data' : st.id === 'rays' ? 'ray' : 'select')
+      if (!view.mine) wholeView(), draw()
       canvas.focus()
     }
   })
@@ -703,10 +903,28 @@ function mount(start, existing, title, done) {
   })
   $('.fig-starters').innerHTML = `<p>Start from</p>${STARTERS.map((s) => `<button type="button" class="btn small" data-starter="${s.id}">${esc(s.name)}</button>`).join('')}`
 
+  // what was drawn past the page's edge is not cut off: the page grows to hold it
+  function roomForAll() {
+    const u = F.UNIT
+    const [W, H] = pageSize()
+    const over = [0, 0, 0, 0] // left, bottom, right, top, in whole units
+    for (const g of canvas.querySelectorAll('[data-id]')) {
+      const b = g.getBBox()
+      if (!b.width && !b.height) continue
+      ;[-b.x, b.y + b.height - H, b.x + b.width - W, -b.y].forEach((v, k) => v > 2 && (over[k] = Math.max(over[k], Math.ceil(v / u))))
+    }
+    if (!over.some(Boolean)) return
+    for (const it of fig.items) Shape.shifted(it, over[0], over[1])
+    fig.w = Math.min(60, fig.w + over[0] + over[2])
+    fig.h = Math.min(40, fig.h + over[1] + over[3])
+  }
+
   function finish(save) {
     if (op?.kind === 'poly' && op.pts.length >= 2) finishPoly()
+    if (save) roomForAll()
     const out = save ? F.clean(fig) : null
     if (save && !out) return say('The figure is empty: draw something first, or Cancel.')
+    sized.disconnect()
     root.classList.add('closing')
     document.documentElement.classList.remove('fig-open')
     setTimeout(() => root.remove(), 160)
@@ -714,9 +932,15 @@ function mount(start, existing, title, done) {
     done(out)
   }
 
-  setTool(fig.items.some((i) => i.t === 'comp') ? 'wire' : 'select')
+  setTool('select')
   inspect()
+  wholeView()
   draw()
+  const sized = new ResizeObserver(() => {
+    if (!view.mine) wholeView()
+    draw()
+  })
+  sized.observe(canvas)
   requestAnimationFrame(() => ((fig.items.length || existing ? canvas : root.querySelector('[data-starter]'))?.focus()))
   return { root }
 }

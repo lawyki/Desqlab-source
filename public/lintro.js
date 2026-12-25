@@ -277,6 +277,7 @@ export function open(id, { title, look, esc, skip = 'Skip, show the lobby' }) {
     close()
   })
   el.addEventListener('keydown', (e) => {
+    if (e.target.closest('.palette')) return // ⌘K opened over it (palette.js)
     e.stopPropagation() // the app's own shortcuts wait
     if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') q('.lx-next').click()
     else if (e.key === 'ArrowRight' && i < last) show(i + 1)

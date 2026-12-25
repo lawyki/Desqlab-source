@@ -11,6 +11,7 @@
 // The picture is coloured in vizui.js from these numbers, so the same numbers serve both themes and the PNG.
 
 import * as C from './cplx.js'
+import { plainSquare, wholePower } from './deep.js'
 
 // how the point of the picture enters the iteration
 export const KINDS = ['c', 'z0', 'newton']
@@ -27,6 +28,8 @@ export const TEMPLATES = [
 
 const ESCAPE = 1e3 // a point is gone once |z| passes this
 const NEWTON_TOL = 1e-6
+// an orbit that comes back this close to where it was goes round for ever: no need to take the rest of its steps
+const SAME = 1e-13
 
 // the highest whole power of z in a step (polynomial-like steps escape at that rate); 2 when it can't be told
 export function degreeOf(tree) {
@@ -60,7 +63,7 @@ export function cleanStep(src) {
 export function readStep(src, { c = true } = {}) {
   const tree = C.parse(cleanStep(src), { c })
   if (!C.usesZ(tree)) throw new C.FormulaError('The step needs $z$ in it, for example $z^2 + c$.', 0)
-  return { tree, fn: C.compile(tree), degree: degreeOf(tree) }
+  return { tree, fn: C.compile(tree), degree: growsFast(tree) ? FAST : degreeOf(tree) }
 }
 // a single complex number (c, or z₀), in words or LaTeX: "-0,8 + 0,156i"
 export function readNumber(src) {
@@ -71,14 +74,16 @@ export function readNumber(src) {
   return v
 }
 
-// is the step z^2 + c exactly (or z^2 + a number)? then a direct loop is many times faster than the general one
-function plainQuadratic(tree) {
-  if (!tree || tree.t !== 'add') return null
-  const sq = (n) => n.t === 'pow' && n.a.t === 'z' && n.b.t === 'num' && n.b.v === 2
-  if (sq(tree.a) && tree.b.t === 'c') return { c: true }
-  if (sq(tree.b) && tree.a.t === 'c') return { c: true }
-  return null
+// does the step grow like e^z somewhere (e^z, sin z, 2^z …)? Then a point can go from near to very far in one step,
+// and the logarithm of where it lands is anything up to ESCAPE: spreading one count over just that keeps the
+// colours from jumping
+export function growsFast(tree) {
+  if (!tree) return false
+  if (tree.t === 'fn' && ['exp', 'sin', 'cos', 'sinh', 'cosh'].includes(tree.name) && C.usesZ(tree.a)) return true
+  if (tree.t === 'pow' && wholePower(tree.b) == null && C.usesZ(tree.b)) return true
+  return growsFast(tree.a) || growsFast(tree.b)
 }
+const FAST = ESCAPE / Math.log(ESCAPE)
 
 // A spec: { kind, fn, tree, degree, c: [re, im], z0: [re, im], max }
 // The smooth escape count of each point of a W-wide square view (half-width view.r) from pixel row y0, rows rows.
@@ -91,7 +96,7 @@ export function escapeRows(spec, view, W, y0, rows, out, buf = {}) {
   const lnD = Math.log(spec.degree)
   const lnE = Math.log(ESCAPE)
   // the fast loop: z^2 + c
-  if (plainQuadratic(spec.tree)) {
+  if (plainSquare(spec.tree)) {
     for (let j = 0; j < rows; j++) {
       const py = view.cy + view.r - (y0 + j + 0.5) * step
       for (let i = 0; i < W; i++) {
@@ -110,12 +115,21 @@ export function escapeRows(spec, view, W, y0, rows, out, buf = {}) {
         }
         let k = 0
         let m2 = zr * zr + zi * zi
+        let sr = zr
+        let si = zi
+        let mark = 16
         while (k < max && m2 < ESCAPE * ESCAPE) {
           const t = zr * zr - zi * zi + cr
           zi = 2 * zr * zi + ci
           zr = t
           m2 = zr * zr + zi * zi
           k++
+          if (Math.abs(zr - sr) + Math.abs(zi - si) < SAME) break
+          if (k === mark) {
+            sr = zr
+            si = zi
+            mark *= 2
+          }
         }
         out[j * W + i] = m2 < ESCAPE * ESCAPE ? -1 : k + 1 - Math.log(Math.log(m2) / 2 / lnE) / lnD
       }
@@ -125,9 +139,9 @@ export function escapeRows(spec, view, W, y0, rows, out, buf = {}) {
   // the general loop: every live point steps together, a row of the tree at a time; the gone ones drop out
   if (!buf.esc || buf.esc.zr.length < n) {
     buf.esc = { idx: new Int32Array(n) }
-    for (const k of ['zr', 'zi', 'cr', 'ci', 'nr', 'ni']) buf.esc[k] = new Float64Array(n)
+    for (const k of ['zr', 'zi', 'cr', 'ci', 'nr', 'ni', 'sr', 'si']) buf.esc[k] = new Float64Array(n)
   }
-  const { zr, zi, cr, ci, nr, ni, idx } = buf.esc
+  const { zr, zi, cr, ci, nr, ni, sr, si, idx } = buf.esc
   let live = 0
   for (let j = 0; j < rows; j++) {
     const py = view.cy + view.r - (y0 + j + 0.5) * step
@@ -149,17 +163,26 @@ export function escapeRows(spec, view, W, y0, rows, out, buf = {}) {
       out[o] = -1
     }
   }
-  for (let k = 0; k < max && live > 0; k++) {
+  sr.set(zr.subarray(0, live))
+  si.set(zi.subarray(0, live))
+  for (let k = 0, mark = 8; k < max && live > 0; k++) {
+    const save = k === mark
+    if (save) mark *= 2
     spec.fn.many2(zr.subarray(0, live), zi.subarray(0, live), cr.subarray(0, live), ci.subarray(0, live), live, nr, ni)
     let keep = 0
     for (let q = 0; q < live; q++) {
       const a = nr[q], b = ni[q]
       const m2 = a * a + b * b
       if (!(m2 < ESCAPE * ESCAPE)) {
-        // gone (or no value: NaN counts as gone at once)
-        out[idx[q]] = Number.isFinite(m2) ? Math.max(0, k + 2 - Math.log(Math.log(m2) / 2 / lnE) / lnD) : k + 1
+        // gone (or no value: that counts as gone at once). Too large to be squared: its logarithm from the numbers
+        // themselves, up to where they end
+        const l = Number.isFinite(m2) ? Math.log(m2) / 2 : Math.min(709, Math.log(Math.max(Math.abs(a), Math.abs(b))))
+        out[idx[q]] = l > 0 ? Math.max(0, k + 2 - Math.log(l / lnE) / lnD) : k + 1
         continue
       }
+      if (Math.abs(a - sr[q]) + Math.abs(b - si[q]) < SAME) continue // stays: out is −1 already
+      sr[keep] = save ? a : sr[q]
+      si[keep] = save ? b : si[q]
       zr[keep] = a
       zi[keep] = b
       cr[keep] = cr[q]

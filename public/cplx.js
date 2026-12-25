@@ -780,6 +780,18 @@ function buildPlain(n, N, input, cin, env) {
           I[j] = pi
         }
       }
+    } else if (a.k && a.k[1] === 0 && a.k[0] > 0) {
+      // e^z, 2^z: the logarithm of the base is known
+      const l = Math.log(a.k[0])
+      out.run = (m) => {
+        b.run(m)
+        const br = b.re, bi = b.im
+        for (let j = 0; j < m; j++) {
+          const s = Math.exp(l * br[j]), y = l * bi[j]
+          R[j] = s * Math.cos(y)
+          I[j] = s * Math.sin(y)
+        }
+      }
     } else {
       // a^b = e^(b Log a), with the principal logarithm; 0^b is 0 when Re b > 0
       out.run = (m) => {

@@ -340,6 +340,41 @@
 .viz-read dd[data-rich] { display: block; }
 .it-kind button { justify-content: center; }
 
+/* ---- a deep zoom: how far in, and Full screen (iterui.js): the picture fills the window, the form floats over it as
+   a panel that can be dragged away or folded up */
+.it-times { align-self: center; padding: 0 8px 0 10px; font-size: var(--fs-md); color: var(--ink); white-space: nowrap; }
+.it-times[hidden], .viz-zoom button[hidden] { display: none; }
+.viz-zoom button[data-z='full'] { display: grid; place-items: center; }
+.viz-zoom button[data-z='full'][hidden] { display: none; }
+.viz-zoom button[data-z='full'][aria-pressed='false'] .in, .viz-zoom button[data-z='full'][aria-pressed='true'] .out { display: none; }
+.it-bar { display: none; }
+.it-full { position: fixed; inset: 0; z-index: 49; overflow: hidden; background: #f6f8fb; animation: viz-menu 200ms var(--ease) both; }
+.it-full[data-look='night'] { background: #000; }
+.it-full .viz-iter { display: block; position: absolute; inset: 0; }
+.it-full .viz-iter > * { animation: none; }
+.it-full .viz-iter .viz-fig { position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto; border-radius: 0; box-shadow: none; }
+.it-full .viz-fig canvas { left: 0; top: 0; width: 100%; height: 100%; border-radius: 0; }
+.it-full .it-busy { left: 0; right: 0; top: 0; }
+.it-full .viz-zoom { right: calc(16px + env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom)); }
+.it-full .it-side { position: absolute; left: 16px; top: 16px; width: 348px; min-width: 0; max-width: calc(100% - 24px); max-height: calc(100% - 32px); box-sizing: border-box; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 0 16px 16px; background: var(--panel); border-radius: var(--r-pop); box-shadow: var(--sh-pop); }
+.it-full .it-side > * { flex: none; }
+.it-full .it-bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; margin: 0 -16px -8px; padding: 6px 8px 6px 16px; background: var(--panel); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.it-full .it-bar:active { cursor: grabbing; }
+.it-grip { width: 36px; height: 12px; background: radial-gradient(circle, color-mix(in srgb, var(--ink) 34%, transparent) 1.3px, transparent 1.7px) 0 0 / 6px 6px; }
+.it-fold { min-height: 32px; padding: 0 10px; font: inherit; font-size: var(--fs-sm); font-weight: 600; color: var(--ink-2); background: transparent; border: 0; border-radius: var(--r-ctl); cursor: pointer; }
+@media (hover: hover) { .it-fold:hover { background: var(--hover); } }
+.it-fold:focus-visible { box-shadow: var(--ring); outline: none; }
+.it-full .it-side.folded { width: auto; padding-bottom: 0; }
+.it-full .it-side.folded > :not(.it-bar) { display: none; }
+.it-full .it-side.folded .it-bar { margin-bottom: 0; gap: 12px; }
+.it-full .viz-intro { display: none; }
+@media (pointer: coarse) { .it-fold { min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .it-full { animation: none; } }
+.it-full .it-read { grid-template-columns: 58px minmax(0, 1fr); }
+/* far in the numbers are long: they go on a second line rather than out of the panel */
+.it-read dd[data-r='pt'] .mx { line-height: 1.25; white-space: normal; overflow-wrap: normal; }
+.it-read dd[data-r='pt'] .mx > span { display: inline-block; }
+
 /* ---- Advanced: other examples in place of the first ones, and more keys in the same row */
 .viz-adv[hidden] { display: none; }
 .viz-formula:not(.adv) .more, .viz-formula.adv .viz-chip[data-ex]:not(.more) { display: none; }

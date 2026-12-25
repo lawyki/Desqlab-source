@@ -665,7 +665,8 @@ export function fitCanvas(canvas, cap = 2.4e6, least = 1) {
 // A view { cx, cy, r } glides to the zoom asked for instead of jumping: the half-width moves in equal ratios
 // (each frame a share of the way that is the same at every scale), and the point that was under the pointer stays
 // under it the whole way. Wheel steps that come while it moves add up. frame() draws a quick picture of each
-// step; settle() asks for the sharp one at the end. aspect: width / height of the view's box.
+// step; settle() asks for the sharp one at the end. aspect: width / height of the view's box. lo: how far in, a number
+// or a function that tells.
 export function glider({ get, set, frame, settle, lo = 1e-6, hi = 1e6 }) {
   let tgt = null
   let raf = 0
@@ -698,7 +699,7 @@ export function glider({ get, set, frame, settle, lo = 1e-6, hi = 1e6 }) {
       const v = get()
       const fx = at ? at.x : 0.5
       const fy = at ? at.y : 0.5
-      const r = clamp((tgt ? tgt.r : v.r) * factor, lo, hi)
+      const r = clamp((tgt ? tgt.r : v.r) * factor, typeof lo === 'function' ? lo() : lo, hi)
       tgt = { r, ax: v.cx + (fx - 0.5) * 2 * v.r * aspect, ay: v.cy - (fy - 0.5) * 2 * v.r, fx, fy, aspect }
       if (reduce()) {
         set(place(r))
@@ -749,6 +750,12 @@ export function glider({ get, set, frame, settle, lo = 1e-6, hi = 1e6 }) {
       last = 0
     },
     busy: () => Boolean(tgt),
+    // where it is going: the half-width, and the point that stays in its place
+    target: () => tgt && { r: tgt.r, x: tgt.ax, y: tgt.ay },
+    // the zero of the coordinates has moved
+    shift(dx, dy) {
+      if (tgt) tgt = { ...tgt, ax: tgt.ax + dx, ay: tgt.ay + dy }
+    },
   }
 }
 

@@ -760,7 +760,8 @@ app.post('/api/tasks/:id/check', async (req, res) => {
     const check = { at: new Date().toISOString(), items, results: out.results || [] }
     const target = part ? (fresh.parts || []).find((p) => p.id === part.id) : fresh
     if (target) target.lastCheck = check
-    ;(await learningLib).markHelp(fresh, 'steps', check.at) // Check steps before the first try is help
+    // Check steps before the first try is help, the check that Grade makes is not
+    if (req.body.auto !== true) (await learningLib).markHelp(fresh, 'steps', check.at)
     writeTask(fresh)
     res.json(check)
   } catch (e) {
@@ -1005,9 +1006,21 @@ app.post('/api/tutor', async (req, res) => {
   res.end()
 })
 
+// the grading that runs was started by mistake: its result is not kept
+app.post('/api/tasks/:id/grade/stop', async (req, res) => {
+  try {
+    const { callOff } = await setsLib
+    const task = readTask(req.params.id)
+    const stopped = callOff(task, req.body?.run)
+    if (stopped) writeTask(task)
+    res.json({ stopped })
+  } catch (e) {
+    res.status(404).json({ error: String(e.message || e) })
+  }
+})
 app.post('/api/tasks/:id/grade', async (req, res) => {
   try {
-    const { gradeParts, recordGrading, effectiveMode, gradingWaits, GRADING_WAITS, taskLeanSummary } = await setsLib
+    const { gradeParts, recordGrading, wasCalledOff, effectiveMode, gradingWaits, GRADING_WAITS, taskLeanSummary } = await setsLib
     const task = readTask(req.params.id)
     const set = task.setId ? readSet(task.setId) : null
     if (gradingWaits(set)) return res.status(403).json({ error: GRADING_WAITS })
@@ -1027,7 +1040,11 @@ app.post('/api/tasks/:id/grade', async (req, res) => {
     })
     // read again: the task may have been saved while Claude was grading
     const fresh = readTask(req.params.id)
-    const entry = recordGrading(fresh, { model: result.model, usage: result.usage, result: result.grade, lang, version }, set, undefined, task)
+    if (wasCalledOff(fresh, req.body.run)) {
+      writeTask(fresh)
+      return res.json({ stopped: true })
+    }
+    const entry = recordGrading(fresh, { model: result.model, usage: result.usage, result: result.grade, lang, version, run: req.body.run }, set, undefined, task)
     writeTask(fresh)
     res.json({
       ...entry,

@@ -182,6 +182,7 @@ const FIRST_VIEW = `FIRST VIEW ("first", "slip", and "gap" in the criteria). The
 - first.think: the way of thinking an experienced solver would use to look again: how to read the own lines, what kind of claim this is, whom to convince. For example, for a claim tested only with examples: "A claim about every number is a big promise. Read your lines like someone who doubts them and may pick any number they like. Where could they still say 'not yet'?" It must not contain the missing idea, a formula or the name of a method.
 - gap: the kind of gap ("Said, but not why."), not its content.
 - A criterion that earned less than half its points is hidden from the student, so do not refer to it anywhere in these fields.
+- A part whose answer is "(empty)" was not answered. That is not a missing or wrong idea: it gets 0 points, its comment says only that nothing was answered there, and first.kind, first.line, first.think and quality are about the parts that have an answer.
 - slip: point at the place and say what kind of thing happened there, not what it should be.`
 
 const WAYS = `WAYS. Any complete and correct method is worth full points, also one that the marking guidelines do not mention: map it to the same items. The method, its length and its elegance never change the points, only quality and improvements may.
@@ -482,6 +483,8 @@ export function withFigureSteps(grade, steps, parts) {
   return grade
 }
 
+const blank = (items) => !(items || []).some((i) => i.kind !== 'br' && (i.kind !== 'text' || String(i.value || '').trim()))
+
 // whole points within the maximum; with parts, each part within its own maximum and points = their sum
 function normalise(grade, maxPoints, parts) {
   const clamp = (v, max) => Math.max(0, Math.min(max, Math.round(Number(v) || 0)))
@@ -490,7 +493,7 @@ function normalise(grade, maxPoints, parts) {
     grade.parts = parts.map((p, i) => {
       const g = given.find((x) => String(x?.label).replace(/\)$/, '').trim() === String(p.label)) || given[i] || {}
       const max = Number(p.maxPoints) || 0
-      return { label: p.label, points: clamp(g.points, max), max_points: max, comments: typeof g.comments === 'string' ? g.comments : '', ...(typeof g.gap === 'string' && g.gap ? { gap: g.gap } : {}) }
+      return { label: p.label, points: clamp(g.points, max), max_points: max, comments: typeof g.comments === 'string' ? g.comments : '', ...(typeof g.gap === 'string' && g.gap ? { gap: g.gap } : {}), ...(blank(p.items) ? { empty: true } : {}) }
     })
     grade.points = grade.parts.reduce((a, p) => a + p.points, 0)
   } else {
@@ -538,7 +541,7 @@ export function mockGrade(maxPoints, parts, language, context) {
   if (parts) {
     return {
       ...mockGrade(maxPoints, null, '', context),
-      parts: parts.map((p, i) => ({ label: p.label, points: Math.max(0, (Number(p.maxPoints) || 0) - (i === 0 ? 0 : 1)), max_points: Number(p.maxPoints) || 0, comments: i === 0 ? 'Correct and justified.' : 'One step lacks justification.' })),
+      parts: parts.map((p, i) => ({ label: p.label, points: blank(p.items) ? 0 : Math.max(0, (Number(p.maxPoints) || 0) - (i === 0 ? 0 : 1)), max_points: Number(p.maxPoints) || 0, comments: i === 0 ? 'Correct and justified.' : 'One step lacks justification.' })),
     }
   }
   return {

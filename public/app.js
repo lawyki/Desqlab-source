@@ -432,9 +432,11 @@ const remoteStore = {
   update: (id, body) => api('PUT', `/api/tasks/${id}`, body, false, { wait: saveWait() }),
   repair: (id, body) => api('PUT', `/api/tasks/${id}?via=repair`, body),
   remove: (id) => api('DELETE', `/api/tasks/${id}`),
-  check: (id, items, partId) => api('POST', `/api/tasks/${id}/check`, { items, partId }),
+  // auto: the check that Grade makes for the grader by itself (not help, unlike Check steps)
+  check: (id, items, partId, auto) => api('POST', `/api/tasks/${id}/check`, { items, partId, ...(auto ? { auto: true } : {}) }),
   // extra: { parts: [{ id, items, promptItems }], lang }
   grade: (id, items, promptItems, extra = {}) => api('POST', `/api/tasks/${id}/grade`, { items, promptItems, ...extra }),
+  stopGrade: (id, run) => api('POST', `/api/tasks/${id}/grade/stop`, { run }), // called off: its result is not kept
   titles: (ids) => api('POST', '/api/titles', { ids }),
   translate: (id, from, partId) => api('POST', `/api/tasks/${id}/translate`, { from, partId }),
   // Lean (part C): body { action: statement | approve | run, partId, ... } -> { lean }
@@ -757,7 +759,7 @@ const browserStore = {
     for (const tid of removed) await setLocalSetId(tid, id, null)
     return next
   },
-  async check(id, items, partId) {
+  async check(id, items, partId, auto) {
     const t0 = await browserStore.get(id)
     const set0 = t0.setId ? await idb.get('sets', t0.setId) : null
     if (Sets.checksLocked(t0, set0)) throw new Error('Scored task: step checks open after the official grading.')
@@ -767,10 +769,11 @@ const browserStore = {
       const part = partId ? (t.parts || []).find((p) => p.id === partId) : null
       if (part) part.lastCheck = check
       else t.lastCheck = check
-      Learning.markHelp(t, 'steps', check.at) // Check steps before the first try is help
+      if (!auto) Learning.markHelp(t, 'steps', check.at) // Check steps before the first try is help
     })
     return check
   },
+  stopGrade: async (id, run) => void calledOff.add(run),
   async grade(id, items, promptItems, extra = {}) {
     const t0 = await browserStore.get(id)
     const set = t0.setId ? await idb.get('sets', t0.setId) : null
@@ -795,6 +798,8 @@ const browserStore = {
       items, promptItems, lang: extra.lang, context: extra.context,
       parts: parts?.map((p) => ({ items: p.items, promptItems: p.promptItems })),
     })
+    if (typeof r.freeLeft === 'number') $('#model-line').textContent = quotaLine(r.freeLeft)
+    if (calledOff.delete(extra.run)) return { stopped: true }
     let entry
     const t = await idb.change('tasks', id, (t) => {
       if (checkHere) {
@@ -806,9 +811,6 @@ const browserStore = {
     entry.after = {
       officialGrade: t.officialGrade || null, firstTry: t.firstTry || null, mode: Sets.effectiveMode(t, set), lastCheck: t.lastCheck || null,
       partChecks: (t.parts || []).map((p) => ({ id: p.id, lastCheck: p.lastCheck || null })),
-    }
-    if (typeof r.freeLeft === 'number') {
-      $('#model-line').textContent = quotaLine(r.freeLeft)
     }
     return entry
   },
@@ -1040,12 +1042,16 @@ function redrawTasks() {
     renderTaskHead()
     updateCheckButtons()
   }
+  redrawPage()
+  if (drive.sync) renderDrive() // the conflict count comes from the task list
+}
+// the page that is open, when it counts the tasks that are done
+function redrawPage() {
   if (state.setView) renderSetView()
   if (state.lobbyView) renderLobbyView()
   else if (state.view === 'empty') renderHome()
   else if (state.lobbiesView) renderLobbies()
   else if (state.examsView) renderExams()
-  if (drive.sync) renderDrive() // the conflict count comes from the task list
 }
 
 // ---- a task's title in the language of the page (public/titles.js)
@@ -3986,14 +3992,18 @@ async function gradeContext(t) {
 }
 // Grades the saved answer: the server (or this browser's notebook) refuses items that are not the stored answer's,
 // so a save still on its way is waited for and the grading asked once more.
-async function gradeSaved(id, req, t) {
+async function gradeSaved(id, req, t, run) {
   req.extra.context = await gradeContext(t)
   await withFigurePictures(req)
+  if (run.stopped) return { stopped: true }
+  run.sent = true
+  req.extra.run = run.id
   try {
     return await store.grade(id, req.items, req.promptItems, req.extra)
   } catch (e) {
     if (e.code !== 'answer-not-saved') throw e
     await flushSave()
+    if (run.stopped) return { stopped: true }
     return store.grade(id, req.items, req.promptItems, req.extra)
   }
 }
@@ -4001,7 +4011,7 @@ async function gradeStored(t, set) {
   // the grader gets a step check: while checks are held the cloud and the browser notebook make it themselves
   if (!(Sets.checksLocked(t, set) && (isCloud() || store === browserStore))) {
     const lists = t.parts?.length ? t.parts.map((p) => [extractItems(p.answerHtml), p.id]) : [[extractItems(t.answerHtml)]]
-    for (const [items, partId] of lists) if (items.some((i) => i.kind === 'math')) await store.check(t.id, items, partId)
+    for (const [items, partId] of lists) if (items.some((i) => i.kind === 'math')) await store.check(t.id, items, partId, true)
   }
   const { items, promptItems, extra } = await withFigurePictures(gradeRequest(t))
   extra.context = await gradeContext(t)
@@ -5934,7 +5944,8 @@ const hasAnswer = (html) => Boolean(String(html || '').replace(/<br\s*\/?>|&nbsp
 // Step checks and gradings that are running, by task id. Each keeps going when another task is opened, and its result
 // goes to the task it was started for: shown if that task is open, in its sidebar row in any case ("Grading…" meanwhile).
 const checkingNow = new Map() // task id -> number of checks running
-const gradingNow = new Map() // task id -> { title, stage, at }
+const gradingNow = new Map() // task id -> { title, stage, at, and for one task: id, back (what to go back to), sent, stopped }
+const calledOff = new Set() // gradings of this browser's notebook that were stopped, by run id
 // the open copy of a task, if it is open now (closing a task and opening it again gives a new copy)
 const openCopy = (id) => (state.current?.id === id ? state.current : null)
 const taskShown = (id) => Boolean(openCopy(id)) && !$('#editor-view').classList.contains('hidden')
@@ -5948,7 +5959,7 @@ function checkJob(only) {
     lists: parts ? parts.map((p) => ({ partId: p.id, items: extractItems(p.answerHtml) })) : [{ partId: null, items: extractItems(state.answerHtml) }],
   }
 }
-async function checkTask({ t, inParts, lists }, { quiet } = {}) {
+async function checkTask({ t, inParts, lists }, { quiet, auto } = {}) {
   const id = t.id
   const todo = lists.filter((x) => x.items.some((i) => i.kind === 'math'))
   if (!todo.length) {
@@ -5965,7 +5976,7 @@ async function checkTask({ t, inParts, lists }, { quiet } = {}) {
   try {
     const checks = []
     for (const { partId, items } of todo) {
-      const check = await store.check(id, items, partId || undefined)
+      const check = await store.check(id, items, partId || undefined, auto)
       checks.push(check)
       const open = openCopy(id)
       if (open && partId) {
@@ -6101,7 +6112,7 @@ function renderScoreLine() {
   // "Move on" is always there: it marks the task done with the grade it has (no question) and opens what comes next
   const next = moveTarget(t)
   const move = done && !next ? '' : `<button type="button" class="btn small move-on" id="move-on" title="${done ? 'Open the next task' : `Mark this task done with ${now}/${max}${Learning.atBar(row) ? '' : '. Its skills stay weak, so Review brings them back with another task'}`}">Move on${ic('next')}</button>`
-  el.innerHTML = `<span class="sl-text"><span title="Your first grading of this task. It stays as it was.">First try <strong>${ft.points}/${ft.max}</strong>${ft.withHelp ? ' <span class="muted">with help</span>' : ''}</span> · <span>Now <strong>${now}/${max}</strong></span>${done ? ` · <span class="done-tag" title="${Learning.atBar(row) ? `Done: ${bar}` : 'Done: you moved on with this grade. Its skills come back in Review.'}">${ic('ok')}Done</span>` : ` · <span class="muted" title="Done: ${bar}. Minor issues and polish never block it.">done at ${Learning.barPoints(max)}/${max}, no major issue</span>`}</span>${move}`
+  el.innerHTML = `<span class="sl-text"><span title="Your first grading of this task. It stays as it was.">First try <strong>${ft.points}/${ft.max}</strong>${ft.withHelp ? ' <span class="muted">with help</span>' : ''}</span> · <span>Now <strong>${now}/${max}</strong></span>${done ? ` · <span class="done-tag" title="${Learning.atBar(row) ? `Done: ${bar}` : 'Done: you moved on with this grade. Its skills come back in Review.'}">${ic('ok')}Done</span>` : ` · <span class="muted not-done" title="Done: ${bar}. Minor issues and polish never block it.">${esc(Learning.notDoneText(row))}</span>`}</span>${move}`
   el.classList.remove('hidden')
 }
 // what "Move on" opens: the next Review task while reviewing, otherwise the next task of the set that is not graded
@@ -7165,7 +7176,8 @@ function renderGrade(entry, { step = '', found = false, open = false } = {}) {
     return
   }
   // the numbers are numbers whatever the stored grading holds (they go into the page as they are)
-  const g = { ...entry.result, points: Number(entry.result.points) || 0, max_points: Number(entry.result.max_points) || 0 }
+  const marked = Ways.markEmpty(entry, hasAnswer)
+  const g = { ...marked, points: Number(entry.result.points) || 0, max_points: Number(entry.result.max_points) || 0 }
   // official scores exist only in Exams; elsewhere the first grading is the first try (public/learning.js)
   const inExam = Boolean(t && Sets.effectiveMode(t, setOf(rowOf(t.id) || t)) === 'scored')
   const official = inExam && Boolean(entry.official || (entry.id && t?.officialGrade?.gradingId === entry.id))
@@ -7260,10 +7272,11 @@ function gradeAct(act, el) {
     return
   }
   if (!t) return
+  if (act === 'back') return gradingNow.has(t.id) ? stopGrading(t.id) : renderGrade(gradeUi.entry)
   if (act === 'way') return tryAnotherWay(standsAt(t))
   if (act === 'learn' || act === 'hint') {
     const kind = $('#tab-grade .gv')?.dataset.kind
-    return tutor?.send(I18n.t(act === 'hint' ? 'Give me a hint for another way to do this' : kind === 'idea' ? 'Help me find the idea that my answer is missing' : 'Help me see where my answer has gaps'))
+    return tutor?.send(I18n.t(act === 'hint' ? 'Give me a hint for another way to do this' : kind === 'empty' ? 'Help me get started with what I have not answered yet' : kind === 'idea' ? 'Help me find the idea that my answer is missing' : 'Help me see where my answer has gaps'))
   }
   if (act === 'slip') return showSlip()
   if (act === 'grade') return runGrade()
@@ -7405,7 +7418,7 @@ function renderGradeBar() {
   b.innerHTML = next ? `Move on${ic('next')}` : 'Grade again'
   b.disabled = !next && $('#grade-btn').disabled
   const gv = $('#tab-grade .gv')
-  $('#gb-try').textContent = gv.classList.contains('changed') ? 'Grade again' : gv.dataset.kind === 'full' && gradeUi.canWay ? 'Another way' : 'Try again'
+  $('#gb-try').textContent = gv.classList.contains('changed') ? 'Grade again' : gv.dataset.kind === 'full' && gradeUi.canWay ? 'Another way' : gv.dataset.kind === 'empty' ? 'Answer the rest' : 'Try again'
 }
 // "Next on your path": the next task of the set that is not graded yet (signed in)
 function nextOnPathHtml() {
@@ -7522,15 +7535,31 @@ function historyChart(all, maxDefault, isOfficial) {
 // The Grade tab while the open task is graded: public/gradeview.js draws it over the answer that is being read
 function showGrading() {
   const answers = [state.answerHtml, ...(state.parts || []).map((p) => p.answerHtml)].filter(hasAnswer)
-  $('#tab-grade').innerHTML = gradingView({ max: state.current.maxPoints, stage: gradingNow.get(state.current.id)?.stage, at: gradingNow.get(state.current.id)?.at, paper: answers.map((h) => `<div>${safeHtml(h)}</div>`).join('') })
+  const run = gradingNow.get(state.current.id)
+  $('#tab-grade').innerHTML = gradingView({ max: state.current.maxPoints, stage: run?.stage, at: run?.at, stop: Boolean(run?.id), paper: answers.map((h) => `<div>${safeHtml(h)}</div>`).join('') })
 }
 // the step check is done: the words change, the light goes on without a jump
-function gradingStage(id, stage) {
-  const run = gradingNow.get(id)
-  if (!run || run.stage === stage) return
+function gradingStage(id, run, stage) {
+  if (gradingNow.get(id) !== run || run.stage === stage) return
   run.stage = stage
   const p = openCopy(id) && $('#tab-grade .gw-stage')
   if (p) p.replaceWith(Object.assign(document.createElement('p'), { className: 'gw-stage', textContent: STAGES[stage] }))
+}
+// "Go back" while it grades, for a press by mistake: the tab shows what it showed before, and the result is not kept,
+// so it never becomes the first try. When the server had already kept it, runGrade shows it after all.
+function stopGrading(id) {
+  const run = gradingNow.get(id)
+  if (!run?.id) return
+  run.stopped = true
+  gradingNow.delete(id)
+  updateCheckButtons()
+  renderList()
+  if (openCopy(id)) {
+    renderGrade(run.back.entry, run.back)
+    if (run.back.ptab && tabsLayout()) setPhoneTab(run.back.ptab)
+    else setTab(run.back.tab)
+  }
+  if (run.sent) store.stopGrade(id, run.id).catch(() => {})
 }
 // Grades the open task. Several gradings can run at once (one per task): the result goes to the task it was
 // started for and shows only if that task is open; otherwise a toast says it is ready and opens it.
@@ -7555,7 +7584,11 @@ async function runGrade() {
   const req = gradeRequest(state)
   const job = checksHeld(t0) ? null : checkJob()
   const pressed = document.activeElement === $('#grade-btn')
-  gradingNow.set(id, { title, stage: job ? 'steps' : 'read', at: Date.now() })
+  const run = {
+    title, stage: job ? 'steps' : 'read', at: Date.now(), id: crypto.randomUUID(),
+    back: { entry: gradeUi.entry, step: gradeUi.step, found: gradeUi.found, open: gradeUi.open, tab: document.querySelector('.tabs button.active')?.dataset.tab || 'grade', ptab: document.body.dataset.ptab || '' },
+  }
+  gradingNow.set(id, run)
   updateCheckButtons()
   setTab('grade')
   showGrading()
@@ -7563,10 +7596,12 @@ async function runGrade() {
   renderList()
   try {
     await flushSave()
-    if (job) await checkTask(job, { quiet: true })
-    gradingStage(id, 'read')
-    const { after, ...entry } = await gradeSaved(id, req, t0)
-    gradingNow.delete(id)
+    if (job) await checkTask(job, { quiet: true, auto: true })
+    if (run.stopped) return
+    gradingStage(id, run, 'read')
+    const { after, ...entry } = await gradeSaved(id, req, t0, run)
+    if (entry.stopped) return
+    if (gradingNow.get(id) === run) gradingNow.delete(id)
     const open = openCopy(id)
     for (const t of new Set([t0, open])) {
       if (!t) continue
@@ -7588,6 +7623,7 @@ async function runGrade() {
     const ref = open || t0
     const row = rowOf(id)
     if (row) gradedRow(row, entry, after)
+    if (!open) redrawPage() // the lobby or set that was opened meanwhile counts it at once
     // a Review task shows what it was once it is graded
     if (state.review?.blind === id) revealReview()
     if (open) {
@@ -7596,8 +7632,8 @@ async function runGrade() {
         renderSteps(open.lastCheck)
         renderScoreLine()
       }
-      renderGrade(entry)
-      const view = $('#tab-grade > .gv')
+      if (!gradingNow.has(id)) renderGrade(entry) // (not over a grading that was started after this one was called off)
+      const view = $('#tab-grade > .gv:not(.gw)')
       view?.classList.add('landed')
       setTimeout(() => view?.classList.remove('landed'), 700) // or it would land again when the full grading closes
       renderHistory()
@@ -7605,11 +7641,12 @@ async function runGrade() {
     }
     if (!taskShown(id)) toast(`Grading ready: ${title} ${entry.result.points}/${entry.result.max_points}`, null, { open: () => openTaskAnywhere(id) })
   } catch (e) {
+    if (run.stopped) return
     gradingNow.delete(id)
     if (openCopy(id)) $('#tab-grade').innerHTML = `<div class="error-box">${esc(e.message)}</div>`
     if (!taskShown(id)) toast(`Grading failed: ${title}: ${e.message}`, null, { open: () => openTaskAnywhere(id) })
   } finally {
-    gradingNow.delete(id)
+    if (gradingNow.get(id) === run) gradingNow.delete(id)
     updateCheckButtons()
     renderList()
   }

@@ -2,6 +2,7 @@
 // and close a formula (public/doublespace.js hears every editor), and Enter sends. Its symbol bar stays away unless
 // Settings puts it there (tutor.css).
 import * as EditHistory from './edithistory.js'
+import * as TexKeys from './texkeys.js'
 
 const BLOCK = /^(DIV|P|LI|UL|OL|H[1-6]|BLOCKQUOTE|PRE|TR)$/
 
@@ -72,19 +73,30 @@ export function createPen(host, { base = '', enter }) {
     getSelection().removeAllRanges()
     getSelection().addRange(r)
   }
+  const tex = TexKeys.attach(host)
   const close = () => {
+    tex.finish()
     const f = formula()
     if (f) press(f, 'Escape', { code: 'Escape', keyCode: 27, which: 27 })
   }
   host.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && e.isTrusted && formula()) return e.stopPropagation() // closes the formula, not the chat
+    if (e.key === 'Escape' && e.isTrusted && formula()) {
+      // closes the formula, not the chat
+      e.preventDefault()
+      e.stopPropagation()
+      return close()
+    }
+    // (closed by two spaces or Ctrl+E: public/doublespace.js)
+    if (e.key === 'Escape' && !e.isTrusted) tex.finish()
     if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return
     // the table editor uses Enter itself
     if (e.target.closest('.dq-table')) return
     e.preventDefault()
     e.stopPropagation()
     // Enter in a formula finishes it, and the next one sends
-    formula() ? close() : enter()
+    // (after a command like \sqrt it goes to the place that has to be filled)
+    if (!formula()) enter()
+    else if (!tex.finish()) close()
   }, true)
   host.addEventListener('mousedown', (e) => {
     if (!field() || field().contains(e.target) || e.target.closest('.rich-text-editor-toolbar-root')) return

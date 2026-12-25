@@ -74,6 +74,21 @@ export function promptsFor(where, turn = 0) {
   return [t('I’m on {0}').replace('{0}', pick(0)), t('Plan me a session'), t('Continue where I left off'), t('Help me with {0}').replace('{0}', pick(1)), t('Show me around Desq'), t('Draw the graph of sin 2x')]
 }
 
+// ---- numbers that change under the pointer. Each has the same number of decimals all the way (2 or more, by how wide the
+// picture is) and stands in a room as wide as the longest of them (data-room, tutor.css), so a line never breaks or moves
+const placesOf = (range) => Math.min(6, Math.max(2, 2 + Math.ceil(-Math.log10(range / 5))))
+// (rounded first: a number close to zero is 0,00 and not 3,1 · 10⁻³)
+const sameLength = (v, places) => C.fmtNum(Number(v.toFixed(places)), places, { fixed: true })
+const shapeOf = (text) => text.replace(/\d/g, '0')
+function roomFor(el, texts) {
+  const longest = texts.map(shapeOf).reduce((a, b) => (b.length > a.length ? b : a), el.dataset.room || '')
+  if (longest !== el.dataset.room) el.dataset.room = longest
+}
+// (next to a pole a number can be longer than any that was looked at: the room grows then, and stays)
+function write(el, text) {
+  if (text.length > (el.dataset.room || '').length) roomFor(el, [text])
+  if (el.textContent !== text) el.textContent = text
+}
 // a real function written in x, read by the visualizers' own reader (which names its variable z)
 export function realFn(src) {
   const f = C.compile(C.parse(String(src).replace(/^\s*(?:y|[fgh]\s*\(\s*x\s*\))\s*=/, '').replace(/(?<![A-Za-z\\])x|x(?![A-Za-z])/g, 'z')))
@@ -1074,9 +1089,13 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
       if (shift) tex += ' + C'
       m.textContent = f
       window.katex ? math(m, tex) : katex().then(() => math(m, tex)).catch(() => {})
-      const r = document.createElement('output')
-      reads.push(r)
-      s.append(m, r)
+      s.append(m)
+      if (!area && !shift) {
+        const r = document.createElement('output')
+        r.append(document.createElement('span'), document.createElement('span'))
+        reads.push(r)
+        s.append(r)
+      }
       keys.append(s)
     })
     if (p.note) d.append(words('p', 'tu-sub', p.note))
@@ -1091,6 +1110,44 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
     const C0 = () => (slide.value / 100) * (hi - lo) * 0.22
     let at = shift ? p.from + (p.to - p.from) * 0.7 : null
     let grown = live && !still() ? 0 : 1
+    // the numbers have as many decimals everywhere, and the room of the longest from the start: while the point slides,
+    // nothing in the card moves but the point
+    const [dx, dy] = [placesOf(to - from), placesOf(hi - lo)]
+    reads.forEach((r, i) => {
+      const at = Array.from({ length: 201 }, (_, n) => from + ((to - from) * n) / 200)
+      roomFor(r.firstChild, at.map((x) => `(${sameLength(x, dx)}, `))
+      roomFor(r.lastChild, at.map(fns[i]).filter(Number.isFinite).map((y) => `${sameLength(y, dy)})`))
+    })
+    // the picture without the point, kept so that a move of the pointer draws the point only
+    let drawn = null
+    const point = () => {
+      if (!drawn) return
+      const { w, h, k, X, Y, ink, tones, copy } = drawn
+      const ctx = canvas.getContext('2d')
+      ctx.clearRect(0, 0, w, h)
+      ctx.drawImage(copy, 0, 0)
+      if (at != null) {
+        ctx.strokeStyle = ink
+        ctx.lineWidth = k
+        ctx.globalAlpha = 0.25
+        ctx.beginPath()
+        ctx.moveTo(X(at), 0)
+        ctx.lineTo(X(at), h)
+        ctx.stroke()
+        ctx.globalAlpha = 1
+      }
+      fns.forEach((f, i) => {
+        const y = at == null ? NaN : f(at)
+        const there = Number.isFinite(y)
+        write(reads[i].firstChild, there ? `(${sameLength(at, dx)}, ` : '')
+        write(reads[i].lastChild, there ? `${sameLength(y, dy)})` : '')
+        if (!there) return
+        ctx.fillStyle = tones[i]
+        ctx.beginPath()
+        ctx.arc(X(at), Y(y), 4.5 * k, 0, 7)
+        ctx.fill()
+      })
+    }
     const paint = () => {
       const box = fitCanvas(canvas)
       if (!box) return
@@ -1195,37 +1252,46 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
           ctx.arc(X(at), Y(f(at)), 4 * k, 0, 7)
           ctx.fill()
         }
-      } else if (at != null && !shift) {
-        lineAt(X(at), 0, X(at), h, 0.25)
-        fns.forEach((f, i) => {
-          const y = f(at)
-          reads[i].textContent = Number.isFinite(y) ? `(${C.fmtNum(at, 2)}, ${C.fmtNum(y, 2)})` : ''
-          if (!Number.isFinite(y)) return
-          ctx.fillStyle = cs.getPropertyValue(`--k${i}`).trim() || col.ink
-          ctx.beginPath()
-          ctx.arc(X(at), Y(y), 4.5 * k, 0, 7)
-          ctx.fill()
-        })
-      } else reads.forEach((r) => (r.textContent = ''))
+      }
+      if (!reads.length) return
+      const copy = drawn?.copy || document.createElement('canvas')
+      copy.width = w
+      copy.height = h
+      copy.getContext('2d').drawImage(canvas, 0, 0)
+      drawn = { w, h, k, X, Y, copy, ink: col.ink, tones: fns.map((_, n) => tone(n)) }
+      point()
     }
+    // a mouse tells its place more often than the screen draws: once a frame is enough
+    const move = shift ? paint : point
+    let pointer = null
+    let frame = 0
     const read = (e) => {
-      const b = canvas.getBoundingClientRect()
-      at = p.from + Math.min(1, Math.max(0, (e.clientX - b.left) / b.width)) * (p.to - p.from)
-      paint()
+      pointer = e.clientX
+      frame ||= requestAnimationFrame(() => {
+        frame = 0
+        const b = canvas.getBoundingClientRect()
+        at = p.from + Math.min(1, Math.max(0, (pointer - b.left) / b.width)) * (p.to - p.from)
+        move()
+      })
     }
     slide?.addEventListener('input', paint)
     if (area) canvas.removeAttribute('tabindex')
     else {
       canvas.addEventListener('pointerdown', read)
       canvas.addEventListener('pointermove', (e) => (e.pointerType === 'mouse' || e.buttons) && read(e))
-      if (!shift) canvas.addEventListener('pointerleave', () => ((at = null), paint()))
+      if (!shift) canvas.addEventListener('pointerleave', () => {
+        cancelAnimationFrame(frame)
+        frame = 0
+        at = null
+        point()
+      })
     }
     if (!area) canvas.addEventListener('keydown', (e) => {
       const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key]
       if (!by) return
       e.preventDefault()
       at = Math.min(p.to, Math.max(p.from, (at ?? (p.from + p.to) / 2) + (by * (p.to - p.from)) / 60))
-      paint()
+      move()
     })
     new ResizeObserver(paint).observe(canvas)
     if (!grown) {
@@ -1292,15 +1358,18 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
     } catch {
       return p.note ? words('p', 'tu-card tu-text', p.note) : null
     }
-    const d = card('visual', `<div class="tu-fig sq"><canvas class="tu-base" aria-hidden="true"></canvas><canvas class="tu-over" tabindex="0" role="img"></canvas></div><p class="tu-cap"><span class="tu-vm" translate="no"></span><output translate="no"></output></p>`)
+    const d = card('visual', `<div class="tu-fig sq"><canvas class="tu-base" aria-hidden="true"></canvas><canvas class="tu-over" tabindex="0" role="img"></canvas></div><p class="tu-cap"><span class="tu-vm" translate="no"></span><output translate="no"><span></span></output></p>`)
     const over = d.querySelector('.tu-over')
     over.setAttribute('aria-label', `f(z) = ${p.formula}`)
     const tex = `f(z) = ${C.toTex(tree)}`
     const m = d.querySelector('.tu-vm')
     m.textContent = tex
     window.katex ? math(m, tex) : katex().then(() => math(m, tex)).catch(() => {})
-    const out = d.querySelector('output')
+    const said = d.querySelector('output span')
     const view = { cx: 0, cy: 0, r: 2.4 }
+    const value = (re, im) => `f = ${C.fmtComplex(Number(re.toFixed(2)), Number(im.toFixed(2)), 2, { fixed: true })}`
+    const grid = Array.from({ length: 21 }, (_, n) => (n / 10 - 1) * view.r)
+    roomFor(said, grid.flatMap((x) => grid.map((y) => fn.at(x, y)).filter((v) => v.every(Number.isFinite)).map((v) => value(...v))))
     let probe = null
     const paintOver = () => {
       const o = fitCanvas(over)
@@ -1318,13 +1387,13 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
       hover: (a) => {
         probe = { x: view.cx - view.r + a.x * 2 * view.r, y: view.cy + view.r - a.y * 2 * view.r }
         const [re, im] = fn.at(probe.x, probe.y)
-        out.textContent = Number.isFinite(re) ? `f = ${C.fmtComplex(re, im, 2)}` : ''
+        write(said, Number.isFinite(re) ? value(re, im) : '')
         paintOver()
       },
       reading: (on) => {
         if (on) return
         probe = null
-        out.textContent = ''
+        write(said, '')
         paintOver()
       },
     })

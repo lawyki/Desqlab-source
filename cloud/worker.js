@@ -10,7 +10,7 @@ import { translateHtml, sha256Hex } from '../server/translate.mjs'
 import { extractTasks, statementToHtml } from '../server/extract.mjs'
 import {
   newSet, updateSet, importedSet, setTaskOps, applyTaskEdit, importedParts, partsTotal, taskStatus,
-  gradeParts, recordGrading, checksLocked, protectScored, modeChange, effectiveMode, creationFields, gradingWaits, GRADING_WAITS,
+  gradeParts, recordGrading, callOff, wasCalledOff, checksLocked, protectScored, modeChange, effectiveMode, creationFields, gradingWaits, GRADING_WAITS,
   SUMMARY_VERSION, lobbySetKey, newId, isReadyMade,
   taskLeanSummary, leanState, plainValues, tutorHeld,
 } from '../public/sets.js'
@@ -1336,7 +1336,7 @@ async function handleData(path, request, env, ctx) {
   if ((m = path.match(/^\/api\/tasks\/([^/]+)\/check$/)) && method === 'POST') {
     const t = await readTask(env, m[1])
     if (!t) return json({ error: 'not found' }, 404)
-    const { items = [], partId } = await request.json()
+    const { items = [], partId, auto } = await request.json()
     const part = partId ? (t.parts || []).find((p) => p.id === partId) : null
     if (partId && !part) return json({ error: 'not found' }, 404)
     const set = t.setId ? await readSet(env, t.setId) : null
@@ -1353,11 +1353,19 @@ async function handleData(path, request, env, ctx) {
       if (partId && !p) return json({ error: 'not found' }, 404)
       if (p) p.lastCheck = check
       else fresh.lastCheck = check
-      markHelp(fresh, 'steps', check.at) // Check steps before the first try is help
+      if (auto !== true) markHelp(fresh, 'steps', check.at) // Check steps before the first try is help, the check that Grade makes is not
     })
     if (saved.missing) return json({ error: 'not found' }, 404)
     if (saved.response) return saved.response
     return json(check)
+  }
+
+  // the grading that runs was started by mistake: its result is not kept
+  if ((m = path.match(/^\/api\/tasks\/([^/]+)\/grade\/stop$/)) && method === 'POST') {
+    const { run } = await request.json().catch(() => ({}))
+    const saved = await saveTask(env, m[1], (fresh) => (callOff(fresh, run) ? undefined : false))
+    if (saved.missing) return json({ error: 'not found' }, 404)
+    return json({ stopped: !saved.same })
   }
 
   if ((m = path.match(/^\/api\/tasks\/([^/]+)\/grade$/)) && method === 'POST') {
@@ -1411,9 +1419,12 @@ async function handleData(path, request, env, ctx) {
     }
     const result = await gradeAnswer({ task: { ...t, leanSummary: taskLeanSummary(t, body.items || []), mechanical: isMechanical(t, set) }, items, promptItems, parts, lang, context: cleanContext(body.context), apiKey: env.ANTHROPIC_API_KEY || (env.DEV_ANTHROPIC_URL ? 'dev' : ''), model: env.CLAUDE_MODEL, baseUrl: env.DEV_ANTHROPIC_URL, mock: env.GRADER_MOCK === '1' })
     // read again: the task may have been saved while Claude was grading (step checks made above go with it)
-    const graded = { model: result.model, usage: result.usage, result: result.grade, lang, version }
+    const graded = { model: result.model, usage: result.usage, result: result.grade, lang, version, run: body.run }
     let entry
+    let stopped
     const saved = await saveTask(env, m[1], (fresh) => {
+      stopped = wasCalledOff(fresh, body.run)
+      if (stopped) return
       if (checkHere) {
         fresh.lastCheck = t.lastCheck
         for (const p of fresh.parts || []) p.lastCheck = (t.parts || []).find((x) => x.id === p.id)?.lastCheck ?? p.lastCheck
@@ -1422,6 +1433,7 @@ async function handleData(path, request, env, ctx) {
     })
     // deleted while Claude was grading: the grading is shown, the task stays in the trash
     if (saved.missing) return json({ ...recordGrading(t, graded, set, undefined, t), after: afterGrading(t, set) })
+    if (stopped) return json({ stopped: true })
     // what the grader noted about a quicker way stays on the server (never in the answer to the page)
     if (result.priv && waysOpen(env, env.isOwner) && levelOf(saved.task, set) === 'pink') await Another.saveWay(env.DATA, saved.task, entry, result.priv).catch((e) => console.error('another way:', String(e.message || e)))
     return json({ ...entry, after: afterGrading(saved.task, set) })

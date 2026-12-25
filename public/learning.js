@@ -160,6 +160,13 @@ export function firstMajors(task) {
 export const atBar = (row) => passes(row?.lastScore, row?.maxPoints, row?.lastMajor)
 // done: at the bar, or moved on with the grade it has
 export const isDone = (row) => row?.lastScore != null && (atBar(row) || Boolean(row.movedOn))
+// why a graded task is not done yet, said so that nobody reads it as "done"
+export function notDoneText(row) {
+  const max = Number(row?.maxPoints) || 12
+  const enough = passes(row?.lastScore, max)
+  if (enough) return `Not done yet: ${row.lastScore}/${max} is enough, but a major issue is left`
+  return `Not done yet: needs ${barPoints(max)}/${max}${Number(row?.lastMajor) > 0 ? ' and no major issue' : ''}`
+}
 // the same for a whole task (the open one)
 export const taskRowOf = (task) => {
   const g = (task?.gradings || []).at(-1)

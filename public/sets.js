@@ -476,8 +476,9 @@ export const taskLeanSummary = (task, items) => leanSummary(task.lean, studentSt
 // the grader, when it may have been saved again meanwhile); the first grading of a scored task becomes its
 // officialGrade (and is never replaced). Returns the stored entry.
 // version: { key, at } of the saved version that was graded (its key in the task's history, when it was saved).
-export function recordGrading(task, { model, usage, result, lang, version }, set, now = new Date().toISOString(), graded = task) {
+export function recordGrading(task, { model, usage, result, lang, version, run }, set, now = new Date().toISOString(), graded = task) {
   const entry = { id: randomHex(4), at: now, model, answerSnapshot: graded.answerHtml || '', usage: usage || null, result, lang: lang === 'fi' ? 'fi' : 'en' }
+  if (runId(run)) entry.run = runId(run)
   const vAt = version?.at || graded.updatedAt
   if (vAt) entry.version = { key: version?.key || null, at: vAt }
   const gparts = graded.parts || []
@@ -493,6 +494,23 @@ export function recordGrading(task, { model, usage, result, lang, version }, set
   task.gradings = [...(task.gradings || []), entry]
   recordFirstTry(task, entry)
   return entry
+}
+
+// A grading called off while it runs ("Go back" in the Grade tab). run: the id the page gave it. callOff notes it on the
+// task, unless the grading is already there (false); wasCalledOff takes the note away and says that it was there.
+const runId = (v) => (/^[\w-]{8,64}$/.test(String(v || '')) ? String(v) : '')
+export function callOff(task, run) {
+  const id = runId(run)
+  if (!id || (task.gradings || []).some((g) => g.run === id)) return false
+  task.calledOff = [...(task.calledOff || []).filter((x) => x !== id), id].slice(-5)
+  return true
+}
+export function wasCalledOff(task, run) {
+  const id = runId(run)
+  if (!id || !(task.calledOff || []).includes(id)) return false
+  task.calledOff = task.calledOff.filter((x) => x !== id)
+  if (!task.calledOff.length) delete task.calledOff
+  return true
 }
 
 // a task coming in through /api/import (or a Drive edit) over a stored one: an officialGrade can't be changed

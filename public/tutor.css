@@ -222,11 +222,16 @@
 .tu-fig canvas:focus-visible { outline: none; }
 .tu-fig:has(:focus-visible) { box-shadow: var(--ring); }
 .tu-keys { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 8px 4px 0; }
-.tu-key { display: inline-flex; align-items: center; gap: 7px; }
+.tu-key { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 7px; max-width: 100%; }
 .tu-key::before { content: ''; width: 14px; height: 3px; border-radius: 2px; background: var(--k0); }
 .tu-key.k1::before { background: var(--k1); }
 .tu-key.k2::before { background: var(--k2); }
 .tutor output { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+/* numbers under the pointer: as wide as the longest of them and one line high, also while empty (roomFor in tutor.js) */
+.tutor output:has([data-room]) { display: inline-flex; flex: none; white-space: pre; }
+.tutor [data-room] { display: inline-grid; grid-template-rows: 20px 0; line-height: 20px; }
+.tutor [data-room]::after { content: attr(data-room); grid-row: 2; overflow: hidden; visibility: hidden; }
+.tu-key [data-room]:first-child { justify-items: end; }
 .tu-cap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; padding: 8px 4px 0; }
 
 .tu-key.fill::before { width: 12px; height: 12px; border-radius: 3px; opacity: .45; }

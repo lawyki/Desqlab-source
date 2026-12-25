@@ -10,7 +10,7 @@
 // its answer and its points. These tasks stay out of the lists (public/app.js keeps them in state.ways).
 import { COURSES } from './courses.js'
 
-export const KINDS = ['full', 'slip', 'gaps', 'idea']
+export const KINDS = ['full', 'slip', 'gaps', 'idea', 'empty']
 export const MAX_WAYS = 9
 const text = (v, n) => (typeof v === 'string' ? v.trim().slice(0, n) : '')
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0)
@@ -21,22 +21,43 @@ const below = (c) => num(c.possible) > 0 && num(c.awarded) < num(c.possible) / 2
 // a row below half its points is a big miss, except one single point when the grader found nothing major
 const bigMiss = (c, g) => below(c) && (num(c.possible) > 1 || majors(g) > 0)
 
-// the kind of problem: 'full', 'slip' (one small slip), 'gaps' (the idea is right), 'idea' (something big is missing)
+// the kind of problem: 'full', 'slip' (one small slip), 'gaps' (the idea is right), 'idea' (something big is missing),
+// 'empty' (what is written holds, but a part has no answer, or nothing is written at all)
 export function kindOf(g) {
   if (num(g?.points) >= num(g?.max_points)) return 'full'
   const said = g?.first?.kind
+  if (g?.empty === true) return 'empty'
+  const written = rowsOf(g).filter((c) => !c.empty)
+  if (written.length < rowsOf(g).length) {
+    // an empty part is not a missing idea: only what is written says what kind of problem there is
+    if (written.every((c) => c.awarded >= c.possible)) return 'empty'
+    return said === 'slip' ? said : written.some((c) => bigMiss(c, g)) ? 'idea' : 'gaps'
+  }
   if (said === 'slip' || said === 'idea') return said
   return rowsOf(g).some((c) => bigMiss(c, g)) ? 'idea' : 'gaps'
 }
 // the rows of points: the parts of a task in parts, the criteria otherwise
 export function rowsOf(g) {
-  if (Array.isArray(g?.parts) && g.parts.length) return g.parts.map((p) => ({ part: String(p.label ?? ''), awarded: num(p.points), possible: num(p.max_points), gap: text(p.gap, 160) }))
+  if (Array.isArray(g?.parts) && g.parts.length) return g.parts.map((p) => ({ part: String(p.label ?? ''), awarded: num(p.points), possible: num(p.max_points), gap: text(p.gap, 160), ...(p.empty === true && !num(p.points) ? { empty: true } : {}) }))
   return (Array.isArray(g?.criteria) ? g.criteria : []).map((c) => ({ criterion: String(c?.criterion ?? ''), awarded: num(c?.awarded), possible: num(c?.possible), gap: text(c?.gap, 160) }))
 }
-// 'full' (a check), 'some' (yellow, shown) or 'lock' (red, its text stays hidden)
+// 'full' (a check), 'some' (yellow, shown), 'lock' (red, its text stays hidden) or 'empty' (nothing is written there)
 export function levelOfRow(row, g) {
   if (num(row.awarded) >= num(row.possible)) return 'full'
+  if (row.empty) return 'empty'
   return kindOf(g) !== 'slip' && bigMiss(row, g) ? 'lock' : 'some'
+}
+
+// Marks what was empty when it was graded, from the answer kept with the grading (older gradings have no mark).
+// has(html): is there anything in this answer?
+export function markEmpty(entry, has) {
+  const g = entry?.result || {}
+  if (Array.isArray(g.parts) && g.parts.length) {
+    const kept = entry.partSnapshots
+    if (!Array.isArray(kept)) return g
+    return { ...g, parts: g.parts.map((p) => (kept.some((s) => String(s.label) === String(p.label) && !has(s.answerHtml)) ? { ...p, empty: true } : p)) }
+  }
+  return typeof entry?.answerSnapshot === 'string' && !has(entry.answerSnapshot) && !num(g.points) ? { ...g, empty: true } : g
 }
 
 // ---------------------------------------------------------------- what the grader answered, made safe to keep

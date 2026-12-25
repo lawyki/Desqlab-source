@@ -589,7 +589,11 @@ a.btn { text-decoration: none; }
    when it opens or closes (no edge, no ring) */
 /* no box of its own: the open formula lies on the line band like the words around it (!important: the editor
    package's own white comes later with the same weight) */
-.math-editor-equation-field { width: auto !important; min-width: 4ch; max-width: 100%; font-size: 1.1em; padding: 1px 7px !important; margin: -2px 0; outline: none !important; border: 0 !important; border-radius: var(--r-sm); box-shadow: none !important; background: transparent !important; overflow-x: auto; }
+.math-editor-equation-field { width: auto !important; min-width: 4ch; max-width: 100%; font-size: 1.1em; padding: 1px 7px !important; margin: -2px 0; outline: none !important; border: 0 !important; border-radius: var(--r-sm); box-shadow: none !important; background: transparent !important; overflow: visible !important; }
+/* The box itself never scrolls: a long formula moves sideways inside it (MathQuill's root block does that). As a
+   scroll container it could show a scrollbar beside, or over, a one-line formula, and scroll the formula out of sight
+   towards MathQuill's hidden typing field, which hangs below the line. So that field stays in the box, too. */
+.math-editor-equation-field .mq-textarea textarea { top: 0 !important; scrollbar-width: none; }
 /* inside a formula, without a box: the caret is a 2px ink bar that breathes (a soft fade in and out) where the text
    caret blinks hard, and a small f(x) lights up at the end of the line band. Nothing is added beside the caret, so
    it never covers what is written (exponents, indices). Out of the formula both go. */

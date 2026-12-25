@@ -72,3 +72,16 @@ html.fig-open { overflow: hidden; }
   .fig-side { border-left: 0; border-top: 1px solid var(--line); max-height: 34vh; overflow: auto; }
   .fig-insp { max-height: none; }
 }
+
+/* the task on screen (public/taskpin.js): over the other pages, and over the figure editor */
+.task-pin { position: fixed; z-index: 45; display: flex; flex-direction: column; background: var(--panel); color: var(--ink); border-radius: var(--r-card); box-shadow: var(--sh-pop); overflow: hidden; }
+html.fig-open .task-pin { z-index: 410; }
+.task-pin.hidden, html:not(.fig-open) .task-pin.on-task { display: none; }
+.task-pin.moving { user-select: none; }
+.tp-head { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; cursor: grab; touch-action: none; }
+.task-pin.moving .tp-head { cursor: grabbing; }
+.tp-title { min-width: 0; margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; color: var(--ink); text-decoration: none; }
+.tp-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 2px 14px 14px; font-size: 15px; line-height: 1.5; outline: none; }
+.tp-body h3 { margin: 10px 0 2px; font-size: 14px; }
+.tp-grip { position: absolute; right: 2px; bottom: 2px; width: 18px; height: 18px; cursor: nwse-resize; touch-action: none; background: radial-gradient(circle, var(--muted) 1.1px, transparent 1.4px) 0 0 / 5px 5px; -webkit-mask: linear-gradient(135deg, transparent 50%, #000 50%); mask: linear-gradient(135deg, transparent 50%, #000 50%); }
+@media (max-width: 760px) { .task-pin { display: none; } }

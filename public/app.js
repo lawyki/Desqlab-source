@@ -38,6 +38,7 @@ import { createLens, lensFor, LENS_MARK } from './lens.js'
 import * as TableGrid from './tablegrid.js'
 import * as Figure from './figure.js'
 import * as FigureUi from './figureui.js'
+import * as TaskPin from './taskpin.js'
 import * as Human from './human.js'
 import { initFinder } from './finder.js'
 import { langs, langOf, cleanLang, langName, contentLang, savedLang, initLangMenu } from './langs.js'
@@ -3362,6 +3363,7 @@ function showView(name) {
   if (name !== 'set') state.setView = null
   if (name !== 'lobby') state.lobbyView = state.lobbyTopic = null
   state.view = name
+  showTaskPin()
   // a document (Assembly) shows its paper, outline and parts instead of a task's statement and grading
   const doc = docOpen()
   document.body.classList.toggle('doc-open', doc)
@@ -4905,6 +4907,16 @@ function insertTable(shapeId = 'empty') {
 }
 // ---- figures (public/figure.js, figureui.js): a drawing with meaning, in the editor as one <img> like a formula
 // a new figure where the caret is (the ribbon's Figure button, Ctrl+G, ⌘K)
+// the task stays on screen (taskpin.js) on the other pages and over the figure builder: what it shows is taken when the
+// task is left and when the builder opens
+function pinTask() {
+  const t = state.current
+  if (!t || !ownerView() || docOpen()) return
+  const parts = (state.parts || []).map((p) => `<h3>${esc(p.label)})</h3>${safeHtml(statementHtml(p.promptHtml, p.promptHtmlFi))}`).join('')
+  TaskPin.setTask({ id: t.id, title: state.review?.blind === t.id ? 'Review' : nameOf(t) || 'Task', html: safeHtml(statementHtml(state.promptHtml, state.promptHtmlFi)) + parts })
+  showTaskPin()
+}
+const showTaskPin = () => TaskPin.show(!ownerView() ? null : state.view === 'task' ? 'task' : 'away')
 async function insertFigure(starter = null) {
   if (!state.current || FigureUi.isOpen()) return
   if (tabsLayout()) setPhoneTab('answer')
@@ -4918,6 +4930,7 @@ async function insertFigure(starter = null) {
   // where the caret was, to come back to after the editor closes
   const sel = getSelection()
   const range = sel.rangeCount && el.contains(sel.getRangeAt(0).startContainer) ? sel.getRangeAt(0).cloneRange() : null
+  pinTask()
   const fig = await FigureUi.edit(starter)
   target.focus()
   if (range) {
@@ -4940,6 +4953,7 @@ async function editFigure(img) {
   const fig = Figure.figureOfSrc(img.getAttribute('src'))
   if (!fig || FigureUi.isOpen()) return
   const editor = img.closest('.rich-text-editor')
+  pinTask()
   const next = await FigureUi.edit(fig)
   if (!next || !document.body.contains(img)) return
   img.setAttribute('src', Figure.figureSrc(next, BASE))
@@ -6405,6 +6419,7 @@ function depart() {
   const turn = ++goingTo
   endNewTaskOffer()
   captureEdits()
+  pinTask()
   if (waiting().length) pumpSaves()
   return () => turn === goingTo
 }
@@ -9598,6 +9613,8 @@ function paletteSettings(scope = 'palette') {
           control: { type: 'seg', value: themeChoice(), set: (v) => setTheme(v), options: [['system', 'System', ICONS.system], ['light', 'Light', ICONS.sun], ['dark', 'Dark', ICONS.moon]] } },
         { id: 'vizlook', label: 'Lock the visualizer look', desc: lookLocked() ? `The pictures stay ${getLook() === 'night' ? 'Night' : 'Paper'} in light and dark` : 'Off: Paper in light, Night in dark. On: the look of now stays', svg: ICONS.moon, words: 'visualizer look paper night lock theme dark light pictures fractals lens',
           control: sw(lookLocked(), (on) => setLookLock(on)) },
+        ...(ownerView() ? [{ id: 'taskpin', label: 'Keep the task on screen', desc: 'A small window with the task you had open, over the other pages and the figure builder', svg: ICONS.task, words: 'task pin float floating window figure builder statement',
+          control: sw(TaskPin.isOn(), (on) => TaskPin.setOn(on)) }] : []),
         { id: 'lang', label: 'Language', desc: 'Menus, task statements and the grader’s feedback', svg: ICONS.lang, words: 'suomi finnish english kieli language translate',
           // ⌘K shows the two written by hand (and the one of now); its commands and the menu have them all
           control: page ? { type: 'menu', menu: 'lang-menu', value: langName(state.lang) } : { type: 'seg', value: state.lang, set: (v) => setLang(v), options: langs().filter((l) => !l.auto || l.id === state.lang).map((l) => [l.id, l.name]) } },

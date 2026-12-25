@@ -1,0 +1,87 @@
+/* The graph builder (public/graphui.js): what is drawn on the left, the paper on the right. The overlay behind it is
+   the figure editor's (figure.css). */
+.gr-dialog { display: grid; grid-template-rows: auto 1fr; width: min(1240px, 100%); height: min(800px, 100%); background: var(--panel); color: var(--ink); border-radius: var(--r-pop); box-shadow: 0 18px 60px var(--shadow); overflow: hidden; }
+.gr-head { display: flex; align-items: center; gap: 8px; padding: 12px 16px 12px 24px; }
+.gr-head h2 { margin: 0; font-size: 16px; font-weight: var(--fw-head); }
+.gr-head .grow { flex: 1; }
+.gr-body { display: grid; grid-template-columns: 336px 1fr; min-height: 0; }
+.gr-panel { overflow: auto; padding: 4px 24px 24px; overscroll-behavior: contain; }
+.gr-panel section + section { margin-top: 24px; }
+.gr-panel h3 { margin: 0 0 8px; font-size: 13px; font-weight: var(--fw-head); }
+.gr-panel h4 { grid-column: 1 / -1; margin: 0; font-size: 12.5px; font-weight: 500; color: var(--muted); }
+.gr-panel input:not([type='checkbox']) { width: 100%; min-width: 0; height: 32px; padding: 0 8px; border: 0; border-radius: var(--r-ctl); background: var(--hover); color: var(--ink); font: inherit; font-size: 14px; }
+.gr-panel input::placeholder { color: var(--muted); opacity: 0.75; }
+.gr-panel input:focus-visible { outline: none; box-shadow: var(--ring); }
+.gr-panel input[aria-invalid] { background: var(--err-soft); }
+
+.gr-curve { display: grid; grid-template-columns: 12px 1fr 28px; align-items: center; gap: 0 8px; }
+.gr-curve + .gr-curve { margin-top: 12px; }
+.gr-dot { width: 10px; height: 10px; border-radius: 50%; corner-shape: round; background: var(--c); }
+.gr-curve.empty .gr-dot { opacity: 0.35; }
+.gr-panel .gr-curve .gr-f { height: 36px; font-size: 15px; }
+.gr-read, .gr-span { grid-column: 2 / 3; }
+.gr-read { font-size: 15px; line-height: 1.5; }
+.gr-tex:not(:empty) { display: block; padding: 6px 8px 0; overflow-x: auto; }
+.gr-err:not(:empty) { display: block; padding: 6px 8px 0; font-size: 12.5px; color: var(--err); }
+.gr-span { display: flex; align-items: center; gap: 6px; padding: 6px 0 0 8px; font-size: 12.5px; color: var(--muted); }
+.gr-curve.empty .gr-span { display: none; }
+.gr-panel .gr-span input { width: 56px; height: 26px; font-size: 13px; }
+
+.gr-pt { display: grid; grid-template-columns: auto 1fr auto 1fr auto 72px 28px; align-items: center; gap: 4px; padding: 3px 0 3px 4px; color: var(--muted); }
+.gr-pt.on > span { color: var(--accent-text); font-weight: 700; }
+.gr-panel .gr-pt .gr-name { margin-left: 4px; width: 68px; }
+.gr-x, .gr-zoom button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--muted); cursor: pointer; }
+.gr-modal svg[viewBox='0 0 16 16'] { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+.gr-add { display: inline-flex; align-items: center; gap: 6px; height: 32px; margin: 6px 0 0 12px; padding: 0 10px 0 6px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--accent-text); font: inherit; font-size: 13.5px; cursor: pointer; }
+.gr-add[hidden] { display: none; }
+.gr-through:not(:empty) { margin-top: 12px; }
+.gr-l { display: block; margin-bottom: 6px; font-size: 12.5px; color: var(--muted); }
+.gr-seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; padding: 3px; border-radius: var(--r-ctl); background: var(--track); }
+.gr-seg button { height: 28px; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink-2); font: inherit; font-size: 13px; cursor: pointer; }
+.gr-seg button[aria-pressed='true'] { background: var(--panel); color: var(--ink); box-shadow: var(--sh-1); }
+.gr-check { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13.5px; color: var(--ink-2); cursor: pointer; }
+.gr-check input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent-fill); }
+.gr-axis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px 8px; }
+.gr-axis + .gr-axis { margin-top: 16px; }
+.gr-axis label { grid-column: span 2; }
+.gr-axis h4 + label, .gr-axis h4 + label + label { grid-column: span 3; }
+.gr-axis label > span { display: block; margin-bottom: 3px; font-size: 12px; color: var(--muted); }
+:is(.gr-x, .gr-add, .gr-seg button, .gr-zoom button):focus-visible { outline: none; box-shadow: var(--ring); }
+
+.gr-stage { position: relative; display: grid; grid-template-rows: 1fr auto; min-width: 0; min-height: 0; padding: 4px 16px 0 0; }
+/* the paper stays white in the dark theme too: it is what the answer gets */
+.gr-paper { min-height: 0; border-radius: var(--r-card); background: #fff; overflow: hidden; touch-action: none; user-select: none; cursor: crosshair; outline: none; }
+.gr-paper:focus-visible { box-shadow: var(--ring); }
+.gr-paper.panning { cursor: grabbing; }
+.gr-paper svg { display: block; width: 100%; height: 100%; }
+.gr-paper circle[data-pt] { cursor: grab; }
+.gr-ring { fill: none; stroke: #0b5f9e; stroke-width: 1.6; pointer-events: none; }
+.gr-ghost { fill: #0b5f9e; opacity: 0.45; pointer-events: none; }
+.gr-at { font: 10.5px system-ui, sans-serif; fill: #0b5f9e; stroke: #fff; stroke-width: 3; paint-order: stroke; pointer-events: none; }
+.gr-zoom { position: absolute; right: 28px; top: 16px; display: flex; gap: 2px; padding: 3px; border-radius: var(--r-ctl); background: rgb(255 255 255 / 0.9); box-shadow: var(--sh-2); }
+.gr-zoom button { color: #3c4248; }
+.gr-hint { margin: 0; padding: 10px 4px 14px; min-height: 42px; font-size: 12.5px; color: var(--muted); }
+.gr-hint.bad { color: var(--err); }
+@media (hover: hover) {
+  .gr-x:hover { background: var(--hover); color: var(--ink); }
+  .gr-add:hover { background: var(--accent-soft); }
+  .gr-zoom button:hover { background: #f0f0ec; }
+  .gr-seg button:hover { color: var(--ink); }
+}
+
+@media (max-width: 860px) {
+  .gr-modal { padding: 0; }
+  .gr-dialog { width: 100%; height: 100%; border-radius: 0; }
+  .gr-head { padding: 8px 12px 8px 16px; }
+  .gr-body { grid-template-columns: 1fr; grid-template-rows: minmax(200px, 42%) 1fr; }
+  .gr-stage { order: -1; padding: 0 8px; }
+  .gr-zoom { right: 16px; top: 8px; }
+  .gr-hint { min-height: 0; padding: 6px 8px; }
+  .gr-panel { padding: 8px 16px 32px; }
+  .gr-panel input:not([type='checkbox']) { height: 40px; font-size: 16px; }
+  .gr-panel .gr-span input { height: 34px; font-size: 16px; }
+  .gr-x, .gr-zoom button { width: 36px; height: 36px; }
+  .gr-curve { grid-template-columns: 12px 1fr 36px; }
+  .gr-pt { grid-template-columns: auto 1fr auto 1fr auto 72px 36px; }
+  .gr-seg button { height: 36px; }
+}

@@ -38,6 +38,7 @@ import { createLens, lensFor, LENS_MARK } from './lens.js'
 import * as TableGrid from './tablegrid.js'
 import * as Figure from './figure.js'
 import * as FigureUi from './figureui.js'
+import * as GraphUi from './graphui.js'
 import * as TaskPin from './taskpin.js'
 import * as Human from './human.js'
 import { initFinder } from './finder.js'
@@ -4533,6 +4534,8 @@ function ribbonAction(what) {
     insertTable('empty')
   } else if (what === 'figure') {
     insertFigure()
+  } else if (what === 'graph') {
+    insertFigure(null, GraphUi)
   } else if (what === 'center') {
     // the editor's own Tab (display.js); a formula is closed first, the line it is on is the one centered
     if (inFormula) key('Escape', { keyCode: 27, which: 27 })
@@ -4917,8 +4920,9 @@ function pinTask() {
   showTaskPin()
 }
 const showTaskPin = () => TaskPin.show(!ownerView() ? null : state.view === 'task' ? 'task' : 'away')
-async function insertFigure(starter = null) {
-  if (!state.current || FigureUi.isOpen()) return
+// or a graph (public/graphui.js), which is a figure too: tool is the one that opens
+async function insertFigure(starter = null, tool = FigureUi) {
+  if (!state.current || FigureUi.isOpen() || GraphUi.isOpen()) return
   if (tabsLayout()) setPhoneTab('answer')
   const el = ribbonEditor()
   if (!el) return
@@ -4931,7 +4935,7 @@ async function insertFigure(starter = null) {
   const sel = getSelection()
   const range = sel.rangeCount && el.contains(sel.getRangeAt(0).startContainer) ? sel.getRangeAt(0).cloneRange() : null
   pinTask()
-  const fig = await FigureUi.edit(starter)
+  const fig = await tool.edit(starter, { physics: state.current.subject === 'Physics' })
   target.focus()
   if (range) {
     sel.removeAllRanges()
@@ -4951,10 +4955,10 @@ async function insertFigure(starter = null) {
 // a click on a figure in an editor opens it; Update puts the new picture in its place
 async function editFigure(img) {
   const fig = Figure.figureOfSrc(img.getAttribute('src'))
-  if (!fig || FigureUi.isOpen()) return
+  if (!fig || FigureUi.isOpen() || GraphUi.isOpen()) return
   const editor = img.closest('.rich-text-editor')
   pinTask()
-  const next = await FigureUi.edit(fig)
+  const next = await (Figure.isGraph(fig) ? GraphUi : FigureUi).edit(fig)
   if (!next || !document.body.contains(img)) return
   img.setAttribute('src', Figure.figureSrc(next, BASE))
   img.setAttribute('alt', Figure.summary(next))
@@ -4975,9 +4979,9 @@ document.addEventListener('click', (e) => {
   editFigure(img)
 }, true)
 document.addEventListener('keydown', (e) => {
-  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'g' || !e.target.closest?.('.editor-host')) return
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 'g' || !e.target.closest?.('.editor-host')) return
   e.preventDefault()
-  insertFigure()
+  insertFigure(null, e.shiftKey ? GraphUi : FigureUi)
 }, true)
 function watchCodeFormulas() {
   const soon = (e) => {
@@ -9433,7 +9437,7 @@ const ACTION_ICONS = [
   [/sidebar/, 'sidebar'], [/^Versions/, 'history'], [/^Try again/, 'retry'], [/^Duplicate/, 'copy'], [/^Review/, 'review'],
   [/^Progress/, 'progress'], [/two planes/, 'planes'], [/^Visualize/, 'viz'], [/^Iterations/, 'numbers'], [/^Lens/, 'search'], [/trash/, 'trash'], [/^Search/, 'search'],
   [/^Print/, 'print'], [/arrang/i, 'arrange'], [/^Keyboard/, 'keyboard'], [/formula templates/, 'templates'], [/^Insert a table/, 'table'],
-  [/^Insert a figure/, 'figure'], [/LaTeX source/, 'code'], [/scrolling/, 'scroll'], [/^Dark/, 'moon'], [/^Light/, 'sun'], [/system/, 'system'],
+  [/^Insert a figure/, 'figure'], [/^Draw a graph/, 'figure'], [/LaTeX source/, 'code'], [/scrolling/, 'scroll'], [/^Dark/, 'moon'], [/^Light/, 'sun'], [/system/, 'system'],
 ]
 const actionIcon = (label) => ICONS[(ACTION_ICONS.find(([re]) => re.test(label)) || [])[1]] || ''
 // a lobby's tile in the palette: its area's colour and symbol
@@ -9531,6 +9535,7 @@ function paletteCommands() {
     words: 'formula toolbar latex commands command bar buttons templates matrix matrices rows cases sqrt frac integral limit symbols math editor view',
   })
   if (t) for (const shape of TableGrid.SHAPES) act(`Insert a table: ${shape.name}`, () => insertTable(shape.id), { words: 'table array grid rows columns lines taulukko synthetic division horner sign chart merkkikaavio values matrix' })
+  if (t) act('Draw a graph', () => insertFigure(null, GraphUi), { words: 'graph function plot points coordinate axes units grid line fit curve kuvaaja funktio piste koordinaatisto akselit yksikkö suora' })
   if (t) act('Insert a figure', () => insertFigure(), { words: 'figure drawing diagram force free-body circuit ray graph wave kuvio piirros voimakuvio kytkentä' })
   act(latexSourceOn() ? 'Hide the LaTeX source of formulas' : 'Show the LaTeX source of formulas', () => setFormulaPart(LATEX_SOURCE_KEY, !latexSourceOn()), {
     words: 'formula latex source code column text field raw view commands',

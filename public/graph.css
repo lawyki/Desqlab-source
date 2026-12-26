@@ -115,6 +115,8 @@
 .gr-more canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .gr-cap { position: absolute; left: 334px; right: 14px; bottom: 12px; display: flex; align-items: end; justify-content: space-between; gap: 12px; pointer-events: none; }
 .gr-cap > * { pointer-events: auto; }
+/* Desq AI's mark floats in that corner, unless it was carried away: the buttons stand beside it */
+@media (min-width: 761px) { body:has(> .tutor:not(.hidden, .away)) .gr-cap { right: 76px; } }
 .gr-say { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0; padding: 7px 12px; border-radius: var(--r-ctl); background: var(--gr-glass); font-size: 14px; line-height: 1.45; }
 .gr-q { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .gr-cap .gr-seg { flex: none; }

@@ -19,6 +19,7 @@ import * as DoubleSpace from './doublespace.js'
 import * as TexKeys from './texkeys.js'
 import * as EditHistory from './edithistory.js'
 import * as Writing from './writing.js'
+import * as TexSource from './texsource.js'
 import * as Learning from './learning.js'
 import { wholeQuote } from './quotes.js'
 import * as Ways from './ways.js'
@@ -2516,7 +2517,7 @@ function setSpaceMenu(open, { focus = false } = {}) {
   $('#space-menu-btn').setAttribute('aria-expanded', String(open))
   if (open) {
     const side = menu.querySelector('.sm-side')
-    if (side) side.textContent = document.body.classList.contains('sidebar-collapsed') ? 'Show sidebar' : 'Hide sidebar'
+    if (side) side.textContent = !sidebarShown() ? 'Show sidebar' : 'Hide sidebar'
     if (focus) menu.querySelector('button[aria-pressed="true"]')?.focus()
   } else if (menu.contains(document.activeElement)) $('#space-menu-btn').focus({ preventScroll: true })
 }
@@ -2565,7 +2566,7 @@ function setupSpaceMenu() {
     const row = e.target.closest('[data-sm]')
     // the space you are in sits where the logo was: pressing it does what the logo does, it goes home
     if (e.target.closest('button[data-space][aria-pressed="true"]')) goHome()
-    if (row?.dataset.sm === 'sidebar') setSidebar(document.body.classList.contains('sidebar-collapsed'))
+    if (row?.dataset.sm === 'sidebar') toggleSidebar()
     if (row || e.target.closest('button[data-space]')) setSpaceMenu(false)
   })
   menu.addEventListener('keydown', (e) => {
@@ -4875,7 +4876,9 @@ function markCodeFormulas() {
     const opened = box.closest('[data-latex]')?.getAttribute('data-latex') || ''
     const tex = TableGrid.parseArray(opened) ? opened : code.value
     const table = Boolean(TableGrid.parseArray(tex))
-    if (!table && (!box.querySelector('.render-error') || !/\\begin\s*\{array\}/.test(code.value))) continue
+    // it came with a command the box does not know (\boxed, \overset): as it stands it would be empty, with an error
+    const unknown = box.querySelector('.render-error') && opened && code.value === opened
+    if (!table && !unknown && (!box.querySelector('.render-error') || !/\\begin\s*\{array\}/.test(code.value))) continue
     box.classList.add('dq-code')
     if (table && code.value !== tex) {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(code, tex)
@@ -4966,7 +4969,7 @@ function insertTable(shapeId = 'empty') {
 }
 // ---- figures (public/figure.js, figureui.js): a drawing with meaning, in the editor as one <img> like a formula
 // a new figure where the caret is (the ribbon's Figure button, Ctrl+F, ⌘K)
-// the task stays on screen (taskpin.js) on the other pages and over the figure builder: what it shows is taken when the
+// the task stays on screen (taskpin.js) in the Visualizers and over the figure builder: what it shows is taken when the
 // task is left and when the builder opens
 function pinTask() {
   const t = state.current
@@ -4986,7 +4989,13 @@ function pinTask() {
 // the builder that just opened gets its Show task button
 const offerTaskPin = () => state.current && !docOpen() && TaskPin.offer(document.querySelector('.fig-modal:not(.closing)'))
 // not a task that is gone from the notebook (deleted, or another account's)
-const showTaskPin = () => TaskPin.show(!rowOf(TaskPin.taskId()) ? null : state.view === 'task' ? 'task' : 'away')
+// It goes along to the Visualizers, a tool one works a task with. Any other page means the task was left: the window is
+// put away with it (Settings, where its switch is, only hides it) until a task is open again.
+const showTaskPin = () => {
+  const at = state.view
+  if (!['task', 'viz', 'settings'].includes(at)) TaskPin.setTask(null)
+  TaskPin.show(!rowOf(TaskPin.taskId()) ? null : at === 'task' ? 'task' : at === 'viz' ? 'away' : null)
+}
 // or a graph (public/graphui.js), which is a figure too: tool is the one that opens
 async function insertFigure(starter = null, tool = FigureUi) {
   if (!state.current || FigureUi.isOpen() || GraphUi.isOpen()) return
@@ -5009,7 +5018,7 @@ async function insertFigure(starter = null, tool = FigureUi) {
   const range = sel.rangeCount && el.contains(sel.getRangeAt(0).startContainer) ? sel.getRangeAt(0).cloneRange() : null
   pinTask()
   const home = { task: state.current.id, host: target.closest('.editor-host')?.id }
-  const drawn = tool.edit(starter, { physics: state.current.subject === 'Physics', from: document.querySelector('[data-rb="graph"]') })
+  const drawn = tool.edit(starter, { physics: state.current.subject === 'Physics', set: figureSet(), from: document.querySelector('[data-rb="graph"]') })
   offerTaskPin()
   const fig = await drawn
   // the page went elsewhere, or drew the answer again, while the figure was drawn
@@ -5072,6 +5081,8 @@ function putFigure(img, fig) {
   img.closest('.rich-text-editor')?.dispatchEvent(new InputEvent('input', { bubbles: true }))
   FigureUi.settled()
 }
+// the tools of the figure builder follow the task's subject; a document has either
+const figureSet = () => ({ physics: 'physics', math: 'maths' })[spaceOf(state.current?.subject)] || ''
 // a click on a figure in an editor opens it; Update puts the new picture in its place
 async function editFigure(img) {
   const fig = Figure.figureOfSrc(img.getAttribute('src'))
@@ -5079,7 +5090,7 @@ async function editFigure(img) {
   const editor = img.closest('.rich-text-editor')
   pinTask()
   const home = { task: state.current?.id, host: img.closest('.editor-host')?.id, src: img.getAttribute('src') }
-  const change = (Figure.isGraph(fig) ? GraphUi : FigureUi).edit(fig, { from: img })
+  const change = (Figure.isGraph(fig) ? GraphUi : FigureUi).edit(fig, { set: figureSet(), from: img })
   offerTaskPin()
   const next = await change
   // also after Esc: the caret is beside the figure, so Tab moves it to the middle and Enter goes on under it
@@ -5628,9 +5639,10 @@ function formulasNotSaved(name) {
 // last word (on a busy page a click overtakes timers), so whoever takes the text first asks every editor that has seen a
 // key since its last handover for what it holds now: the same input event, with the package's timer run at once.
 const editors = new Set()
-function collectEditors() {
+function collectEditors({ typing } = {}) {
   for (const ed of editors) {
     if (!ed.container.isConnected) continue
+    if (!typing) ed.flush?.() // what was typed in the LaTeX beside it
     if (!ed.pending) continue
     ed.pending = false
     const later = []
@@ -5713,12 +5725,13 @@ function mountEditor(hostId, initialValue, onChange) {
     onChange({ ...a, answerHtml: Calc.withoutEmpty(a.answerHtml) })
   }
   // Tab centers the line the caret is on (public/display.js)
-  Display.attach(container)
-  // the LaTeX of this editor in a column beside it, when that view is on (public/writing.js)
-  if (hostId === 'answer-host' || hostId.endsWith('-answer')) Writing.attachSource(container, host)
+  Display.attach(container, { step: () => EditHistory.historyFor(container)?.solo() })
+  let editor = null
+  // the LaTeX of this answer in a column beside it, to read and to write in, when that view is on (public/texsource.js)
+  if (hostId === 'answer-host' || hostId.endsWith('-answer'))
+    mine.flush = TexSource.attachSource(container, host, { src: (tex) => `${BASE}/math.svg?latex=${encodeURIComponent(tex)}`, handle: () => editor?.current, again, two: doubleSpaceOn }).flush
   Writing.attachCaretLine(container, host)
   // Desq's own undo/redo, select-all and copy (public/edithistory.js): the package's history is not used
-  let editor = null
   EditHistory.attach(container, () => editor?.current, { onRestore: keepCaretInView })
   return (editor = window.makeRichText({
     container,
@@ -6552,8 +6565,16 @@ function placeSaveState() {
   if (isPhone()) $('#tb-save').append(el)
   else $('#signin-top').before(el)
 }
+// Is it there to be seen? On a wide window it can also be away through Focus, or because every panel was taken out of it
+// (Arrange); then too the one switch, wherever it is pressed, brings it back.
+const sidebarShown = () => !document.body.classList.contains('sidebar-collapsed') && (isPhone() || !Arrange.sideGone())
+function toggleSidebar(open = !sidebarShown()) {
+  setSidebar(open)
+  if (open && !isPhone()) Arrange.bringSide()
+  syncSidebarToggle()
+}
 function syncSidebarToggle() {
-  const open = !document.body.classList.contains('sidebar-collapsed')
+  const open = sidebarShown()
   $('#sidebar-toggle').setAttribute('aria-expanded', String(open))
   $('#sidebar').inert = !open && isPhone()
   document.querySelector('[data-tb="tasks"]')?.setAttribute('aria-expanded', String(open))
@@ -6776,7 +6797,7 @@ function scheduleSave() {
   $('#save-state').textContent = 'Editing…'
   renderSaveState()
   clearTimeout(state.saveTimer)
-  state.saveTimer = setTimeout(flushSave, 700)
+  state.saveTimer = setTimeout(() => flushSave({ typing: true }), 700)
 }
 
 // the open task's edits go into the queue (synchronous, so it also works while the page is closing)
@@ -6788,7 +6809,7 @@ function depart() {
   const turn = ++goingTo
   endNewTaskOffer()
   captureEdits()
-  pinTask()
+  if (state.view === 'task') pinTask()
   if (waiting().length) pumpSaves()
   return () => turn === goingTo
 }
@@ -6796,11 +6817,12 @@ function depart() {
 // longer than a moment
 const settleSaves = (ms = 1500) => (waiting().length || saves.attempt ? Promise.race([pumpSaves(), new Promise((r) => setTimeout(r, ms))]) : Promise.resolve())
 
-function captureEdits() {
+// typing: a pause in the typing, nothing is left or graded: LaTeX that is half written can still wait
+function captureEdits({ typing } = {}) {
   CalcUi.flush()
   live?.flush()
   SlidesUi.flush()
-  if (state.current) collectEditors()
+  if (state.current) collectEditors({ typing })
   clearTimeout(state.saveTimer)
   if (!state.current || !state.dirty) return
   state.dirty = false
@@ -6847,8 +6869,8 @@ function captureEdits() {
 }
 
 // hand the edits over and wait for this attempt; offline it returns at once and the queue keeps them
-async function flushSave() {
-  captureEdits()
+async function flushSave({ typing } = {}) {
+  captureEdits({ typing })
   if (waiting().length || saves.attempt) await pumpSaves()
 }
 
@@ -9882,7 +9904,7 @@ function paletteCommands() {
   if (t || viewSet) act(state.member ? 'Back to Today' : 'Back to Start', () => closeTask(), { words: 'close home empty back to the notebook' })
   if (!$('#drive-open').classList.contains('hidden')) act('Open from Google Drive', () => openDriveBrowser(), { words: 'google drive import file pdf' })
   if (drive.sync?.folderId && !drive.sync.disconnected) act('Sync with Google Drive now', () => runPass({ interactive: true }), { words: 'drive sync now' })
-  act(document.body.classList.contains('sidebar-collapsed') ? 'Show sidebar' : 'Hide sidebar', () => setSidebar(document.body.classList.contains('sidebar-collapsed')), { words: 'sidebar task list tasks' })
+  act(sidebarShown() ? 'Hide sidebar' : 'Show sidebar', () => toggleSidebar(), { words: 'sidebar task list tasks' })
   if (t) act('Versions of this task', () => setTab('versions'), { words: 'history undo restore earlier version' })
   if (t) act('Try again with an empty answer', () => tryAgain(t.id), { words: 'retry practise practice copy fresh review' })
   if (t) act('Duplicate this task', () => duplicateTask(), { words: 'copy clone' })
@@ -9992,7 +10014,7 @@ function paletteSettings(scope = 'palette') {
           control: { type: 'seg', value: themeChoice(), set: (v) => setTheme(v), options: [['system', 'System', ICONS.system], ['light', 'Light', ICONS.sun], ['dark', 'Dark', ICONS.moon]] } },
         { id: 'vizlook', label: 'Lock the visualizer look', desc: lookLocked() ? `The pictures stay ${getLook() === 'night' ? 'Night' : 'Paper'} in light and dark` : 'Off: Paper in light, Night in dark. On: the look of now stays', svg: ICONS.moon, words: 'visualizer look paper night lock theme dark light pictures fractals lens',
           control: sw(lookLocked(), (on) => setLookLock(on)) },
-        ...(!isPhone() ? [{ id: 'taskpin', label: 'Keep the task on screen', desc: 'A small window with the task you had open, over the other pages and the figure and graph builders', svg: ICONS.task, words: 'task pin float floating window figure builder statement',
+        ...(!isPhone() ? [{ id: 'taskpin', label: 'Keep the task on screen', desc: 'A small window with the task you had open, over the Visualizers and the figure and graph builders', svg: ICONS.task, words: 'task pin float floating window figure builder statement',
           control: sw(TaskPin.isOn(), (on) => TaskPin.setOn(on)) }] : []),
         { id: 'lang', label: 'Language', desc: 'Menus, task statements and the grader’s feedback', svg: ICONS.lang, words: 'suomi finnish english kieli language translate',
           // ⌘K shows the two written by hand (and the one of now); its commands and the menu have them all
@@ -10010,7 +10032,7 @@ function paletteSettings(scope = 'palette') {
       id: 'layout', title: 'Layout', svg: ICONS.layout,
       rows: [
         { id: 'sidebar', label: 'Sidebar', desc: 'The views, the notebook and Connected on the left', svg: ICONS.sidebar, words: 'sidebar side panel left task list',
-          control: sw(!document.body.classList.contains('sidebar-collapsed'), (on) => setSidebar(on)) },
+          control: sw(sidebarShown(), toggleSidebar) },
         { id: 'focus', label: 'Focus', desc: 'Hide both side panels while you write', svg: ICONS.focus, words: 'zen full width distraction', control: quick('focus') },
         { id: 'sheet', label: 'Formula sheet', desc: 'The formulas and tables beside the task (F)', svg: ICONS.sheet, words: 'maol taulukko constants tables', control: quick('sheet') },
         { id: 'arrange', label: 'Arrange the layout', desc: 'Panel sizes, docks, icons only, quick actions', svg: ICONS.arrange, words: 'panels resize widths docks widgets pin quick actions top bar',
@@ -10025,9 +10047,13 @@ function paletteSettings(scope = 'palette') {
         { id: 'space2', label: 'Two spaces open a formula', desc: 'And two spaces in a formula close it. Ctrl+E works either way', svg: ICONS.twoSpaces, words: 'double space typing shortcut ctrl e', control: quick('space') },
         { id: 'templates', label: 'Formula templates', desc: 'Roots, fractions, matrices and cases above the editor', svg: ICONS.templates, words: 'toolbar buttons matrix sqrt frac symbols',
           control: sw(mathBarOn(), (on) => setFormulaPart(MATH_BAR_KEY, on)) },
+        { id: 'figrad', label: 'Radians in physics figures', desc: 'The figure builder writes angles as π/6 in physics too. In maths it has its own switch', svg: ICONS.figure || ICONS.pen, words: 'radians degrees angle figure builder drawing unit',
+          control: sw(pref(FigureUi.PREF.physicsRad) === '1', (on) => setPref(FigureUi.PREF.physicsRad, on ? '1' : '')) },
+        { id: 'figkeys', label: 'Keys for every figure tool', desc: 'Shift and a letter also for the rare parts: Shift+D is a diode', svg: ICONS.figure || ICONS.pen, words: 'figure builder shortcuts keyboard diode resistor lamp circuit',
+          control: sw(pref(FigureUi.PREF.keys) === '1', (on) => setPref(FigureUi.PREF.keys, on ? '1' : '')) },
         { id: 'latexsrc', label: 'LaTeX source of formulas', desc: 'The code field under an open formula', svg: ICONS.code, words: 'latex source code field raw',
           control: sw(latexSourceOn(), (on) => setFormulaPart(LATEX_SOURCE_KEY, on)) },
-        { id: 'tex', label: 'TeX beside the answer', desc: 'The answer and its LaTeX side by side', svg: ICONS.code, words: 'latex side by side split mirror', control: quick('tex'), off: q.tex?.avail ? '' : inTask },
+        { id: 'tex', label: 'TeX beside the answer', desc: 'The answer and its LaTeX side by side: write in either', svg: ICONS.code, words: 'latex side by side split mirror', control: quick('tex'), off: q.tex?.avail ? '' : inTask },
         { id: 'scroll', label: 'Free scrolling', desc: 'Scroll a task past its end, so the line you write sits mid-screen', svg: ICONS.scroll, words: 'scroll overscroll typewriter end',
           control: sw(freeScrollOn(), (on) => setFreeScroll(on)) },
         { id: 'calcmaths', label: 'Calculator in every maths task', desc: 'Off: only in applied tasks. Physics always has it, part A of an exam never', svg: ICONS.code, words: 'calculator cas laskin spreadsheet maths algebra exam part a',
@@ -10117,7 +10143,7 @@ function paletteSettings(scope = 'palette') {
   return sections
 }
 // every look-and-feel choice of this browser back to the default (not the notebook, not the sign-in)
-const PREF_KEYS = ['desq-theme', 'desq-size', 'desq-viz-look', 'desq-viz-look-lock', 'desq-viz-gpu', 'desq-viz-advanced', 'desq-lang', 'desq-motion', 'desq-double-space', 'desq-free-scroll', 'desq-templates', 'desq-latex-source', 'desq-source-side', 'desq-sidebar', 'desq-goal', 'desq-formula-open', 'desq-nudges', 'desq-nudges-quiet', 'desq-tutor', 'desq-tutor-course', 'desq-tutor-at', 'desq-tutor-big', 'desq-tutor-bar']
+const PREF_KEYS = ['desq-theme', 'desq-size', 'desq-viz-look', 'desq-viz-look-lock', 'desq-viz-gpu', 'desq-viz-advanced', 'desq-lang', 'desq-motion', 'desq-double-space', ...Object.values(FigureUi.PREF), 'desq-free-scroll', 'desq-templates', 'desq-latex-source', 'desq-source-side', 'desq-sidebar', 'desq-goal', 'desq-formula-open', 'desq-nudges', 'desq-nudges-quiet', 'desq-tutor', 'desq-tutor-course', 'desq-tutor-at', 'desq-tutor-big', 'desq-tutor-bar']
 function resetPrefs() {
   if (!confirm('Reset the settings of this browser? Theme, language, writing and layout choices go back to the defaults. Your tasks stay as they are.')) return
   for (const k of PREF_KEYS) setPref(k, '')
@@ -10142,6 +10168,7 @@ function shortcutList() {
     [`${m}+P`, 'Print the task or set, or save it as PDF'],
     ['Space Space', 'While writing: open a formula. In the formula: close it and carry on writing'],
     ['Ctrl+E', 'New formula in the editor, or close the open one'],
+    ['_ _', 'In a formula: a brace under what you just wrote, or under what is selected. Then write its label, and Tab leaves it'],
     [`${m}+F`, 'On a task: draw a figure where the cursor is'],
     [`${m}+G`, 'On a task: draw a graph where the cursor is'],
     [`${m}+Enter`, 'In the editor: open the calculator, with the formula you are writing'],
@@ -10496,7 +10523,11 @@ function bind() {
   bindFreeScroll()
   if (touchOnly()) $('.fs-help').textContent = 'Tap a formula to copy it, then paste it into an answer.'
   $('#prompt-hint').textContent = `Paste or write the task statement. ${formulaKeyHint()}`
-  $('#sidebar-toggle').onclick = () => setSidebar(document.body.classList.contains('sidebar-collapsed'))
+  $('#sidebar-toggle').onclick = () => {
+    toggleSidebar()
+    // on a wide window the button goes as the sidebar comes: the focus goes on into it
+    if (!isPhone()) $('#sidebar').querySelector('.nav a')?.focus({ preventScroll: true })
+  }
   $('#new-task').onclick = () => newTask()
   $('#new-task-2').onclick = () => newTask()
   $('#sort-open').onclick = () => openSort()
@@ -10898,6 +10929,8 @@ function bindArrange() {
       return set?.lobby || null
     },
     toast: (m) => toast(m),
+    showSide: () => !isPhone() && setSidebar(true),
+    sideChanged: syncSidebarToggle,
     quick: {
       tex: { on: sourceSideOn, run: () => setSourceSide(!sourceSideOn()) },
       // shortcuts for the top bar's slot (Arrange): a place or an action, not a switch

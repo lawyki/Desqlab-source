@@ -136,14 +136,14 @@ export function posterMark(ctx, S, k = 2) {
   ctx.restore()
 }
 
-// a small menu under a button: Save as PNG › Paper, Night or Lattice
-export function pickMenu(btn, items, pick) {
+// a small menu under a button: Save as PNG › Paper, Night or Lattice. on: the one that is chosen now, in a menu of states
+export function pickMenu(btn, items, pick, on = null) {
   document.querySelector('.viz-menu')?.remove()
   const m = document.createElement('div')
   m.className = 'viz-menu'
   m.setAttribute('role', 'menu')
   holdScroll(m)
-  m.innerHTML = items.map(([id, name, note]) => `<button type="button" role="menuitem" data-pick="${id}"><b>${name}</b><span>${note}</span></button>`).join('')
+  m.innerHTML = items.map(([id, name, note]) => `<button type="button" role="${on ? 'menuitemradio' : 'menuitem'}"${on ? ` aria-checked="${id === on}"` : ''} data-pick="${id}"><b>${name}</b><span>${note}</span></button>`).join('')
   const r = btn.getBoundingClientRect()
   m.style.left = `${Math.max(8, Math.min(window.innerWidth - 248, r.right - 240))}px`
   const below = r.bottom + 6
@@ -175,7 +175,7 @@ export function pickMenu(btn, items, pick) {
     document.addEventListener('pointerdown', away, true)
     document.addEventListener('keydown', key, true)
   })
-  m.querySelector('button')?.focus()
+  ;(m.querySelector('[aria-checked="true"]') || m.querySelector('button'))?.focus()
   return m
 }
 export const SAVE_LOOKS = [

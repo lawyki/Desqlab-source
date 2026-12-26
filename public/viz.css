@@ -21,7 +21,7 @@
 .viz-fig { position: relative; flex: 0 1 auto; align-self: flex-start; width: min(704px, max(300px, calc(100dvh - 150px))); min-width: 0; aspect-ratio: 1; background: var(--panel); border-radius: calc(var(--r-card) + 4px); box-shadow: var(--sh-1); }
 .viz-fig canvas { position: absolute; left: 20px; top: 20px; width: calc(100% - 40px); height: calc(100% - 40px); border-radius: var(--r-ctl); }
 .viz-over { cursor: crosshair; touch-action: none; outline: none; }
-.viz-over.grabbing, .viz-z.grabbing { cursor: grabbing; }
+.viz-over.grabbing, .viz-z.grabbing, .viz-w.grabbing { cursor: grabbing; }
 .viz-over:focus-visible, .viz-z:focus-visible { box-shadow: var(--ring); }
 .viz-zoom { position: absolute; right: 32px; bottom: 32px; display: flex; gap: 2px; padding: 3px; border-radius: var(--r-card); background: color-mix(in srgb, var(--panel) 84%, transparent); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); box-shadow: var(--sh-1); }
 .viz-zoom button { min-width: 32px; height: 32px; padding: 0 9px; font: inherit; font-size: var(--fs-sm); font-weight: 600; color: var(--ink); background: transparent; border: 0; border-radius: var(--r-ctl); cursor: pointer; transition: background-color 120ms var(--ease); }
@@ -104,10 +104,18 @@
 .viz-plane { position: relative; aspect-ratio: 16 / 15; background: var(--panel); border-radius: calc(var(--r-card) + 4px); box-shadow: var(--sh-1); overflow: hidden; }
 .viz-plane canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; }
 .viz-z { cursor: crosshair; }
+.viz-w { cursor: grab; }
+.viz-z:is([data-over='move'], .holding):not(.drawing, .grabbing) { cursor: move; }
+.viz-z[data-over='size']:not(.drawing, .holding, .grabbing) { cursor: nwse-resize; }
+.viz-zoom.viz-tools { top: 10px; right: 10px; bottom: auto; }
+.viz-tools button { display: grid; place-items: center; min-width: 32px; padding: 0; color: var(--ink-2); }
+.viz-pbar .btn[hidden], .viz-tools button[hidden] { display: none; }
+.viz-tools button[aria-pressed='true'] { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
 .viz-ptag { position: absolute; left: 10px; top: 6px; padding: 6px; border-radius: var(--r-ctl); background: color-mix(in srgb, var(--panel) 88%, transparent); font-family: var(--mth); font-style: italic; font-size: 17px; color: var(--ink-2); pointer-events: none; }
 .viz-pkey, .viz-pread { position: absolute; left: 12px; bottom: 10px; display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 6px 10px; max-width: calc(100% - 24px); box-sizing: border-box; border-radius: var(--r-ctl); background: color-mix(in srgb, var(--panel) 93%, transparent); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); font-size: 12px; color: var(--ink-2); pointer-events: none; }
 .viz-pkey > span { display: flex; align-items: center; gap: 6px; }
 .viz-pkey > span > i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.viz-pkey > span[hidden] { display: none; }
 .viz-pkey > span > i.k2 { background: var(--viz-2); }
 .viz-pread { font-variant-numeric: tabular-nums; }
 .viz-pread div { display: flex; align-items: baseline; gap: 5px; }
@@ -117,7 +125,7 @@
 .viz-pbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; }
 .viz-bend { display: flex; align-items: center; gap: 10px; font-size: var(--fs-sm); font-weight: 600; color: var(--ink-2); }
 .viz-bend .dq-sl { width: 220px; }
-.viz-pbar .viz-hint { margin-left: auto; }
+.viz-pbar .viz-hint { flex: 1 1 200px; text-align: right; }
 
 /* ---- iterations: templates, the guided form (numbered steps), the orbit readout */
 .viz-iter[hidden] { display: none; }
@@ -169,7 +177,7 @@
   .viz-zoom { right: 12px; bottom: 12px; }
   .viz-side { flex: none; max-width: none; min-width: 0; }
   .viz-pair { grid-template-columns: minmax(0, 1fr); gap: 12px; max-width: 560px; }
-  .viz-pbar .viz-hint { margin-left: 0; flex-basis: 100%; }
+  .viz-pbar .viz-hint { text-align: left; flex-basis: 100%; }
   .it-busy { left: 0; right: 0; top: 0; }
   .viz-phead .viz-formula { flex-basis: 100%; }
 }
@@ -206,6 +214,9 @@
 .viz-menu button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 10px; font: inherit; text-align: left; color: var(--ink); background: transparent; border: 0; border-radius: var(--r-ctl); cursor: pointer; transition: background-color 120ms var(--ease); }
 .viz-menu button:focus-visible { background: var(--hover); outline: none; }
 @media (hover: hover) { .viz-menu button:hover { background: var(--hover); outline: none; } }
+/* the state that is on now */
+.viz-menu button[aria-checked='true'] { background: var(--accent-soft); }
+.viz-menu button[aria-checked='true'] b { color: var(--accent-text); }
 .viz-menu b { font-size: var(--fs-md); font-weight: 600; }
 .viz-menu span { font-size: var(--fs-sm); color: var(--muted); }
 @keyframes viz-menu { from { opacity: 0; translate: 0 -4px; } }
@@ -344,7 +355,7 @@
    a panel that can be dragged away or folded up */
 .it-times { align-self: center; padding: 0 8px 0 10px; font-size: var(--fs-md); color: var(--ink); white-space: nowrap; }
 .it-times[hidden], .viz-zoom button[hidden] { display: none; }
-.viz-zoom button[data-z='full'] { display: grid; place-items: center; }
+.viz-zoom button:is([data-z='full'], [data-z='mode']) { display: grid; place-items: center; }
 .viz-zoom button[data-z='full'][hidden] { display: none; }
 .viz-zoom button[data-z='full'][aria-pressed='false'] .in, .viz-zoom button[data-z='full'][aria-pressed='true'] .out { display: none; }
 .it-bar { display: none; }
@@ -381,3 +392,8 @@
 .viz-note { line-height: 1.5; text-wrap: pretty; }
 .viz-note[hidden] { display: none; }
 .viz-fix { flex: none; color: var(--accent-text); background: var(--accent-soft); }
+/* Desq AI's mark floats in that corner too, unless it was carried away: the buttons stand beside it */
+body:has(> .tutor:not(.hidden, .away)) .it-full .viz-zoom { right: calc(88px + env(safe-area-inset-right)); }
+
+/* the button of Desq AI stands in the corner of the window: the row under the planes ends before it */
+@container (min-width: 861px) { .viz-planes .viz-pbar { padding-right: 44px; } }

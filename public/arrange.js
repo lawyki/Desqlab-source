@@ -120,6 +120,7 @@ let arranging = false
 let built = false
 let focusOn = false
 let collapsedBefore = false
+let leftBefore = '' // the left dock as Arrange found it
 const sec = {} // panel sections, made once
 const parts = {} // the page's own nodes in each panel
 let dockR = null
@@ -398,7 +399,7 @@ function unbuild() {
 // which groups can be seen now: Checks only in a task (or a document); a dock with nothing to show folds away
 function updateDocks() {
   if (!built) {
-    document.body.classList.remove('dock-l-off', 'dock-r-off')
+    document.body.classList.remove('dock-l-off', 'dock-r-off', 'side-lost')
     return
   }
   const resultsOn = !$('#results').classList.contains('hidden')
@@ -419,6 +420,9 @@ function updateDocks() {
     }
     document.body.classList.toggle(dock === 'left' ? 'dock-l-off' : 'dock-r-off', !any && !arranging)
   }
+  // nothing on the left and the navigation not on the right either: the top bar offers the way back (brandmenu.css)
+  document.body.classList.toggle('side-lost', document.body.classList.contains('dock-l-off') && !lay.right.flat().includes('nav'))
+  H?.sideChanged?.()
 }
 
 // ---------------------------------------------------------------- sizes
@@ -805,7 +809,27 @@ function setFocus(on) {
   focusOn = on
   retarget()
   refresh()
+  H?.sideChanged?.()
   H?.toast?.(on ? 'Focus: the side panels are hidden. The same button brings them back.' : 'The side panels are back.')
+}
+// The left side panel is out of view though it is not folded away: Focus is on, or nothing in it can be shown (every
+// panel removed, or moved to the right).
+export function sideGone() {
+  return document.body.classList.contains('dq-focus') || document.body.classList.contains('dock-l-off')
+}
+// back, whatever took it away: out of Focus, and its own panels in it again
+export function bringSide() {
+  if (focusOn) setFocus(false)
+  if (!document.body.classList.contains('dock-l-off')) return
+  const own = defaultLayout().left.flat()
+  let back = own.filter((id) => lay.removed.includes(id))
+  if (!back.length) back = own // all of them were on the right
+  const strip = (gs) => gs.map((g) => g.filter((id) => !back.includes(id))).filter((g) => g.length)
+  lay.removed = lay.removed.filter((id) => !back.includes(id))
+  lay.right = strip(lay.right)
+  lay.left = [...back.map((id) => [id]), ...strip(lay.left)]
+  save()
+  apply()
 }
 export function refresh() {
   renderQuick()
@@ -899,6 +923,7 @@ export function toggle() {
   if (arranging) exit()
   else enter()
 }
+const leftNow = () => JSON.stringify([lay.left, lay.L, lay.nav])
 export function enter() {
   if (arranging) return
   if (!wide()) {
@@ -908,6 +933,7 @@ export function enter() {
   arranging = true
   collapsedBefore = document.body.classList.contains('sidebar-collapsed')
   document.body.classList.remove('sidebar-collapsed')
+  leftBefore = leftNow()
   H?.closeFormulasDrawer?.()
   makeUi()
   makeTopUi()
@@ -931,7 +957,9 @@ export function exit() {
   setTimeout(() => {
     if (!arranging) ui.hidden = true
   }, 320)
-  if (collapsedBefore && val('L') >= NARROW) document.body.classList.add('sidebar-collapsed')
+  // a sidebar that was put away goes back there, unless it was worked on here: then it is meant to be seen
+  if (collapsedBefore && leftNow() !== leftBefore) H?.showSide?.()
+  else if (collapsedBefore && val('L') >= NARROW) document.body.classList.add('sidebar-collapsed')
   save()
   apply()
   H?.layoutChanged?.()
@@ -940,8 +968,11 @@ export function resetLayout() {
   const keepPins = { top: lay.top, panel: lay.panel }
   if (lay.P != null) pAnim = true
   lay = { ...defaultLayout(), ...keepPins }
+  focusOn = false
+  collapsedBefore = false
   save()
   apply()
+  H?.showSide?.()
   H?.toast?.('The layout is back to the default. Your quick action pins stay.')
 }
 

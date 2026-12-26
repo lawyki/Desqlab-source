@@ -1,6 +1,6 @@
 // How the things of a figure (public/figure.js) are taken hold of in the Figure editor (public/figureui.js): the size
 // a new one starts with, the handles each has, what dragging a handle does, turning and growing from the keyboard, and
-// the seat of a body on a slope or a surface. Grid units with y up, degrees counter-clockwise. No DOM: tested in Node.
+// the seat of a body on a slope or a surface, triangles with angles that stay as they were set. Grid units with y up, degrees counter-clockwise. No DOM: tested in Node.
 
 import * as F from './figure.js'
 
@@ -16,6 +16,9 @@ export const START = {
   body: { w: 1.2, h: 0.8, rot: 0 },
   point: {},
   incline: { len: 5, angle: 30 },
+  triangle: { pts: [[0, 0], [5, 0], [1.5, 3]] },
+  right: { pts: [[0, 0], [4, 0], [4, 3]], lock: [0, 90, 0], ang: [0, 1, 0] },
+  rect: { pts: [[0, 0], [4, 0], [4, 2.5], [0, 2.5]], rect: true },
   angle: { a1: 0, a2: 30, r: 1 },
   arc: { r: 1, a1: 0, a2: 90 },
   circle: { r: 0.8 },
@@ -85,22 +88,35 @@ export function seat(fig, b, reach = 0.6) {
 // the bodies on an incline or a surface, with what is needed to put them back on it after it changed
 export function riders(fig, id) {
   const base = seats(fig).find((s) => s.id === id)
-  if (!base) return []
-  return fig.items.filter((b) => b.t === 'body' && seatOf(fig, b)?.id === id).map((b) => {
+  // a quick label at a corner goes with the corner
+  const cs = cornersOf(fig.items.find((i) => i.id === id))
+  const near = fig.items.filter((i) => i.t === 'text' && i.m).flatMap((l) => {
+    const at = cs.map((c) => Math.hypot(l.x - c[0], l.y - c[1]))
+    const k = at.indexOf(Math.min(...at))
+    return at[k] <= 0.95 ? [{ id: l.id, corner: k, off: [l.x - cs[k][0], l.y - cs[k][1]] }] : []
+  })
+  if (!base) return near
+  return near.concat(fig.items.filter((b) => b.t === 'body' && seatOf(fig, b)?.id === id).map((b) => {
     // the arrows drawn along or across the slope turn with it
     const arrows = fig.items.filter((a) => a.t === 'arrow' && a.from === b.id).flatMap((a) => {
       const off = [0, 90, 180, 270].find((k) => F.angDiff(a.dir, base.dir + k) < 0.5)
       const upright = [0, 90, 180, 270].some((k) => F.angDiff(a.dir, k) < 0.5)
-      return off === undefined || upright ? [] : [{ id: a.id, off: a.dir - base.dir }]
+      return off === undefined || upright || a.lock ? [] : [{ id: a.id, off: a.dir - base.dir }]
     })
     return { id: b.id, part: onSeat(base, b.x, b.y)[0] / (base.L || 1), nrm: F.norm360(base.nrm - base.dir), arrows }
-  })
+  }))
 }
 export function reseat(fig, id, list) {
+  const byId = byIdOf(fig)
+  const cs = cornersOf(byId.get(id))
+  for (const r of list) {
+    const l = r.off && byId.get(r.id)
+    if (l && cs[r.corner]) Object.assign(l, { x: r2(cs[r.corner][0] + r.off[0]), y: r2(cs[r.corner][1] + r.off[1]) })
+  }
   const s = seats(fig).find((x) => x.id === id)
   if (!s) return
-  const byId = byIdOf(fig)
   for (const r of list) {
+    if (r.off) continue
     const b = byId.get(r.id)
     if (b) sit(b, s, r.part * s.L)
     // the slope turned over to the other side: what pointed away from it still does
@@ -108,6 +124,106 @@ export function reseat(fig, id, list) {
     for (const a of r.arrows) if (byId.get(a.id)) byId.get(a.id).dir = r2(F.norm360(s.dir + (flip ? -a.off : a.off)))
   }
 }
+
+// ---------------------------------------------------------------- triangles and other shapes with corners
+const dirOf = (a, b) => deg(Math.atan2(b[1] - a[1], b[0] - a[0]))
+const dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1])
+const r4 = (v) => Math.round(v * 1e4) / 1e4
+const put = (it, pts) => (it.pts = pts.map((p) => p.map(r4)))
+export const cornersOf = (it) => (it?.t === 'poly' ? it.pts : it?.t === 'incline' ? [F.inclineGeom(it).A, F.inclineGeom(it).B, F.inclineGeom(it).C] : [])
+// the corner within reach of p: { it, i, at, out: the direction away from the shape there }, or null
+export function cornerNear(fig, p, reach = 0.7) {
+  let best = null
+  for (const it of fig.items) cornersOf(it).forEach((at, i, all) => {
+    const d = dist(at, p)
+    if (d <= reach && (!best || d < best.d)) best = { it, i, at, d, out: F.cornerDirs(all, i).out }
+  })
+  return best
+}
+const lockedOf = (it) => (it.lock || []).flatMap((v, i) => (v ? [i] : []))
+// The places from which side ab is seen at the angle a, on the side of it where p is: the one nearest to p. A corner
+// with a locked angle moves along these when it is dragged itself.
+function onArc(a, b, angle, p) {
+  const c = dist(a, b)
+  const R = c / (2 * Math.sin(rad(angle)))
+  const side = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) >= 0 ? 1 : -1
+  const n = [(-side * (b[1] - a[1])) / c, (side * (b[0] - a[0])) / c]
+  const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+  const m = [mid[0] + n[0] * R * Math.cos(rad(angle)), mid[1] + n[1] * R * Math.cos(rad(angle))]
+  // measured from the middle of the arc, up to a little before its ends
+  const half = 180 - angle
+  const mean = deg(Math.atan2(n[1], n[0]))
+  let t = F.norm360(dirOf(m, p) - mean)
+  if (t > 180) t -= 360
+  t = Math.max(-half * 0.94, Math.min(half * 0.94, t))
+  return polar(m[0], m[1], R, mean + t)
+}
+// Makes the angle at corner i of a triangle this large, from the triangle o. What is locked stays; when all three
+// would be fixed, the lock that is no right angle gives way. False when there is no such triangle.
+export function setCorner(it, i, angle, o = it) {
+  const pts = o.pts.map((p) => [...p])
+  if (pts.length !== 3 || !(angle >= 1 && angle <= 178)) return false
+  let others = lockedOf(o).filter((k) => k !== i)
+  if (others.length === 2) others = [others.find((k) => Math.abs(o.lock[k] - 90) < 0.01) ?? others[0]]
+  const lock = o.lock ? o.lock.map((v, k) => (others.includes(k) ? v : 0)) : undefined
+  if (others.length) {
+    const j = others[0]
+    const m = 3 - i - j
+    const all = []
+    all[i] = angle
+    all[j] = o.lock[j]
+    all[m] = 180 - angle - all[j]
+    if (all[m] < 1) return false
+    // from the side between the first two corners, which stays
+    const way = F.isCcw(pts) ? 1 : -1
+    const L = (dist(pts[0], pts[1]) * Math.sin(rad(all[1]))) / Math.sin(rad(all[2]))
+    pts[2] = polar(...pts[0], L, dirOf(pts[0], pts[1]) + way * all[0])
+  } else if (i === 2) pts[2] = onArc(pts[0], pts[1], angle, pts[2])
+  else {
+    const j = 1 - i
+    const way = (F.isCcw(pts) ? 1 : -1) * (i ? -1 : 1)
+    pts[2] = polar(...pts[i], dist(pts[i], pts[2]), dirOf(pts[i], pts[j]) + way * angle)
+  }
+  put(it, pts)
+  if (lock?.some(Boolean)) it.lock = lock
+  else delete it.lock
+  return true
+}
+export function lockCorner(it, i, on = true) {
+  const lock = it.lock ? [...it.lock] : [0, 0, 0]
+  lock[i] = on ? r4(F.cornerAngle(it.pts, i)) : 0
+  // three locked angles would say the same thing twice
+  if (lock.every(Boolean)) lock[[0, 1, 2].find((k) => k !== i && Math.abs(lock[k] - 90) > 0.01)] = 0
+  if (lock.some(Boolean)) it.lock = lock
+  else delete it.lock
+}
+function dragCorner(it, k, p, q, o, free) {
+  const n = o.pts.length
+  const grid = (v) => Math.max(0.5, free ? v : to(v, 0.5))
+  const along = (a, b) => ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / (dist(a, b) || 1)
+  const pts = o.pts.map((x) => [...x])
+  if (o.rect) {
+    // the opposite corner stays, and so do the right angles
+    const a = pts[(k + 2) % 4]
+    for (const m of [(k + 1) % 4, (k + 3) % 4]) pts[m] = polar(...a, grid(along(a, o.pts[m])), dirOf(a, o.pts[m]))
+    pts[k] = [0, 1].map((x) => pts[(k + 1) % 4][x] + pts[(k + 3) % 4][x] - a[x])
+    return put(it, pts)
+  }
+  const locked = n === 3 ? lockedOf(o) : []
+  if (!locked.length) pts[k] = q
+  else if (locked.length > 1) {
+    // two angles fix the third: only the size is left
+    const j = locked.find((x) => x !== k)
+    const s = grid(along(o.pts[j], o.pts[k])) / dist(o.pts[j], o.pts[k])
+    o.pts.forEach((x, m) => (pts[m] = [0, 1].map((c) => o.pts[j][c] + (x[c] - o.pts[j][c]) * s)))
+  } else if (locked[0] === k) pts[k] = onArc(o.pts[(k + 1) % 3], o.pts[(k + 2) % 3], o.lock[k], p)
+  else pts[k] = polar(...o.pts[locked[0]], grid(along(o.pts[locked[0]], o.pts[k])), dirOf(o.pts[locked[0]], o.pts[k]))
+  // three corners on one line, or two in one place, are no triangle
+  if (pts.some((x, i) => dist(x, pts[(i + 1) % n]) < 0.2) || (n === 3 && pts.some((_, i) => F.cornerAngle(pts, i) < 0.5 || F.cornerAngle(pts, i) > 179))) return
+  put(it, pts)
+}
+const turned = (pts, a, [cx, cy] = F.centreOf(pts)) => pts.map(([x, y]) => polar(cx, cy, Math.hypot(x - cx, y - cy), deg(Math.atan2(y - cy, x - cx)) + a))
+const topOf = (pts) => [F.centreOf(pts)[0], Math.max(...pts.map((p) => p[1]))]
 
 // ---------------------------------------------------------------- handles
 const CORNERS = { ne: [1, 1], nw: [-1, 1], sw: [-1, -1], se: [1, -1] }
@@ -124,6 +240,10 @@ export function handlesOf(fig, it, px = 1 / 24) {
     case 'body': {
       const top = bodyCorner(it, 0, 1, 26 * px)
       return [...Object.entries(CORNERS).map(([k, [sx, sy]]) => h(k, bodyCorner(it, sx, sy, 6 * px))), { ...h('turn', top, 'turn'), stem: bodyCorner(it, 0, 1) }]
+    }
+    case 'poly': {
+      const [x, y] = topOf(it.pts)
+      return [...it.pts.map((p, k) => h('c' + k, p, 'end')), { ...h('turn', [x, y + 34 * px], 'turn'), stem: [x, y + 8 * px] }]
     }
     case 'axes':
       return Object.entries(CORNERS).map(([k, [sx, sy]]) => h(k, [sx > 0 ? it.x + it.w : it.x, sy > 0 ? it.y + it.h : it.y]))
@@ -162,12 +282,27 @@ export function dragHandle(fig, it, h, p, o, free = false) {
   const step = it.t === 'comp' || it.t === 'wire' ? 1 : 0.5
   const q = free ? p.map(r2) : p.map((v) => to(v, step))
   const len = (v, s = 0.5, min = s) => Math.max(min, free ? r2(v) : to(v, s))
+  const says = (a) => F.angText(a, fig.rad)
   switch (it.t) {
+    case 'poly': {
+      if (h === 'turn') {
+        const c = F.centreOf(o.pts)
+        const a = dirOf(c, p) - 90
+        const was = dirOf(o.pts[0], o.pts[1])
+        // the first side stops at the common directions
+        const by = free ? a : niceAngle(F.norm360(was + a)) - was
+        put(it, turned(o.pts, by, c))
+        return says(r2(F.norm360(was + by)))
+      }
+      const k = Number(h.slice(1))
+      dragCorner(it, k, p, q, o, free)
+      return it.rect ? `${r2(dist(it.pts[0], it.pts[1]))} × ${r2(dist(it.pts[1], it.pts[2]))}` : says(F.cornerAngle(it.pts, k))
+    }
     case 'body': {
       if (h === 'turn') {
         const a = deg(Math.atan2(p[1] - o.y, p[0] - o.x)) - 90
         it.rot = r2(F.norm360(niceAngle(F.norm360(a), free)))
-        return `${it.rot > 180 ? it.rot - 360 : it.rot}°`
+        return says(it.rot > 180 ? it.rot - 360 : it.rot)
       }
       // the opposite corner stays where it is
       const [sx, sy] = CORNERS[h]
@@ -202,13 +337,27 @@ export function dragHandle(fig, it, h, p, o, free = false) {
       const low = g.low
       const dx = p[0] - low[0]
       it.left = dx < 0 || undefined
+      if (h === 'top' && o.lock) {
+        // the angle was set by hand: the top slides along the slope
+        const t = rad(o.angle)
+        it.len = Math.min(60, len((Math.abs(dx) * Math.cos(t) + (p[1] - low[1]) * Math.sin(t)) * Math.cos(t), 0.5, 1))
+        it.x = r2(it.left ? low[0] - it.len : low[0])
+        return `${says(it.angle)}, ${it.len}`
+      }
       it.len = Math.min(60, len(Math.abs(dx), 0.5, 1))
       if (h === 'top') it.angle = Math.max(1, Math.min(80, niceAngle(deg(Math.atan2(p[1] - low[1], Math.max(0.01, Math.abs(dx)))), free)))
       it.x = r2(it.left ? low[0] - it.len : low[0])
-      return h === 'top' ? `${it.angle}°` : `${it.len}`
+      return h === 'top' ? says(it.angle) : `${it.len}`
     }
     case 'arrow': {
-      if (h === 'tail') {
+      if (o.lock) {
+        // the direction was set by hand: only the length changes
+        const [s, end] = [F.arrowStart(o, byIdOf(fig)), F.arrowEnd(o, byIdOf(fig))]
+        const [from, way] = h === 'tail' ? [end, -1] : [s, 1]
+        const u = [way * Math.cos(rad(o.dir)), way * Math.sin(rad(o.dir))]
+        it.len = Math.min(40, len((p[0] - from[0]) * u[0] + (p[1] - from[1]) * u[1], 0.5, 0.5))
+        if (h === 'tail') Object.assign(it, { x: r2(end[0] + u[0] * it.len), y: r2(end[1] + u[1] * it.len) })
+      } else if (h === 'tail') {
         const end = F.arrowEnd(o, new Map())
         it.x = q[0]
         it.y = q[1]
@@ -221,14 +370,14 @@ export function dragHandle(fig, it, h, p, o, free = false) {
         it.dir = free ? r2(F.norm360(a)) : F.snapAngle(a, fig)
         if (h === 'tip') it.len = len(Math.hypot(p[0] - s[0], p[1] - s[1]), 0.5, free ? 0.2 : 0.5)
       }
-      return `${Math.round(it.dir * 10) / 10}°, ${it.len}`
+      return `${says(it.dir)}, ${it.len}`
     }
     case 'line': case 'mirror': case 'interface': case 'comp': {
       const k = h === 'p1' ? 1 : 2
       it['x' + k] = q[0]
       it['y' + k] = q[1]
       const [dx, dy] = [it.x2 - it.x1, it.y2 - it.y1]
-      return dx || dy ? `${Math.round(F.norm360(deg(Math.atan2(dy, dx))) * 10) / 10}°, ${r2(Math.hypot(dx, dy))}` : ''
+      return dx || dy ? `${says(F.norm360(deg(Math.atan2(dy, dx))))}, ${r2(Math.hypot(dx, dy))}` : ''
     }
     case 'wire': case 'ray':
       it.pts[Number(h.slice(2))] = q
@@ -247,7 +396,7 @@ export function dragHandle(fig, it, h, p, o, free = false) {
       const a = F.norm360(deg(Math.atan2(p[1] - it.y, p[0] - it.x)))
       it[h] = free ? r2(a) : F.snapAngle(Math.round(a), fig, 3)
       it.r = Math.min(20, len(Math.hypot(p[0] - it.x, p[1] - it.y), 0.1, 0.3))
-      return `${r2(F.norm360(it.a2 - it.a1))}°`
+      return says(F.norm360(it.a2 - it.a1))
     }
     case 'lens':
       if (h === 'f') return `f = ${(it.f = Math.min(60, len(Math.abs(p[0] - it.x), 0.5)))}`
@@ -265,7 +414,11 @@ export function dragHandle(fig, it, h, p, o, free = false) {
 // ---------------------------------------------------------------- the keyboard: [ ] turn, + − grow
 // way: 1 counter-clockwise, −1 clockwise. True when the thing can be turned.
 export function turn(fig, it, way) {
+  if (it.lock && it.t !== 'poly') return false
   switch (it.t) {
+    case 'poly':
+      put(it, turned(it.pts, way * 15))
+      return true
     case 'arrow': {
       const list = F.snapAngles(fig)
       const cur = F.norm360(it.dir)
@@ -300,6 +453,16 @@ export function turn(fig, it, way) {
 export function grow(it, way) {
   const add = (k, step, min) => (it[k] = Math.max(min, r2(it[k] + way * step)))
   switch (it.t) {
+    case 'poly': {
+      const c = F.centreOf(it.pts)
+      const s = way > 0 ? 1.1 : 1 / 1.1
+      if (Math.max(...it.pts.map((p) => dist(p, c))) * s < 0.5) return false
+      put(it, it.pts.map((p) => [0, 1].map((k) => c[k] + (p[k] - c[k]) * s)))
+      return true
+    }
+    case 'text':
+      it.s = Math.max(8, Math.min(48, F.sizeOf(it) + way * 2))
+      return true
     case 'arrow': case 'wave': add('len', 0.5, 0.5); return true
     case 'incline': add('len', 0.5, 1); return true
     case 'circle': case 'arc': case 'angle': add('r', 0.1, 0.3); return true
@@ -319,7 +482,7 @@ export function grow(it, way) {
 export function shifted(o, dx, dy) {
   for (const k of ['x', 'x1', 'x2']) if (k in o) o[k] = r2(o[k] + dx)
   for (const k of ['y', 'y1', 'y2']) if (k in o) o[k] = r2(o[k] + dy)
-  if (o.pts && o.t !== 'data') o.pts = o.pts.map((p) => [r2(p[0] + dx), r2(p[1] + dy)])
+  if (o.pts && o.t !== 'data') o.pts = o.pts.map((p) => (o.t === 'poly' ? [r4(p[0] + dx), r4(p[1] + dy)] : [r2(p[0] + dx), r2(p[1] + dy)]))
   return o
 }
 // what moves when these are dragged: points, a fitted line and a function's curve are held by their axes, and a slope carries its bodies
@@ -334,9 +497,89 @@ export function movers(fig, ids) {
   }
   return [...out]
 }
+// ---------------------------------------------------------------- turning and mirroring, one thing or many
+// the places that say where a thing is
+function spotsOf(it) {
+  if (it.pts && it.t !== 'data') return it.pts
+  if ('x1' in it) return [[it.x1, it.y1], [it.x2, it.y2]]
+  if (it.t === 'axes') return [[it.x, it.y], [it.x + it.w, it.y + it.h]]
+  if (it.t === 'incline') return cornersOf(it)
+  if (it.t === 'wave') return [[it.x, it.y], [it.x + it.len, it.y]]
+  if (it.t === 'circle' || it.t === 'body') {
+    const [w, h] = it.r ? [it.r, it.r] : [it.w / 2, it.h / 2]
+    return [[it.x - w, it.y - h], [it.x + w, it.y + h]]
+  }
+  if (it.t === 'arrow') return it.from ? [] : [[it.x, it.y], F.arrowEnd(it, new Map())]
+  return 'x' in it ? [[it.x, it.y]] : []
+}
+export function boxOf(items) {
+  const all = items.flatMap(spotsOf)
+  if (!all.length) return null
+  const [X, Y] = [0, 1].map((k) => all.map((p) => p[k]))
+  return [Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)]
+}
+const onGrid = (items) => items.some((i) => i.t === 'comp' || i.t === 'wire')
+// what turns or is mirrored together with these: what moves with them, and for a mirror the arrows of the bodies
+export function together(fig, ids, withArrows = false) {
+  const out = new Set([...ids.filter((id) => fig.items.some((i) => i.id === id && i.t === 'arrow')), ...movers(fig, ids)])
+  if (withArrows) for (const i of fig.items) if (out.has(i.from)) out.add(i.id)
+  return [...out]
+}
+// the point a group turns about; circuits turn about a grid point, so that their wires still meet
+export function pivotOf(items) {
+  const b = boxOf(items)
+  if (!b) return null
+  const c = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]
+  return onGrid(items) ? c.map(Math.round) : c
+}
+// how far a group turns for this wish: circuits in quarters, the rest at the common angles
+export const turnStep = (items, a, free = false) => (onGrid(items) ? Math.round(a / 90) * 90 : niceAngle(a, free))
+const place = (it, map) => {
+  const r = it.t === 'poly' ? r4 : r2
+  if (it.pts && it.t !== 'data') it.pts = it.pts.map((p) => map(p).map(r))
+  else if ('x1' in it) {
+    ;[it.x1, it.y1] = map([it.x1, it.y1]).map(r)
+    ;[it.x2, it.y2] = map([it.x2, it.y2]).map(r)
+  } else if ('x' in it) {
+    // what always stands upright goes to its new place as it is
+    const b = boxOf([it])
+    const c = ['axes', 'incline', 'wave'].includes(it.t) ? [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2] : [it.x, it.y]
+    const [x, y] = map(c)
+    it.x = r(it.x + x - c[0])
+    it.y = r(it.y + y - c[1])
+  }
+}
+// Turns items (copies of how they were) by a degrees about c.
+export function spin(items, a, c) {
+  const [cos, sin] = Math.abs(a % 90) < 1e-9 ? [Math.round(Math.cos(rad(a))), Math.round(Math.sin(rad(a)))] : [Math.cos(rad(a)), Math.sin(rad(a))]
+  for (const it of items) {
+    if (c) place(it, ([x, y]) => [c[0] + (x - c[0]) * cos - (y - c[1]) * sin, c[1] + (x - c[0]) * sin + (y - c[1]) * cos])
+    if (it.t === 'body') it.rot = r2(F.norm360((it.rot || 0) + a))
+    if (it.t === 'arrow') it.dir = r2(F.norm360(it.dir + a))
+    if ('a1' in it) for (const k of ['a1', 'a2']) it[k] = r2(F.norm360(it[k] + a))
+  }
+  return items
+}
+// The mirror image of items in the middle line of all of them: left to right, or (down) upside down.
+export function flip(items, down = false) {
+  const b = boxOf(items)
+  const c = b ? [b[0] + b[2], b[1] + b[3]] : [0, 0]
+  const dir = (a) => r2(F.norm360((down ? 0 : 180) - a))
+  for (const it of items) {
+    if (b) place(it, ([x, y]) => (down ? [x, c[1] - y] : [c[0] - x, y]))
+    if (it.t === 'body') it.rot = r2(F.norm360(-(it.rot || 0)))
+    if (it.t === 'arrow') it.dir = dir(it.dir)
+    if ('a1' in it) [it.a1, it.a2] = [dir(it.a2), dir(it.a1)]
+    if (it.t === 'incline' && !down) it.left ? delete it.left : (it.left = true)
+    // the hatching, or each medium, stays on its own side of the line
+    if (['line', 'mirror', 'interface'].includes(it.t)) [it.x1, it.y1, it.x2, it.y2] = [it.x2, it.y2, it.x1, it.y1]
+  }
+  return items
+}
 // the thing at p when nothing is right under the pointer: inside a circle, a slope or a pair of axes
 export function insideOf(fig, p) {
   for (const i of [...fig.items].reverse()) {
+    if (i.t === 'poly' && F.insidePoly(i.pts, p)) return i.id
     if (i.t === 'circle' && Math.hypot(p[0] - i.x, p[1] - i.y) <= i.r) return i.id
     if (i.t === 'incline') {
       const [t, d] = onSeat(seats({ items: [i] })[0], p[0], p[1])

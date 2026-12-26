@@ -2,14 +2,17 @@
 // Alan one that takes a shape with 3, 4, 5, 6 sides. While they think the drop comes apart: Ada's drops spin like a
 // skater, faster when they are pulled in, and Alan counts, one drop dividing at a time. A Being is a handful of round
 // drops on springs; what it does only says where they want to be, so anything can begin in the middle of anything else.
-// A face is a canvas in the page, faceHtml(who); it draws itself. Big ones, and one that thinks, are always alive. A
-// small one rests between short moves, so that a mark in the corner costs nothing most of the time. With calm motion
-// they stand still.
+// It has a state (rest, think, glad, hear, read, sleep: do()) and small acts on top of it (ACTS: act()): at rest one of
+// them now and then, and one that fits when something happens to it. The body is a ball: the eyes slide round it.
+// A face is a canvas in the page, faceHtml(who); it draws itself. A small one that only breathes is drawn 30 times a
+// second, and when nobody has touched the page for a while it falls asleep and draws nothing until somebody does. With
+// calm motion they stand still.
 const TAU = Math.PI * 2
 const TINT = { ada: '#ff86c4', alan: '#4bd3bf' }
+const NEARER = { ada: '#ffaed8', alan: '#86e6d7' } // the drop that goes round it, while it is in front
 const EYE = '15 24 38'
-const SMALL = 64 // px: below this the eyes are a little larger, and the face rests
-const REST = 5200 // ms between the moves of a small one
+const SMALL = 64 // px: below this the eyes are a little larger, and it is drawn less often while it only breathes
+const ROOM = 1.32 // the canvas is this much wider than the face, so that it can hop and let a drop go round it
 const DROPS = 7 // 0 is the body, the others come out of it
 const TICK = 1 / 240
 
@@ -28,11 +31,40 @@ const EYES = {
   happy: [[-0.115, 0.055], [0, -0.07], [0.115, 0.055]],
   shut: [[-0.105, 0], [0, 0.012], [0.105, 0]],
 }
-// now and then it looks round by itself, and it blinks
 const LOOK = 7.5
 const eyeTime = (who, t) => (who === 'ada' ? t : t + 2.4) % LOOK
-const looksRound = (k) => k > 3.4 && k < 5.8
-const blinks = (k) => (k > 1.6 && k < 1.74) || (k > 4.7 && k < 4.84)
+const blinks = (k) => (k > 1.6 && k < 1.74) || (k > 4.7 && k < 4.84) || (k > 4.98 && k < 5.1)
+// the eyes stand open for a while, then they are > < again
+const awake = (who, t) => (who === 'ada' ? t : t + 7) % 19 > 9.5
+
+// ---------------------------------------------------------------- the acts
+// What one asks for while it lasts, k going from 0 to 1: tall (1: round), lift (up is less than 0), yaw and nod (where
+// the ball is turned to), roll (the same, all the way round), tilt, wink, eye, moon (the angle of a drop that goes
+// round it), and what rest() gives. The springs follow, so each is only a few places.
+const wave = (k, n = 1) => Math.sin(k * n * Math.PI * 2)
+const bump = (k, a, b) => Math.sin(clamp((k - a) / (b - a)) * Math.PI)
+export const ACTS = {
+  look: [2.4, (k) => ({ eye: 'open', yaw: wave(k) * 0.62, nod: -0.12 * bump(k, 0, 1) })],
+  up: [1.7, (k) => ({ eye: 'open', nod: -0.5 * bump(k, 0, 0.9), yaw: 0.3 * bump(k, 0.1, 1) })],
+  wink: [0.75, (k) => ({ eye: 'open', wink: k > 0.25 && k < 0.7 ? 1 : 0, tilt: -0.12 * bump(k, 0, 1) })],
+  tilt: [1.9, (k) => ({ eye: 'open', tilt: k < 0.5 ? 0.3 : k < 0.86 ? -0.22 : 0 })],
+  stretch: [2.1, (k) => ({ eye: k < 0.72 ? 'shut' : 'open', tall: k < 0.22 ? 0.86 : k < 0.62 ? 1.17 : k < 0.72 ? 0.93 : 1, nod: k > 0.22 && k < 0.62 ? -0.3 : 0 })],
+  hop: [1.05, (k) => ({ eye: 'happy', tall: k < 0.2 ? 0.8 : k < 0.5 ? 1.13 : k < 0.68 ? 0.86 : 1, lift: k > 0.2 && k < 0.5 ? -0.3 : 0 })],
+  roll: [1.5, (k) => ({ eye: 'open', roll: ease(k), tall: 1 - 0.07 * bump(k, 0, 1) })],
+  moon: [3.6, (k) => ({ eye: 'open', swell: -0.13, moon: k * 2, yaw: 0.55 * Math.sin(k * 2 * TAU - 0.5) * bump(k, -0.15, 1.15) })],
+  swing: [2.2, (k) => ({ eye: 'happy', tilt: 0.42 * wave(k, 2) * (1 - k), yaw: 0.35 * wave(k, 2) * (1 - k) })], // Ada
+  shapes: [2.6, (k) => ({ eye: 'open', sides: [3, 4, 5, 6, 6][Math.floor(k * 4.99)] })], // Alan goes through them all
+  halves: [1.7, (k) => (k < 0.62 ? { face: 0, drops: Array.from({ length: DROPS }, (_, i) => [(i % 2 ? 1 : -1) * 0.52, 0, i < 2 ? 0.42 : 0.3]), size: 0, melt: 0.14 } : { eye: 'happy' })], // and divides once
+  // when something happens to it
+  hello: [1.5, (k) => ({ eye: 'happy', tall: k < 0.14 ? 0.82 : k < 0.36 ? 1.13 : k < 0.5 ? 0.88 : 1, lift: k > 0.14 && k < 0.36 ? -0.28 : 0, tilt: k > 0.45 ? 0.26 * wave((k - 0.45) / 0.55, 2) : 0 })],
+  notice: [0.8, (k) => ({ eye: 'open', tall: k < 0.35 ? 1.12 : 1, lift: k < 0.35 ? -0.1 : 0 })],
+  poke: [0.9, (k) => ({ eye: k < 0.3 ? 'shut' : 'happy', tall: k < 0.2 ? 0.76 : 1, tilt: 0.16 * wave(k, 2) * (1 - k) })],
+  nod: [1.1, (k) => ({ eye: 'happy', nod: 0.45 * Math.max(0, wave(k, 2)) })],
+  hm: [2.3, (k) => ({ eye: 'open', tilt: 0.3 * bump(k, 0, 1.1), yaw: 0.42 * bump(k, 0, 1), nod: -0.2 })],
+  wake: [1.9, (k) => ({ eye: k < 0.55 ? 'shut' : 'open', tall: k < 0.2 ? 0.86 : k < 0.52 ? 1.16 : 1, tilt: k > 0.55 ? 0.2 * wave((k - 0.55) / 0.45, 2) : 0 })],
+}
+const SOLO = ['look', 'up', 'wink', 'tilt', 'stretch', 'hop', 'roll', 'moon']
+const IDLE = { ada: [...SOLO, 'swing'], alan: [...SOLO, 'shapes', 'halves'] }
 
 // ---------------------------------------------------------------- where the drops want to be
 // → { drops: [x, y, radius] each, sides: Alan's shape, melt: how far two drops reach for each other, face: 0 without
@@ -79,10 +111,26 @@ function think(who, s, turn0) {
   for (let i = 0; i < DROPS; i++) drops.push([...ring(i, 5, d * (1 + 0.07 * Math.sin((i / 5) * TAU * 2 + s * 3))), mix(0.33, 0.235, k) * (i < 5 ? 1 : 0.6)])
   return { drops, melt: mix(0.3, 0.14, k), face: 0, drift: 0.62 / (d * d + 0.05), stiff: 16, damp: 0.7 }
 }
+// it listens: open eyes, and it swells as a voice does
+function hear(who, t, spin) {
+  return { ...rest(who, t, spin), eye: 'open', swell: 0.05 * Math.sin(t * 7) + 0.03 * Math.sin(t * 11.3), tilt: 0.14 * Math.sin(t * 1.1), nod: 0.12 }
+}
+// it reads along: line by line, a quick way back
+function read(who, t, spin) {
+  const k = (t % 1.5) / 1.5
+  return { ...rest(who, t, spin), eye: 'open', yaw: k < 0.82 ? mix(-0.62, 0.28, k / 0.82) : -0.62, nod: -0.32 + 0.12 * (Math.floor(t / 1.5) % 4) }
+}
+// asleep it is round and low, breathes slowly, and a small bubble goes up at times
+function sleep(s) {
+  const k = (s % 4.4) / 4.4
+  const drops = [[0, 0.05, 0.72]]
+  if (s > 2 && k > 0.4) drops[1] = [mix(0.4, 0.74, (k - 0.4) / 0.6), mix(-0.3, -1.02, (k - 0.4) / 0.6), 0.15 * bump(k, 0.4, 1.02)]
+  return { drops, melt: 0.12, eye: 'shut', tall: 1 + 0.045 * wave(k), nod: 0.25 }
+}
 const BURST = 0.5
 const GLAD = 2.1
 function glad(who, t, s, spin, turn0) {
-  if (s > BURST) return { ...rest(who, t, spin), eye: 'happy', stiff: 16, damp: 0.52 }
+  if (s > BURST) return { ...rest(who, t, spin), eye: 'happy', stiff: 16, damp: 0.52, lift: s > 0.95 && s < 1.15 ? -0.24 : 0, tall: s > 0.95 && s < 1.15 ? 1.1 : 1 }
   const drops = []
   for (let i = 0; i < DROPS; i++) drops.push([...ring(i, 6, 0.65), i < 6 ? 0.22 : 0.12])
   return { drops, melt: 0.14, face: 0, eye: 'happy', turn: turn0 + TAU / 3, stiff: 17, damp: 0.7 }
@@ -95,8 +143,10 @@ const pull = (o, goal, w, z, h) => {
   o[0] += o[1] * h
 }
 export class Being {
-  constructor(who, t = 0.9) {
-    Object.assign(this, { who, t, doing: 'rest', since: t, spin: [0, 0], turn0: 0, melt: 0.3, face: 1, low: 0, puff: [0, 0], aim: [0, 0], want: [0, 0], leans: 0, near: 0, keys: 0 })
+  constructor(who, t = 0.9, random = Math.random) {
+    Object.assign(this, { who, t, doing: 'rest', since: t, spin: [0, 0], turn0: 0, melt: 0.3, face: 1, low: 0, puff: [0, 0], want: null, leans: 0, keys: 0, random, doingNow: null, last: [], next: t + 2.5 + random() * 3, roll: 0, moon: null, out: false, carry: [0, 0] })
+    // each on a spring: how tall it is, how far up, where the ball is turned to, how it leans, one eye shut, its size
+    this.body = { tall: [1, 0], lift: [0, 0], yaw: [0, 0], nod: [0, 0], tilt: [0, 0], wink: [0, 0], swell: [0, 0], tx: [0, 0], ty: [0, 0] }
     const g = rest(who, t, 0)
     this.drops = Array.from({ length: DROPS }, (_, i) => (g.drops[i] || [0, 0, 0.16]).map((v) => [v, 0]))
     this.eyes = EYES.squeeze.map((p) => p.map((v) => [v, 0]))
@@ -112,24 +162,36 @@ export class Being {
     this.turn0 = Math.round(this.spin[0] / (TAU / COUNT)) * (TAU / COUNT)
   }
   cheer() {
+    this.stop()
     this.doing = ''
     this.do('glad')
   }
-  // -1 … 1 each way: where it looks
+  // one of the ACTS; one that has begun gives way only to something that happens to it
+  act(name, now = true) {
+    if (this.doing === 'think' || (this.doing === 'glad' && now) || (!now && this.doingNow)) return
+    if (this.doing === 'sleep') this.do('rest')
+    this.stop()
+    this.doingNow = { name, since: this.t }
+    this.last = [name, ...this.last].slice(0, 3)
+  }
+  stop() {
+    this.doingNow = null
+    this.roll = 0
+    this.next = this.t + 3.2 + this.random() * 4.2
+  }
+  // -1 … 1 each way: where it looks; null: nowhere in particular
   look(x, y) {
-    this.want = [x, y]
+    this.want = x == null ? null : [x, y]
   }
   // a key was pressed: it leans in and feels it
   key() {
     this.keys = this.t + 1.2
     this.puff[1] += 0.35
   }
-  // a moment at which it can stop without looking caught in the middle of something
+  // it only breathes: a few pictures a second are enough
   calm() {
-    const k = eyeTime(this.who, this.t)
-    const eyesStill = !looksRound(k) && !(k > 1.5 && k < 2) && !(k > 5.7 && k < 6.2)
-    const settled = this.who === 'ada' ? this.t % PUSH > 3.2 : this.t % HOLD > 1
-    return this.doing === 'rest' && this.t - this.since > 1 && this.t > this.keys + 0.4 && eyesStill && settled
+    const quick = Object.values(this.body).some((o) => Math.abs(o[1]) > 0.12)
+    return (this.doing === 'rest' || this.doing === 'sleep') && !this.doingNow && !this.want && this.t - this.since > 1 && this.t > this.keys + 0.4 && !quick && Math.abs(this.puff[1]) < 0.1 && Math.abs(this.way[0] - 1) < 0.02
   }
   step(dt) {
     for (let left = Math.min(dt, 0.2); left > 1e-6; left -= TICK) this.tick(Math.min(left, TICK))
@@ -139,7 +201,34 @@ export class Being {
     if (this.doing === 'glad' && this.t - this.since > GLAD) this.do('rest')
     const { who, t, doing } = this
     const s = t - this.since
-    const g = doing === 'think' ? think(who, s, this.turn0) : doing === 'glad' ? glad(who, t, s, this.spin[0], this.turn0) : rest(who, t, this.spin[0])
+    const spin = this.spin[0]
+    let g = doing === 'think' ? think(who, s, this.turn0) : doing === 'glad' ? glad(who, t, s, spin, this.turn0) : doing === 'hear' ? hear(who, t, spin) : doing === 'read' ? read(who, t, spin) : doing === 'sleep' ? sleep(s) : rest(who, t, spin)
+    if (doing === 'think') this.doingNow = null
+    if (doing === 'rest' && !this.doingNow && !this.want && t > this.next && t > this.keys) {
+      const list = IDLE[who].filter((a) => !this.last.includes(a))
+      this.act(list[Math.floor(this.random() * list.length)])
+    }
+    if (this.doingNow) {
+      const [name, since] = [this.doingNow.name, this.doingNow.since]
+      const [len, at] = ACTS[name]
+      if (t - since >= len) this.stop()
+      else {
+        g = { ...g, ...at((t - since) / len) }
+        if (g.size === 0) g.sides = 0
+        this.roll = (g.roll || 0) * TAU
+      }
+    }
+    // the drop that goes round it is the last one, so that it never takes one the body needs
+    this.moon = g.moon == null ? null : g.moon * TAU - Math.PI / 2
+    if (this.moon != null) {
+      const out = ease(bump(g.moon, 0, 2) * 2.6)
+      const z = Math.sin(this.moon) // 1: nearest
+      g.drops[DROPS - 1] = [Math.cos(this.moon) * mix(0.4, 1.03, out), (0.2 * z - 0.12) * out, mix(0.14, 0.19 * (1 + 0.28 * z), out)]
+      this.out = out > 0.97
+    }
+    // carried: some of it is left behind
+    const drag = Math.hypot(...this.carry)
+    if (drag > 0.05 && doing !== 'think') g.drops[DROPS - 2] = [-this.carry[0] * 0.55, -this.carry[1] * 0.55, 0.4]
     const near = (from, goal, w) => from + (goal - from) * (1 - Math.exp(-w * h))
     if (g.turn != null) {
       this.spin[1] += (110 * (g.turn - this.spin[0]) - 14 * this.spin[1]) * h
@@ -148,7 +237,8 @@ export class Being {
     const [w, z] = [g.stiff || 11, g.damp || 0.62]
     this.drops.forEach((d, i) => {
       const goal = g.drops[i] || [0, 0, 0.16] // waiting inside the body
-      d.forEach((o, j) => pull(o, goal[j], w, z, h))
+      const moon = this.moon != null && i === DROPS - 1
+      d.forEach((o, j) => pull(o, goal[j], moon ? 26 : w, moon ? 1 : z, h))
     })
     if (g.sides && g.sides !== this.sides[1]) {
       this.sides = [this.size[0] < 0.05 ? g.sides : this.sides[1], g.sides]
@@ -163,28 +253,45 @@ export class Being {
     const seen = home ? g.face ?? 1 : 0
     this.face = near(this.face, seen, seen ? 9 : 26)
     this.low = near(this.low, g.low || 0, 9)
-    const k = eyeTime(who, t)
     const typing = t < this.keys
-    const at = Math.hypot(...this.want) > 0.05
-    const own = !at && doing === 'rest' && looksRound(k)
-    this.aim[0] = near(this.aim[0], at ? this.want[0] : own ? Math.sin((k - 3.4) * 2.6) * 0.75 : 0, 9)
-    this.aim[1] = near(this.aim[1], at ? this.want[1] : 0, 9)
-    this.leans = near(this.leans, typing ? 0.09 : 0.03, 9)
-    const shut = doing === 'think' || (blinks(k) && doing !== 'glad')
-    const shape = EYES[g.eye || (shut ? 'shut' : at || own || typing ? 'open' : 'squeeze')]
+    const at = this.want && !this.doingNow?.name.match(/roll|moon/) ? this.want : null
+    const b = this.body
+    pull(b.tall, g.tall ?? 1, 17, 0.56, h)
+    pull(b.lift, g.lift || 0, 15, 0.6, h)
+    // acts one after another add up: it still stays inside its picture
+    b.tall[0] = clamp(b.tall[0], 0.72, 1.2)
+    b.lift[0] = clamp(b.lift[0], -0.24, 0.1)
+    pull(b.yaw, at ? at[0] * 0.62 : g.yaw || 0, 13, 0.8, h)
+    pull(b.nod, at ? at[1] * 0.5 : g.nod || 0, 13, 0.8, h)
+    pull(b.tilt, g.tilt || 0, 13, 0.55, h)
+    pull(b.wink, g.wink || 0, 34, 0.9, h)
+    pull(b.swell, (g.swell || 0) + (at ? 0.05 : 0) + (doing === 'rest' ? 0.022 * Math.sin(t * 1.7) : 0), 20, 0.7, h)
+    pull(b.tx, at ? at[0] : 0, 9, 0.8, h)
+    pull(b.ty, at ? at[1] : 0, 9, 0.8, h)
+    this.leans = near(this.leans, typing ? 0.09 : 0.04, 9)
+    const shut = doing === 'think' || (blinks(eyeTime(who, t)) && doing !== 'glad' && !this.doingNow)
+    const shape = EYES[shut ? 'shut' : g.eye || (at || typing || awake(who, t) ? 'open' : 'squeeze')]
     this.eyes.forEach((p, i) => p.forEach((o, j) => pull(o, shape[i][j], shut ? 60 : 30, 0.8, h)))
   }
   // how far a point is from the outline (less than 0: inside), as a function made once for each picture
   field() {
-    const [c, s] = [Math.cos(this.spin[0]), Math.sin(this.spin[0])]
-    const big = 1 + this.puff[0] * 0.35
-    const [lx, ly] = [this.aim[0] * this.leans, this.aim[1] * this.leans]
-    const drops = this.drops.map(([x, y, r]) => [x[0] * c - y[0] * s + lx, x[0] * s + y[0] * c + ly, Math.max(0.001, r[0] * big)])
+    const angle = this.spin[0] + this.body.tilt[0] * 0.6
+    const [c, s] = [Math.cos(angle), Math.sin(angle)]
+    const big = 1 + clamp(this.puff[0] * 0.35, -0.08, 0.08) + this.body.swell[0]
+    const [tall, lift] = [this.body.tall[0], this.body.lift[0]]
+    const [lx, ly] = [this.body.tx[0] * this.leans, this.body.ty[0] * this.leans]
+    const drops = this.drops.map(([x, y, r], i) => {
+      if ((this.moon != null && i === DROPS - 1) || (this.doing === 'sleep' && i === 1)) return [x[0], y[0], Math.max(0.001, r[0])] // not turned with the body
+      return [x[0] * c - y[0] * s + lx, x[0] * s + y[0] * c + ly, Math.max(0.001, r[0] * big)]
+    })
+    if (this.moon != null && this.out) drops.pop() // on its own: paint() draws it
     const k = this.melt
     const size = this.size[0] * big
     const [from, to] = this.sides
     const way = this.way[0]
-    return (x, y) => {
+    return (x0, y0) => {
+      const x = x0 * tall
+      const y = (y0 - lift) / tall
       let d = 9
       const join = (e) => {
         const m = Math.max(k - Math.abs(d - e), 0) / k
@@ -212,14 +319,14 @@ function toSide(x, y, n) {
   return (u > 0 || v > 0 ? Math.hypot(Math.max(u, 0), v) : u) - round
 }
 
-// The outline: closed lines of points in the square -1 … 1, found on a grid of n by n cells (marching squares).
+// The outline: closed lines of points in the square -half … half, found on a grid of n by n cells (marching squares).
 // Inside is on the left of a line, so a hole goes the other way round.
-export function outline(field, n) {
+export function outline(field, n, half = ROOM) {
   const N = n + 1
-  const at = (i) => (i / n) * 2 - 1
+  const at = (i) => ((i / n) * 2 - 1) * half
   const v = new Float64Array(N * N)
   // four by four points at a time: far from the outline their middle speaks for all of them
-  const far = (3.5 * 2) / n
+  const far = (3.7 * 2 * half) / n
   for (let J = 0; J < N; J += 4) {
     for (let I = 0; I < N; I += 4) {
       const d = field(at(I + 1.5), at(J + 1.5))
@@ -276,38 +383,72 @@ function paint(cv, b) {
   if (!w) return
   if (cv.width !== w || cv.height !== w) cv.width = cv.height = w
   const g = cv.getContext('2d')
-  const R = w / 2
+  const R = w / 2 / ROOM
   g.setTransform(1, 0, 0, 1, 0, 0)
   g.clearRect(0, 0, w, w)
-  g.translate(R, R)
-  g.fillStyle = TINT[b.who]
-  g.beginPath()
-  for (const line of outline(b.field(), clamp(Math.round(w / 3), 48, 108))) {
-    line.forEach(([x, y], i) => (i ? g.lineTo(x * R, y * R) : g.moveTo(x * R, y * R))) // each drop is a line of its own
-    g.closePath()
+  g.translate(w / 2, w / 2)
+  const body = new Path2D()
+  for (const line of outline(b.field(), clamp(Math.round(w / 3), 56, 120))) {
+    line.forEach(([x, y], i) => (i ? body.lineTo(x * R, y * R) : body.moveTo(x * R, y * R))) // each drop is a line of its own
+    body.closePath()
   }
-  g.fill()
+  // the drop that goes round it: behind the body, or in front of the eyes
+  const front = b.moon != null && Math.sin(b.moon) > 0
+  const moon = () => {
+    const [x, y, r] = b.drops[DROPS - 1]
+    g.fillStyle = front ? NEARER[b.who] : TINT[b.who]
+    g.beginPath()
+    g.arc(x[0] * R, y[0] * R, Math.max(0, r[0]) * R, 0, TAU)
+    g.fill()
+  }
+  if (b.moon != null && b.out && !front) moon()
+  g.fillStyle = TINT[b.who]
+  g.fill(body)
   if (b.face < 0.02) return
-  const size = (css < SMALL ? 1.18 : 1) * mix(0.6, 1, b.face)
-  g.translate((b.drops[0][0][0] + b.aim[0] * (0.12 + b.leans)) * R, (b.drops[0][1][0] + b.aim[1] * (0.08 + b.leans) - 0.02 + b.low) * R)
+  const { tall, lift, yaw, nod, tilt, wink, tx, ty } = b.body
+  const size = (css < SMALL * ROOM ? 1.18 : 1) * mix(0.6, 1, b.face)
+  g.save()
+  g.clip(body) // an eye that goes round the side goes behind it
+  g.translate((b.drops[0][0][0] + tx[0] * b.leans) * R, ((b.drops[0][1][0] + ty[0] * b.leans - 0.02 + b.low) * tall[0] + lift[0]) * R)
+  g.rotate(tilt[0])
   g.lineCap = g.lineJoin = 'round'
   g.lineWidth = R * 0.105 * size
-  g.strokeStyle = `rgb(${EYE} / ${b.face})`
+  // the body is a ball: an eye has a place on it, and turns away with it
+  const ball = b.who === 'ada' ? 0.74 : 0.64
+  const apart = Math.asin((0.27 * size) / ball)
+  const y0 = Math.sin(clamp(nod[0], -0.8, 0.8)) * ball * 0.62
   for (const d of [-1, 1]) {
+    const angle = d * apart + yaw[0] + b.roll
+    const wide = Math.cos(angle) / Math.cos(apart)
+    if (wide < 0.04) continue
+    g.strokeStyle = `rgb(${EYE} / ${b.face * clamp(wide * 4)})`
+    const shut = d < 0 ? wink[0] : 0
     g.beginPath()
-    for (const [x, y] of b.eyes) g.lineTo(d * (0.27 + x[0]) * size * R, y[0] * size * R)
+    b.eyes.forEach(([x, y], i) => {
+      const [u, v] = [mix(x[0], EYES.shut[i][0], shut), mix(y[0], EYES.shut[i][1], shut)]
+      g.lineTo((Math.sin(angle) * ball + (d * u * size * Math.min(wide, 1.1)) / tall[0]) * R, (y0 + v * size * tall[0]) * R)
+    })
     g.stroke()
   }
+  g.restore()
+  if (b.out && front) moon()
 }
 
 // ---------------------------------------------------------------- the faces on the page
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.classList.contains('dq-still')
 const all = () => document.querySelectorAll('canvas[data-face]')
-const lives = new WeakMap() // canvas → { b: its Being, until: it moves at least to this time, wake: when it moves again }
-const mouse = [0, 0]
+// canvas → { b: its Being, seen: whether it was shown the last time, at: where it was, over: the pointer is on it }
+const lives = new WeakMap()
+const mouse = { x: 0, y: 0, at: -1e9, touch: false } // the pointer, and when it last moved
+const glance = { on: null, until: 0, last: -1e9 } // the student writes in an answer: it looks there for a moment
+const SLOW = 33 // ms between the pictures of one that only breathes
+const TIRED = 100e3 // ms without anybody: it falls asleep
+const DEEP = 45e3 // and later it stops altogether
+const NEAR = 190 // px: a small one follows a pointer this near
 let running = false
 let alarm = 0
 let last = 0
+let used = 0 // when somebody last did something
 
 export function faceHtml(who, cls = '') {
   setTimeout(start) // when it stands in the page
@@ -317,68 +458,129 @@ function start() {
   if (running) return
   clearTimeout(alarm)
   running = true
-  last = performance.now()
   requestAnimationFrame(frame)
 }
-// something went right: every face on the page bursts into drops and comes together again
-export function cheer() {
+const each = (what) => {
   if (still()) return
-  for (const c of all()) lives.get(c)?.b.cheer()
+  for (const c of all()) if (lives.has(c)) what(lives.get(c).b, c)
   start()
+}
+// something went right: every face on the page bursts into drops and comes together again
+export const cheer = () => each((b) => b.cheer())
+// an answer has arrived: 'glad' when it holds, 'hm' with something to look at again, or else 'nod'
+export const react = (how) => (how === 'glad' ? cheer() : each((b) => (b.do('rest'), b.act(how))))
+
+// what the page around it is doing
+function stateOf(c, b, small, now) {
+  if (c.closest('.tu-wait')) return 'think'
+  if (b.doing === 'glad') return 'glad'
+  if (document.querySelector('.tu-field.hearing:not(.noting)')) return 'hear'
+  if (small && document.querySelector('#tab-grade .gw')?.checkVisibility?.()) return 'read'
+  return now - used > TIRED ? 'sleep' : 'rest'
+}
+// where to look, or nothing in particular
+function wantOf(r, small, now) {
+  const [x, y] = [r.left + r.width / 2, r.top + r.height / 2]
+  const to = (px, py, far) => {
+    const [u, v] = [(px - x) / far, (py - y) / far]
+    const d = Math.max(1, Math.hypot(u, v))
+    return [u / d, v / d]
+  }
+  if (now - mouse.at < (small ? 2600 : 6000) && (!small || Math.hypot(mouse.x - x, mouse.y - y) < NEAR)) return to(mouse.x, mouse.y, small ? 90 : 260)
+  if (now < glance.until && glance.on?.isConnected) {
+    const e = glance.on.getBoundingClientRect()
+    return to(e.left + e.width / 2, Math.min(e.bottom, innerHeight), 260)
+  }
+  return []
 }
 function frame(now) {
   const dt = Math.min(60, Math.max(0, now - last)) / 1000
   last = now
-  let moving = false
-  let next = Infinity
+  let quick = false
+  let slow = false
   for (const c of all()) {
-    const size = c.clientWidth
-    if (!size || (c.checkVisibility && !c.checkVisibility({ visibilityProperty: true }))) continue
+    const size = c.clientWidth / ROOM
     let m = lives.get(c)
-    const fresh = !m || c.width !== Math.round(size * Math.min(devicePixelRatio || 1, 2))
-    if (!m) lives.set(c, (m = { b: new Being(c.dataset.face), until: 2, wake: 0 }))
-    const { b } = m
-    if (still()) {
-      if (fresh || b.doing !== 'rest') paint(c, (m.b = new Being(b.who)))
+    if (!size || (c.checkVisibility && !c.checkVisibility({ visibilityProperty: true }))) {
+      if (m) m.seen = m.at = null
       continue
     }
-    if (c.closest('.tu-wait')) b.do('think')
-    if (size < SMALL && b.t > m.until && b.calm()) {
-      m.wake ||= now + REST
-      if (now < m.wake) {
-        if (fresh) paint(c, b)
-        next = Math.min(next, m.wake)
-        continue
-      }
-      m.wake = 0
-      m.until = b.t + 1.6
+    const fresh = !m || c.width !== Math.round(c.clientWidth * Math.min(devicePixelRatio || 1, 2))
+    if (!m) lives.set(c, (m = { b: new Being(c.dataset.face), seen: null, at: null, over: false }))
+    const { b } = m
+    if (still()) {
+      if (fresh || b.doing !== 'rest' || b.doingNow) paint(c, (m.b = new Being(b.who)))
+      continue
     }
-    m.wake = 0
-    moving = true
-    if (size >= SMALL && mouse[0]) {
-      const r = c.getBoundingClientRect()
-      const x = (mouse[0] - r.left - size / 2) / 260
-      const y = (mouse[1] - r.top - size / 2) / 260
-      const d = Math.max(1, Math.hypot(x, y))
-      b.look(x / d, y / d)
+    const small = size < SMALL
+    const r = c.getBoundingClientRect()
+    const state = stateOf(c, b, small, now)
+    if (b.doing === 'sleep' && state === 'rest') b.act('wake')
+    else b.do(state)
+    // the chat was opened, or it stands here for the first time
+    if (!m.seen && m.seen !== undefined && !c.closest('.tu-wait, .own-fly')) b.act('hello', false)
+    m.seen = now
+    // asleep for long: nothing is drawn any more
+    if (b.doing === 'sleep' && now - used > TIRED + DEEP && !fresh) continue
+    b.look(...wantOf(r, small, now))
+    // it is carried, or springs back to its edge
+    if (m.at && dt > 0) {
+      const v = [(r.left - m.at[0]) / size / dt / 9, (r.top - m.at[1]) / size / dt / 9]
+      const d = Math.max(1, Math.hypot(...v))
+      b.carry = small && c.closest('.tu-bubble') ? v.map((x, i) => mix(b.carry[i], x / d, 0.3)) : [0, 0]
     }
+    m.at = [r.left, r.top]
     b.step(dt)
     paint(c, b)
+    if (small && b.calm() && Math.hypot(...b.carry) < 0.05) slow = true
+    else quick = true
   }
-  if (moving) return requestAnimationFrame(frame)
+  if (quick) return requestAnimationFrame(frame)
   running = false
-  // nothing moves: no frames at all until the next one wakes. One that is shown again meanwhile is found then too
-  if (all().length && !still()) alarm = setTimeout(start, Math.min(1500, Math.max(50, next - now)))
+  // one that only breathes waits a little for its next picture. With none on the page there is nothing to do but to
+  // look now and then whether one is shown again
+  if (!still() && all().length) alarm = setTimeout(start, slow ? SLOW - 8 : 700)
 }
 if (typeof addEventListener === 'function') {
-  addEventListener('pointermove', (e) => {
-    mouse[0] = e.clientX
-    mouse[1] = e.clientY
-  }, { passive: true })
-  // it leans in while the student writes to it
-  addEventListener('input', (e) => {
-    if (!e.target.closest?.('.tu-write') || still()) return
-    for (const c of all()) lives.get(c)?.b.key()
+  const on = (type, f) => addEventListener(type, f, { passive: true, capture: true })
+  const here = () => {
+    const slept = performance.now() - used > TIRED
+    used = performance.now()
+    if (slept) start()
+  }
+  const faceOf = (e) => e.target.closest?.('.tu-bubble, .tu-who, .own-face, .own-stage label')?.querySelector('canvas[data-face]')
+  on('pointermove', (e) => {
+    here()
+    Object.assign(mouse, { x: e.clientX, y: e.clientY, at: used })
+  })
+  for (const type of ['keydown', 'wheel', 'scroll', 'visibilitychange']) on(type, here)
+  // the pointer comes to it: it notices. Fingers have no hover
+  on('pointerover', (e) => {
+    if (e.pointerType === 'touch' || still()) return
+    const c = faceOf(e)
+    if (!c || !lives.has(c) || faceOf({ target: e.relatedTarget || {} }) === c) return
+    lives.get(c).b.act('notice', false)
     start()
-  }, { passive: true })
+  })
+  // pressed: it gives way like a drop, and three times quickly makes it burst
+  let pokes = []
+  on('pointerdown', (e) => {
+    here()
+    const c = faceOf(e)
+    if (!c || !lives.has(c) || still()) return
+    pokes = [...pokes.filter((t) => used - t < 1400), used]
+    if (pokes.length > 2) lives.get(c).b.cheer((pokes = []))
+    else lives.get(c).b.act('poke')
+    start()
+  })
+  on('input', (e) => {
+    here()
+    if (still()) return
+    // it leans in while the student writes to it, and looks up when they begin to write an answer
+    if (e.target.closest?.('.tu-write')) return each((b) => b.key())
+    const host = e.target.closest?.('.editor-host')
+    if (!host) return
+    if (used - glance.last > 15e3) Object.assign(glance, { on: host, until: used + 1500 })
+    glance.last = used
+  })
 }

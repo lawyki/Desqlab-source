@@ -127,7 +127,6 @@
 #app, .app, body { -webkit-user-select: none; user-select: none; }
 /* set on the boxes only: what is inside follows them (the formula editor keeps its own rules for its parts) */
 :is(.editor-host, [contenteditable]:not([contenteditable='false']), input, textarea, select, pre, code, .dq-source, .selectable) { -webkit-user-select: text; user-select: text; }
-.dq-source .tx-d { -webkit-user-select: none; user-select: none; }
 
 /* ---------------------------------------------------------------- free scrolling (Settings, More settings)
    With it on, the end of a task can be scrolled up to the top of the window: the line you write sits where you

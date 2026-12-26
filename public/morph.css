@@ -108,6 +108,7 @@ html.dq-morph:not(.dq-still)[data-go='out'] .main.plain > :is(#lobbies-view, #lo
   html.dq-vt .lens:not(.hidden) { view-transition-name: dq-lens; }
   html.dq-vt .toast:not(.hidden) { view-transition-name: dq-toast; }
   ::view-transition-group(dq-tutor), ::view-transition-group(dq-tutor-chat), ::view-transition-group(dq-pin), ::view-transition-group(dq-lens), ::view-transition-group(dq-toast) { z-index: 4; }
+  ::view-transition-group(dq-tutor), ::view-transition-group(dq-tutor-chat) { z-index: 5; } /* over the task window, as on the page */
   ::view-transition-new(dq-tutor), ::view-transition-new(dq-tutor-chat), ::view-transition-new(dq-pin), ::view-transition-new(dq-lens) { animation: none; }
   ::view-transition-old(dq-tutor), ::view-transition-old(dq-tutor-chat), ::view-transition-old(dq-pin), ::view-transition-old(dq-lens) { display: none; }
 }

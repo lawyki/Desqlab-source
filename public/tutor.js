@@ -20,7 +20,7 @@ import { bars, pieces } from './tutor-area.js'
 import { drawSolid } from './tutor-solid.js'
 import { startTour, TOURS } from './tutor-tour.js'
 import { createOwn, flyFace } from './tutor-own.js'
-import { cheer, faceHtml } from './faces.js'
+import { cheer, faceHtml, react } from './faces.js'
 import { RECAP, saysCourse } from './own-ai.js'
 import { listen } from './dictate.js'
 import { t } from './i18n.js'
@@ -756,7 +756,7 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
       keep()
       wait.remove()
       addReply(parts, { live: true })
-      if (parts.some((p) => p.kind === 'look' && p.tone === 'good') && !parts.some((p) => p.kind === 'look' && p.tone !== 'good')) cheer()
+      react(!parts.some((p) => p.kind === 'look') ? 'nod' : parts.some((p) => p.kind === 'look' && p.tone !== 'good') ? 'hm' : 'glad')
       // the places it asks to look at again are lit in the answer itself
       lookAt(parts.filter((p) => p.kind === 'look' && p.tone !== 'good').flatMap((p) => p.lines.map((l) => l.quote)))
     } catch (e) {

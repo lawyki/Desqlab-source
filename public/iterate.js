@@ -6,6 +6,9 @@
 //                                     or 'newton' (each point is the start of Newton's method for g)
 //   escapeRows(spec, view, W, y0, rows, out)   -> fills out (Float32Array, W × rows): the smooth escape count, or
 //                                     −1 for a point whose orbit stays (Newton: root index + count / 1000)
+//   counts(spec, X, Y, n, out)     the same for any n points
+//   countTile(spec, x, y, step, w, h) -> the counts of a rectangle of points, without counting the inside of a set
+//                                     that is known to have no holes
 //   orbit(spec, x, y, n)           -> the first n points of the orbit of one point, as [x0, y0, x1, y1, ...]
 //
 // The picture is coloured in vizui.js from these numbers, so the same numbers serve both themes and the PNG.
@@ -91,48 +94,51 @@ export function escapeRows(spec, view, W, y0, rows, out, buf = {}) {
   const n = W * rows
   const step = (2 * view.r) / W
   const x0 = view.cx - view.r + step / 2
+  if (!buf.at || buf.at.x.length < n) buf.at = { x: new Float64Array(n), y: new Float64Array(n) }
+  const { x, y } = buf.at
+  for (let j = 0, o = 0; j < rows; j++) {
+    const py = view.cy + view.r - (y0 + j + 0.5) * step
+    for (let i = 0; i < W; i++, o++) {
+      x[o] = x0 + i * step
+      y[o] = py
+    }
+  }
+  return counts(spec, x, y, n, out, buf)
+}
+
+// the same for n points anywhere: X, Y -> out
+export function counts(spec, X, Y, n, out, buf = {}) {
   const max = spec.max
-  if (spec.kind === 'newton') return newtonRows(spec, view, W, y0, rows, out, buf)
+  if (spec.kind === 'newton') return newtonCounts(spec, X, Y, n, out, buf)
   const lnD = Math.log(spec.degree)
   const lnE = Math.log(ESCAPE)
   // the fast loop: z^2 + c
   if (plainSquare(spec.tree)) {
-    for (let j = 0; j < rows; j++) {
-      const py = view.cy + view.r - (y0 + j + 0.5) * step
-      for (let i = 0; i < W; i++) {
-        const px = x0 + i * step
-        let zr, zi, cr, ci
-        if (spec.kind === 'c') {
-          zr = spec.z0[0]
-          zi = spec.z0[1]
-          cr = px
-          ci = py
-        } else {
-          zr = px
-          zi = py
-          cr = spec.c[0]
-          ci = spec.c[1]
+    const byC = spec.kind === 'c'
+    for (let o = 0; o < n; o++) {
+      let zr = byC ? spec.z0[0] : X[o]
+      let zi = byC ? spec.z0[1] : Y[o]
+      const cr = byC ? X[o] : spec.c[0]
+      const ci = byC ? Y[o] : spec.c[1]
+      let k = 0
+      let m2 = zr * zr + zi * zi
+      let sr = zr
+      let si = zi
+      let mark = 16
+      while (k < max && m2 < ESCAPE * ESCAPE) {
+        const t = zr * zr - zi * zi + cr
+        zi = 2 * zr * zi + ci
+        zr = t
+        m2 = zr * zr + zi * zi
+        k++
+        if (Math.abs(zr - sr) + Math.abs(zi - si) < SAME) break
+        if (k === mark) {
+          sr = zr
+          si = zi
+          mark *= 2
         }
-        let k = 0
-        let m2 = zr * zr + zi * zi
-        let sr = zr
-        let si = zi
-        let mark = 16
-        while (k < max && m2 < ESCAPE * ESCAPE) {
-          const t = zr * zr - zi * zi + cr
-          zi = 2 * zr * zi + ci
-          zr = t
-          m2 = zr * zr + zi * zi
-          k++
-          if (Math.abs(zr - sr) + Math.abs(zi - si) < SAME) break
-          if (k === mark) {
-            sr = zr
-            si = zi
-            mark *= 2
-          }
-        }
-        out[j * W + i] = m2 < ESCAPE * ESCAPE ? -1 : k + 1 - Math.log(Math.log(m2) / 2 / lnE) / lnD
       }
+      out[o] = m2 < ESCAPE * ESCAPE ? -1 : k + 1 - Math.log(Math.log(m2) / 2 / lnE) / lnD
     }
     return out
   }
@@ -143,25 +149,20 @@ export function escapeRows(spec, view, W, y0, rows, out, buf = {}) {
   }
   const { zr, zi, cr, ci, nr, ni, sr, si, idx } = buf.esc
   let live = 0
-  for (let j = 0; j < rows; j++) {
-    const py = view.cy + view.r - (y0 + j + 0.5) * step
-    for (let i = 0; i < W; i++) {
-      const px = x0 + i * step
-      const o = j * W + i
-      if (spec.kind === 'c') {
-        zr[live] = spec.z0[0]
-        zi[live] = spec.z0[1]
-        cr[live] = px
-        ci[live] = py
-      } else {
-        zr[live] = px
-        zi[live] = py
-        cr[live] = spec.c[0]
-        ci[live] = spec.c[1]
-      }
-      idx[live++] = o
-      out[o] = -1
+  for (let o = 0; o < n; o++) {
+    if (spec.kind === 'c') {
+      zr[live] = spec.z0[0]
+      zi[live] = spec.z0[1]
+      cr[live] = X[o]
+      ci[live] = Y[o]
+    } else {
+      zr[live] = X[o]
+      zi[live] = Y[o]
+      cr[live] = spec.c[0]
+      ci[live] = spec.c[1]
     }
+    idx[live++] = o
+    out[o] = -1
   }
   sr.set(zr.subarray(0, live))
   si.set(zi.subarray(0, live))
@@ -197,10 +198,7 @@ export function escapeRows(spec, view, W, y0, rows, out, buf = {}) {
 
 // Newton's method for g(z) = 0 from each point: out = the root's number (0, 1, 2, … in the order they are found)
 // plus the steps it took / 1000, or −1 when it found none. spec.roots collects the roots found so far.
-function newtonRows(spec, view, W, y0, rows, out, buf) {
-  const n = W * rows
-  const step = (2 * view.r) / W
-  const x0 = view.cx - view.r + step / 2
+function newtonCounts(spec, X, Y, n, out, buf) {
   if (!buf.nw || buf.nw.zr.length < n) {
     buf.nw = { idx: new Int32Array(n) }
     for (const k of ['zr', 'zi', 'ar', 'ai', 'br', 'bi', 'gr', 'gi', 'hr', 'hi']) buf.nw[k] = new Float64Array(n)
@@ -208,15 +206,11 @@ function newtonRows(spec, view, W, y0, rows, out, buf) {
   const { zr, zi, ar, ai, br, bi, gr, gi, hr, hi, idx } = buf.nw
   const roots = (spec.roots ||= [])
   let live = 0
-  for (let j = 0; j < rows; j++) {
-    const py = view.cy + view.r - (y0 + j + 0.5) * step
-    for (let i = 0; i < W; i++) {
-      zr[live] = x0 + i * step
-      zi[live] = py
-      idx[live] = j * W + i
-      out[j * W + i] = -1
-      live++
-    }
+  for (; live < n; live++) {
+    zr[live] = X[live]
+    zi[live] = Y[live]
+    idx[live] = live
+    out[live] = -1
   }
   const h = 1e-6
   for (let k = 0; k < spec.max && live > 0; k++) {
@@ -259,6 +253,72 @@ function newtonRows(spec, view, W, y0, rows, out, buf) {
     }
     live = keep
   }
+  return out
+}
+
+// Does the set of points that stay have no holes? So it is for a rule that is a polynomial in z and c, whichever of the
+// two the point is: after n steps z is then a polynomial in the point, and inside a closed curve that is never larger
+// than on the curve. So where all of a rim stays, everything within it does.
+export function solid(spec) {
+  const whole = (n) => {
+    if (!n) return false
+    if (['num', 'i', 'const', 'z', 'c'].includes(n.t)) return true
+    if (n.t === 'neg') return whole(n.a)
+    if (n.t === 'add' || n.t === 'sub' || n.t === 'mul') return whole(n.a) && whole(n.b)
+    return n.t === 'pow' && wholePower(n.b) >= 0 && wholePower(n.b) != null && whole(n.a)
+  }
+  return spec.kind !== 'newton' && whole(spec.tree)
+}
+
+// The counts of w × h points, step apart, from (x, y) at the first one, rows upwards. The rim first: when all of it
+// stays and the set is solid, the rest is known. Otherwise it is cut in four, down to small ones.
+export function countTile(spec, x, y, step, w, h, buf = {}) {
+  const n = w * h
+  const out = new Float32Array(n)
+  if (!buf.tile || buf.tile.x.length < n) buf.tile = { x: new Float64Array(n), y: new Float64Array(n), at: new Int32Array(n), v: new Float32Array(n) }
+  const t = buf.tile
+  let m = 0
+  const want = (i, j) => {
+    const o = j * w + i
+    if (!Number.isNaN(out[o])) return
+    out[o] = 0
+    t.x[m] = x + i * step
+    t.y[m] = y + j * step
+    t.at[m++] = o
+  }
+  const go = () => {
+    if (!m) return
+    counts(spec, t.x, t.y, m, t.v, buf)
+    for (let q = 0; q < m; q++) out[t.at[q]] = t.v[q]
+    m = 0
+  }
+  out.fill(NaN)
+  const part = (a, b, c, d) => {
+    // (small ones wait for each other: many points at once are quicker than a few)
+    if (c - a < 12 || d - b < 12) {
+      for (let j = b; j <= d; j++) for (let i = a; i <= c; i++) want(i, j)
+      return
+    }
+    for (let i = a; i <= c; i++) want(i, b), want(i, d)
+    for (let j = b; j <= d; j++) want(a, j), want(c, j)
+    go()
+    let stays = true
+    for (let i = a; i <= c && stays; i++) stays = out[b * w + i] < 0 && out[d * w + i] < 0
+    for (let j = b; j <= d && stays; j++) stays = out[j * w + a] < 0 && out[j * w + c] < 0
+    if (stays) {
+      for (let j = b + 1; j < d; j++) out.fill(-1, j * w + a + 1, j * w + c)
+      return
+    }
+    const p = (a + c) >> 1
+    const q = (b + d) >> 1
+    part(a, b, p, q)
+    part(p, b, c, q)
+    part(a, q, p, d)
+    part(p, q, c, d)
+  }
+  if (solid(spec)) part(0, 0, w - 1, h - 1)
+  else for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) want(i, j)
+  go()
   return out
 }
 

@@ -505,18 +505,33 @@ export function backToFigure(root, selection) {
 // ---------------------------------------------------------------- wiring an editor
 const fieldOf = (node) => (node?.nodeType === 1 ? node : node?.parentElement)?.closest?.('.rich-text-editor') || null
 let watching = false
+const carets = new WeakMap() // an editor -> where the caret was in it last
 function watchCaret(doc) {
   if (watching) return
   watching = true
   doc.addEventListener('selectionchange', () => {
     const sel = doc.getSelection()
     const root = fieldOf(sel?.anchorNode)
-    if (root && !root.dataset.dqComposing) keepCaretAfterMark(root, sel)
+    if (!root) return
+    if (!root.dataset.dqComposing) keepCaretAfterMark(root, sel)
+    if (sel.rangeCount) carets.set(root, sel.getRangeAt(0).cloneRange())
   })
 }
+// Tab while the editor has the focus always stays in it. When the selection is lost or lies elsewhere on the page, the
+// line is the one the caret was on last.
+function tabLine(root, selection) {
+  if (toggleLine(root, selection)) return true
+  const last = carets.get(root)
+  if (!last || !root.contains(last.startContainer)) return false
+  selection.removeAllRanges()
+  selection.addRange(last)
+  return toggleLine(root, selection)
+}
+const press = (node, key, keyCode, init = {}) => node.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, keyCode, which: keyCode, bubbles: true, cancelable: true, ...init }))
 
-// container: the element the editor was made in. Keeps its lines in shape and handles Tab.
-export function attach(container) {
+// container: the element the editor was made in. Keeps its lines in shape and handles Tab. step(): called before Tab
+// changes a line, so that what was done just before it stays a step of its own for undo.
+export function attach(container, { step = () => {} } = {}) {
   const doc = container.ownerDocument
   const field = () => container.querySelector('.rich-text-editor')
   const report = () => field()?.dispatchEvent(new InputEvent('input', { bubbles: true }))
@@ -547,7 +562,12 @@ export function attach(container) {
     'keydown',
     (e) => {
       const el = field()
-      if (!el || e.target !== el || e.isComposing) return
+      if (!el || e.target !== el) return
+      if (e.isComposing) {
+        // an accent that waits for its letter: Tab ends it, and must not leave the answer
+        if (e.key === 'Tab' && !e.shiftKey) e.preventDefault()
+        return
+      }
       const sel = doc.getSelection()
       const mod = e.ctrlKey || e.metaKey
       // a letter (also one that is put together: a dead key, a phone's keyboard), or Ctrl+E for a formula. AltGr types too
@@ -556,10 +576,10 @@ export function attach(container) {
       if (mod || e.altKey) return
       if (e.key === 'Backspace' && backToFigure(el, sel)) return e.preventDefault()
       if (e.key === 'Tab' && !e.shiftKey) {
-        if (el.querySelector('.' + STUB)) return // a formula is open: the key is the formula's
-        if (!toggleLine(el, sel)) return
-        e.preventDefault()
-        report()
+        e.preventDefault() // whatever comes of it, the key never takes the focus out of the answer
+        if (e.repeat) return
+        step()
+        if (tabLine(el, sel)) report()
       } else if (e.key === 'Enter' && !e.shiftKey && sel?.rangeCount && sel.isCollapsed) {
         // Enter at the very start of a heading: the heading moves down as it is and an empty line opens above it
         // (the browser would leave an empty heading behind and turn the words into plain text)
@@ -579,6 +599,25 @@ export function attach(container) {
     },
     true,
   )
+  // Tab in an open formula. Inside a fraction or a root the formula box uses it to step out, and a result that is shown
+  // takes it first (public/live.js). A Tab nobody used would go to the next thing on the page: here it ends the formula
+  // and centers its line, as Tab does in the text. An empty formula is opened again, in the middle.
+  container.addEventListener('keydown', (e) => {
+    const el = field()
+    const stub = e.target.closest?.('.' + STUB)
+    if (e.key !== 'Tab' || e.defaultPrevented || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || !el || !stub || !el.contains(stub)) return
+    e.preventDefault()
+    if (e.isComposing || e.repeat) return
+    const empty = !(stub.querySelector('.math-editor-latex-field')?.value ?? 'x').trim()
+    press(e.target, 'Escape', 27)
+    if (stub.isConnected) return // it did not close: it stays as it is
+    // centering is a step of its own for undo, after the closing (public/edithistory.js hears of that in a microtask)
+    queueMicrotask(() => {
+      if (doc.activeElement !== el) el.focus({ preventScroll: true })
+      press(el, 'Tab', 9)
+      if (empty) setTimeout(() => press(el, 'e', 69, { code: 'KeyE', ctrlKey: true }), 0)
+    })
+  })
   container.addEventListener('paste', (e) => field()?.contains(e.target) && writeBeside(field(), doc.getSelection()), true)
   container.addEventListener(
     'beforeinput',

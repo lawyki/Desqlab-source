@@ -3,9 +3,13 @@
    shifts and turns and the app's name gives way to Mathematics, Physics and Assembly stacked below each other, each
    with its own mark; Settings too. As quick as ⌘K; reachable by keyboard (the chevron, ↓ on the logo, Ctrl/⌘ + .)
    and touch (the chevron). The sidebar button at the far left is gone on wide screens (the menu and ⌘K show and hide
-   the sidebar); phones keep it, it is how the sidebar opens there. app.js: "the space menu". */
+   the sidebar); phones keep it, it is how the sidebar opens there. On a wide screen it is there only while the sidebar is
+   out of view, however that happened (folded, Focus, no panels left in it), so there is always a way back in sight. app.js: "the space menu". */
 
 #sidebar-toggle { display: none; }
+@media (min-width: 901px) and (not ((pointer: coarse) and (max-height: 500px) and (max-width: 1000px))) {
+  body:is(.sidebar-collapsed, .dq-focus, .side-lost):not(.arranging) #sidebar-toggle { display: inline-grid; }
+}
 @media (max-width: 900px) { #sidebar-toggle { display: inline-grid; } }
 
 .brandbox { position: relative; display: flex; align-items: center; flex: none; z-index: 50; }

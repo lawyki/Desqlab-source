@@ -66,7 +66,7 @@ def tokens(tex):
     """[(kind, value)]: num (a Rational and whether it was a decimal), let, cmd, op, open, close"""
     out = []
     i = 0
-    tex = tex.replace("\u00a0", " ").replace("\u200b", "")
+    tex = sc.without_braces(tex.replace("\u00a0", " ").replace("\u200b", ""))
     while i < len(tex):
         ch = tex[i]
         if ch.isspace() or ch == "~":

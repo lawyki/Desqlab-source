@@ -7,6 +7,8 @@
    never taller than the line they stand in. */
 .mx { font-family: var(--tex); font-size: 1.17em; font-weight: 400; font-style: normal; letter-spacing: 0; line-height: 0; white-space: nowrap; font-variant-numeric: normal; }
 .mx .mx { font-size: 1em; }
+/* light letters on dark look thinner than they are: as strong as the words beside them */
+:root[data-theme='dark'] .mx { -webkit-text-stroke: 0.01em; }
 .mx i { font-family: inherit; font-size: inherit; font-weight: 400; font-style: italic; color: inherit; }
 .mx-p, .mx-b { position: relative; font-size: 0.7em; margin-left: 0.05em; }
 .mx-p { top: -0.52em; }

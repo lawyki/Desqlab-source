@@ -314,11 +314,16 @@ export function createTape({ tape, print, ring, left, still, kick }) {
 // ---------------------------------------------------------------- the window
 // It comes out of the mark and goes back into it the way the tape does: open, the tape runs out and unrolls into the
 // window; closed, the window is pressed down to a strip as high as the mark, and the strip is drawn into the reel.
-// Only the clip and the transforms move, over a window laid out once. panel: the box in place; body: what is cut.
+// On the way it has depth: it stands up towards the reader from the page, hinged at the mark, its shadow growing under
+// it, and what is in it arrives in layers, the nearest from furthest; closed, it leans back and sinks into the mark.
+// Only the clip, the transforms and that shadow move, over a window laid out once. panel: the box in place; body: what is cut.
 // line: where the mark stands; out(): how much of the tape is out; left(): the mark is on the left half
 const PRESS = 'cubic-bezier(0.5, 0, 0.15, 1)'
 const REEL = 'cubic-bezier(0.6, 0, 0.85, 0.45)'
 const OUT = 'cubic-bezier(0.16, 1, 0.3, 1)'
+const STAND = 'cubic-bezier(0.22, 1.28, 0.36, 1)' // a little past upright, and back
+const LOW = 'drop-shadow(0 1px 2px rgb(13 23 33 / 0.2)) drop-shadow(0 3px 5px rgb(13 23 33 / 0.16))'
+const HIGH = 'drop-shadow(0 6px 8px rgb(13 23 33 / 0.1)) drop-shadow(0 24px 26px rgb(13 23 33 / 0.24))'
 export function createShape({ panel, body, line, ring, out, left, still, kick }) {
   const root = panel.parentElement
   let running = []
@@ -358,19 +363,29 @@ export function createShape({ panel, body, line, ring, out, left, still, kick })
     const full = cut(0, 0, 0, 0, corner())
     const strip = cut(t, 0, b, 0, pill)
     const seen = now()
+    const stood = seen && getComputedStyle(panel).transform
+    const under = seen && getComputedStyle(panel).filter
     const share = Math.min(Math.max(out(), 0), 1)
     stop()
     const way = left() ? -1 : 1
     const down = `translate(0px, ${(t + s / 2 - head().offsetHeight / 2).toFixed(1)}px)`
     const gone = `translate(${way * (left() ? r : l)}px, ${(t + s / 2 - head().offsetHeight / 2).toFixed(1)}px)`
+    // leaning: the edge far from the mark is further away than the mark, which does not move
+    const lean = (k) => `perspective(1100px) rotateX(${((t > b ? 1 : -1) * 24 * k).toFixed(1)}deg) rotateY(${(-way * 11 * k).toFixed(1)}deg) scale(${(1 - 0.07 * k).toFixed(3)})`
+    const flat = lean(0)
+    const tip = seen ? 0.4 : 1 // turned round on its way: it leans less
+    const transformOrigin = `${(mx - p.x + s / 2).toFixed(1)}px ${(t + s / 2).toFixed(1)}px`
+    const deep = (i) => `translateY(${(t > b ? 1 : -1) * (18 + 16 * i)}px) scale(${1 - 0.025 * (i + 1)})`
     if (open) {
       const from = seen || cut(t, r * (1 - share), b, l * (1 - share), pill)
       const at = seen ? 0.12 : 0.24 * (1 - share) + 0.02
-      const time = { duration: 620 }
+      const time = { duration: 720 }
       run([
         [body, [{ clipPath: from, easing: 'ease-out' }, { clipPath: seen ? from : strip, offset: at, easing: OUT }, { clipPath: full }], time],
         [head(), [{ transform: seen ? down : gone, easing: 'ease-out' }, { transform: down, offset: at, easing: OUT }, { transform: 'none' }], time],
-        ...[...inner(), ...buttons()].map((n) => [n, [{ opacity: 0 }, { opacity: 0, offset: at + 0.12 }, { opacity: 1, offset: Math.min(at + 0.5, 1) }, { opacity: 1 }], time]),
+        [panel, [{ transform: stood || flat, filter: under || LOW, transformOrigin, easing: 'ease-out' }, { transform: stood || flat, filter: under || LOW, transformOrigin, offset: at, easing: 'ease-out' }, { transform: lean(tip), filter: LOW, transformOrigin, offset: at + 0.09, easing: STAND }, { transform: flat, filter: HIGH, transformOrigin }], time],
+        ...buttons().map((n) => [n, [{ opacity: 0 }, { opacity: 0, offset: at + 0.12 }, { opacity: 1, offset: Math.min(at + 0.5, 1) }, { opacity: 1 }], time]),
+        ...inner().map((n, i) => [n, [{ opacity: 0, transform: deep(i) }, { opacity: 0, transform: deep(i), offset: at + 0.08, easing: OUT }, { opacity: 1, transform: 'none' }], time]),
       ])
       kick(way * 90)
       return
@@ -380,7 +395,9 @@ export function createShape({ panel, body, line, ring, out, left, still, kick })
     run([
       [body, [{ clipPath: seen || full, easing: PRESS }, { clipPath: strip, offset: mid, easing: REEL }, { clipPath: cut(t, r, b, l, pill) }], time],
       [head(), [{ transform: 'none', easing: PRESS }, { transform: down, offset: mid, easing: REEL }, { transform: gone }], time],
-      ...[...inner(), ...buttons()].map((n) => [n, [{ opacity: 1 }, { opacity: 0, offset: 0.16 }, { opacity: 0 }], time]),
+      [panel, [{ transform: stood || flat, filter: under || HIGH, transformOrigin, easing: PRESS }, { transform: lean(tip), filter: LOW, transformOrigin, offset: 0.3, easing: 'ease-in-out' }, { transform: flat, filter: LOW, transformOrigin, offset: mid }, { transform: flat, filter: LOW, transformOrigin }], time],
+      ...buttons().map((n) => [n, [{ opacity: 1 }, { opacity: 0, offset: 0.2 }, { opacity: 0 }], time]),
+      ...inner().map((n, i) => [n, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: deep(i), offset: 0.3 }, { opacity: 0, transform: deep(i) }], time]),
       [ring, [{ rotate: `${-way * 120}deg` }, { rotate: `${-way * 120}deg`, offset: mid, easing: REEL }, { rotate: '0deg' }], time],
     ], () => kick(way * 150)) // the end snaps into the reel
   }

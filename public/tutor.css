@@ -3,7 +3,10 @@
    and opacity move (motion.css). Loaded after phone.css: the phone rules for it are at the end of this file. */
 /* --tu-f: the mark and the student's own words, --tu-on: what is written on them */
 .tutor, body > .tu-tour { --tu-f: var(--accent-fill); --tu-on: #fff; --tu-g: linear-gradient(150deg, color-mix(in oklch, var(--tu-f) 76%, #fff), var(--tu-f) 62%); }
-.tutor { --tu-b: 20px; --tu-r: 20px; position: fixed; z-index: 44; right: 0; bottom: 0; font-size: var(--fs-md); color: var(--ink); }
+/* it floats over the whole site: over the pages, the task window (45, over a builder 410), Lens and the builders (400).
+   Under a slide show (500) and the ⌘K palette (600). The steps after sign-up are a page of their own: under them */
+.tutor { --tu-b: 20px; --tu-r: 20px; position: fixed; z-index: 420; right: 0; bottom: 0; font-size: var(--fs-md); color: var(--ink); }
+body:has(.lx.ac) .tutor { z-index: 44; }
 :root[data-theme='dark'] :is(.tutor, .tu-tour) { --tu-f: color-mix(in srgb, var(--accent-fill) 48%, #0038b0); }
 :root[data-theme='dark'] body[data-space='physics'] :is(.tutor, .tu-tour) { --tu-f: color-mix(in srgb, var(--accent-fill) 48%, #4a10a0); }
 :root[data-theme='dark'] body[data-space='assembly'] :is(.tutor, .tu-tour) { --tu-f: var(--accent-fill); --tu-on: #15161a; }
@@ -387,7 +390,7 @@ span.tu-topic { color: var(--muted); }
    from one thing to the next; the page under it can be used */
 .tu-card.tu-tour { position: static; }
 .tu-card.tu-tour .btn { width: 100%; margin-top: 12px; }
-body > .tu-tour { position: fixed; z-index: 46; inset: 0; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity 300ms var(--ease); color: var(--ink); }
+body > .tu-tour { position: fixed; z-index: 421; inset: 0; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity 300ms var(--ease); color: var(--ink); }
 body > .tu-tour.on { opacity: 1; }
 .tu-hole { position: absolute; top: 0; left: 0; border-radius: var(--r-card); box-shadow: 0 0 0 200vmax rgb(13 23 33 / 0.34); }
 :root[data-theme='dark'] .tu-hole { box-shadow: 0 0 30px 2px color-mix(in srgb, var(--accent-fill) 45%, transparent), 0 0 0 200vmax rgb(0 0 0 / 0.46); }
@@ -418,7 +421,7 @@ body > .tu-tour.on { opacity: 1; }
   .tu-line, .tu-bubble { width: 48px; height: 48px; }
   /* the chat is a sheet from below that leaves the top of the page in view */
   .tu-panel { right: 6px; left: 6px; bottom: 6px; width: auto; max-width: 560px; height: min(76dvh, 660px); margin-inline: auto; --tu-sheet: 1; transform: translateY(105%); transition: transform 320ms var(--ease), visibility 0s 320ms; }
-  .open.tutor { z-index: 47; }
+  .tutor:not(.open) { z-index: 44; } /* the mark stays under the sheets of a phone, the open chat is one */
   .open .tu-panel { transform: none; transition: transform 520ms var(--out), visibility 0s; }
   .tu-body { border-radius: var(--r-hero); }
   .tu-size { display: none; }

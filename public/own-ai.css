@@ -40,7 +40,8 @@
 
 /* ---- a face */
 .own-face { display: block; width: 100%; aspect-ratio: 1; }
-.own-face canvas { display: block; width: 100%; height: 100%; }
+/* wider than the face by ROOM in faces.js: it hops, and a drop goes round it */
+.own-face canvas { display: block; width: 132%; height: 132%; margin: -16%; pointer-events: none; }
 .tu-face.own { width: 40px; height: 40px; background: none; }
 .tu-wait .tu-face.own { width: 56px; height: 56px; }
 .tu-face.own.big { width: 96px; height: 96px; }
@@ -49,7 +50,7 @@
 .own .tu-bubble :is(.tu-skin, .tu-mark) { opacity: 0; }
 .own .tu-bubble::before { display: none; }
 .tu-says .tu-face:has(.own-face) { background: none; }
-.own-fly { position: fixed; z-index: 70; display: block; pointer-events: none; }
+.own-fly { position: fixed; z-index: 422; display: block; pointer-events: none; }
 
 /* ---- the logo and the name in the head are one button; under the pointer it says where it leads */
 .tu-who { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; margin: -6px 0 -6px -8px; padding: 6px 8px; border: 0; border-radius: var(--r-ctl); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background-color var(--m-move) var(--ease); }

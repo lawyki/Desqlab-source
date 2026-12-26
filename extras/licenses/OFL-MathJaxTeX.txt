@@ -1,8 +1,8 @@
 Copyright (c) 2009-2010, Design Science, Inc. (<www.mathjax.org>),
 with Reserved Font Name MathJax_Main and MathJax_Math.
 
-"Desq TeX" is a modified copy of MathJax_Main-Regular and MathJax_Math-Italic: the same letters, packed as WOFF2
-and renamed, as the licence asks of a modified copy.
+"Desq TeX" is a modified copy of MathJax_Main-Regular and MathJax_Math-Italic: the same letters, with TrueType
+outlines, packed as WOFF2 and renamed, as the licence asks of a modified copy.
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

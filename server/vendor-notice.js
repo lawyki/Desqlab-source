@@ -3,6 +3,7 @@
 // every copy). Full texts for everything in it are on licenses.html. Used by server/index.js and cloud/build-assets.js.
 const fs = require('fs')
 const path = require('path')
+const { braces } = require('./editor-underbrace.js')
 
 function editorBundle() {
   const file = require.resolve('rich-text-editor/dist/rich-text-editor-bundle.js')
@@ -15,13 +16,14 @@ function editorBundle() {
  * This bundle also contains MathQuill (https://github.com/mathquill/mathquill), packaged as @digabi/mathquill,
  * which is subject to the Mozilla Public License, v. 2.0: if a copy of the MPL was not distributed with this file,
  * you can obtain one at https://mozilla.org/MPL/2.0/. Its source code is available at the address above.
- * Changed by Desq in two places: the React root of an editor is kept on its container, so that it can be unmounted,
- * and words inside a formula (\\text{...}) are written as text and never as HTML.
+ * Changed by Desq in three places: the React root of an editor is kept on its container, so that it can be unmounted,
+ * words inside a formula (\\text{...}) are written as text and never as HTML, and \\underbrace and \\overbrace are
+ * added to the commands (the function "braces", under the MPL 2.0 like the rest of MathQuill).
  * It also contains React, jQuery, sanitize-html, styled-components and their dependencies, under the MIT, ISC and
  * BSD licences. Full licence texts: https://desqlab.com/licenses.html
  */
 `
-  return notice + withPlainText(withRoot(fs.readFileSync(file, 'utf8')))
+  return notice + withBraces(withPlainText(withRoot(fs.readFileSync(file, 'utf8'))))
 }
 
 // One change to the package's code: the React root of each editor is kept on its container (container.dqRoot), so the
@@ -40,4 +42,9 @@ function withPlainText(code) {
   return code.replace(WORDS, () => WORDS.replace('this.textContents()', 'this.textContents().replace(/&/g,"&amp;").replace(/</g,"&lt;")'))
 }
 
-module.exports = { editorBundle, withRoot, withPlainText }
+// An addition: \underbrace and \overbrace among MathQuill's commands (server/editor-underbrace.js). Nothing that is there
+// changes. Without the expected place the file is served without them, and test/underbrace.test.mjs says so.
+const COMMANDS = /;(\w+)\.editable=\1\.MathQuillMathField=/
+const withBraces = (code) => code.replace(COMMANDS, (all, list) => `;(${braces})(${list})${all}`)
+
+module.exports = { editorBundle, withRoot, withPlainText, withBraces }

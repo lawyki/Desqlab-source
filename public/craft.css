@@ -696,7 +696,7 @@ html.dq-dock::view-transition-old(dq-dock):only-child { animation: dq-dock-in 0.
 
 /* ---------------------------------------------------------------- the name of a control that is only an icon
    (public/quiet.js), in place of the browser's title box */
-.dq-tip { position: fixed; z-index: 200; left: 0; top: 0; max-width: 280px; padding: 6px 10px; border-radius: var(--r-ctl); background: var(--panel); color: var(--ink-2); font-size: 12px; font-weight: 500; line-height: 1.4; box-shadow: var(--sh-2); pointer-events: none; opacity: 0; transform: translateY(-3px); transition: opacity 0.14s ease, transform 0.24s cubic-bezier(0.16, 1, 0.3, 1); }
+.dq-tip { position: fixed; z-index: 430; left: 0; top: 0; max-width: 280px; padding: 6px 10px; border-radius: var(--r-ctl); background: var(--panel); color: var(--ink-2); font-size: 12px; font-weight: 500; line-height: 1.4; box-shadow: var(--sh-2); pointer-events: none; opacity: 0; transform: translateY(-3px); transition: opacity 0.14s ease, transform 0.24s cubic-bezier(0.16, 1, 0.3, 1); }
 .dq-tip.on { opacity: 1; transform: none; }
 @media (prefers-reduced-motion: reduce) { .dq-tip { transition: none; } }
 @media print { .dq-tip { display: none; } }

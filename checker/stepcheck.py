@@ -70,8 +70,43 @@ CONNECTIVE_TEXT = {
 }
 
 
+BRACE = re.compile(r"\\(under|over)brace(?![A-Za-z])\s*")
+
+
+def _group(s, i):
+    """The end of the {…} (or the one sign) that starts at i, and what it holds."""
+    if i >= len(s):
+        return i, ""
+    if s[i] != "{":
+        m = re.match(r"\\(?:[A-Za-z]+|.)|.", s[i:], re.S)
+        return i + m.end(), m.group(0)
+    depth, k = 0, i
+    while k < len(s):
+        if s[k] == "\\":
+            k += 2
+            continue
+        depth += {"{": 1, "}": -1}.get(s[k], 0)
+        k += 1
+        if not depth:
+            return k, s[i + 1:k - 1]
+    return len(s), s[i + 1:]
+
+
+def without_braces(s):
+    r"""\underbrace{a+b}_{\text{the sum}} says a+b: a brace and its label are words about the formula."""
+    out, m = "", BRACE.search(s)
+    while m:
+        end, body = _group(s, m.end())
+        label = re.compile(r"\s*[_^]\s*").match(s, end)
+        if label:
+            end, _ = _group(s, label.end())
+        out, s = out + s[:m.start()], " %s %s" % (body, s[end:])  # the body may hold a brace of its own
+        m = BRACE.search(s)
+    return out + s
+
+
 def normalise(latex: str) -> str:
-    s = latex.replace("\u00a0", " ").strip()
+    s = without_braces(latex.replace("\u00a0", " ").strip())
     s = re.sub(r"\\(?:left|right|middle|big|Big|bigg|Bigg)(?![a-zA-Z])", "", s)
     # "|| +4", "|| \pm\sqrt{()}": a note on what is done to both sides next, not part of the formula
     s = re.split(r"\|\s*\||\\\||\\Vert|\\lVert|\\parallel", s, maxsplit=1)[0]

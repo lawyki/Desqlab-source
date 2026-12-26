@@ -6,7 +6,8 @@
 // createLens({ formulaSrc, toast, openFull(tab, src) }) -> { open(mode?, src?), close(), toggle(mode?), isOpen() }
 
 import * as C from './cplx.js'
-import { formulaBox, glider, drawSnap, takeSnap, attachPlane, fitCanvas, phaseRows, phaseOverlay, gridDots, drawPlane, screenColours, goHome } from './vizui.js'
+import { formulaBox, glider, drawSnap, takeSnap, attachPlane, fitCanvas, phaseRows, phaseOverlay, drawPlane, screenColours, goHome } from './vizui.js'
+import { gridDots, imageView } from './planes.js'
 import { createIterations } from './iterui.js'
 import { getLook, setLook, onLook, fadeIn } from './looks.js'
 import { mathHtml } from './texmath.js'
@@ -368,7 +369,9 @@ export function createLens({ formulaSrc, toast, openFull }) {
   }
 
   // ------------------------------------------------ Map (two planes, small)
-  const mp = { fn: null, tree: null, zv: { cx: 0, cy: 0, r: 2.2 }, wr: 4.2, probe: { ...MAP_HOME }, dots: null, img: null, raf: 0, remap: true }
+  // (wu: how the right plane was moved and zoomed by hand, in half-heights of its own view)
+  const MAP_VIEW = () => ({ zv: { cx: 0, cy: 0, r: 2.2 }, wu: { cx: 0, cy: 0, r: 1 } })
+  const mp = { fn: null, tree: null, ...MAP_VIEW(), probe: { ...MAP_HOME }, dots: null, img: null, raf: 0, remap: true }
   let mapBox = null
   function buildMap() {
     mp.cz = el.querySelector('.lens-z')
@@ -377,9 +380,10 @@ export function createLens({ formulaSrc, toast, openFull }) {
       id: 'lens-f-map',
       formulaSrc,
       examples: MAP_EX.map((src) => ({ src })),
-      onChange: (fn, tree, src) => {
+      onChange: (fn, tree, src, extra) => {
         mp.fn = fn
         mp.tree = tree
+        if (extra?.example) Object.assign(mp, MAP_VIEW())
         st.map = src
         keep()
         mapSoon(true)
@@ -387,16 +391,25 @@ export function createLens({ formulaSrc, toast, openFull }) {
     })
     el.querySelector('[data-slot="map-f"]').replaceWith(mapBox.el)
     const zg = glider({ get: () => mp.zv, set: (v) => (mp.zv = v), frame: () => mapSoon(true), settle: () => mapSoon(true), lo: 1e-4, hi: 1e4 })
-    const wg = glider({ get: () => ({ cx: 0, cy: 0, r: mp.wr }), set: (v) => (mp.wr = v.r), frame: () => mapSoon(), settle: () => mapSoon(), lo: 1e-4, hi: 1e6 })
+    const wg = glider({ get: () => mp.wu, set: (v) => (mp.wu = v), frame: () => mapSoon(), settle: () => mapSoon(), lo: 1e-4, hi: 1e6 })
+    const sees = (p) => Math.abs(p.x - mp.zv.cx) < 0.9 * mp.zv.r * (mp.aspect || 1) && Math.abs(p.y - mp.zv.cy) < 0.9 * mp.zv.r
+    const point = (p) => ({ x: mp.zv.cx + (p.x - 0.5) * 2 * mp.zv.r * (p.w / p.h), y: mp.zv.cy - (p.y - 0.5) * 2 * mp.zv.r })
     attachPlane(mp.cz, {
       reading: (on) => {
         el.querySelector('[data-lbody="map"]').classList.toggle('reading', on)
         if (on) return mp.home?.()
-        mp.home = goHome(() => mp.probe, (p) => (mp.probe = p), MAP_HOME, () => mapSoon())
+        mp.home = goHome(() => mp.probe, (p) => (mp.probe = p), sees(MAP_HOME) ? MAP_HOME : { x: mp.zv.cx, y: mp.zv.cy }, () => mapSoon())
       },
       hover: (p) => {
-        mp.probe = { x: mp.zv.cx + (p.x - 0.5) * 2 * mp.zv.r * (p.w / p.h), y: mp.zv.cy - (p.y - 0.5) * 2 * mp.zv.r }
+        mp.probe = point(p)
         mapSoon()
+      },
+      pan: (dx, dy, p) => {
+        zg.stop()
+        mp.zv = { ...mp.zv, cx: mp.zv.cx - dx * 2 * mp.zv.r * (p.w / p.h), cy: mp.zv.cy + dy * 2 * mp.zv.r }
+        if (!p.touch) mp.probe = point(p)
+        else if (!sees(mp.probe)) mp.probe = { x: mp.zv.cx, y: mp.zv.cy }
+        mapSoon(true)
       },
       zoom: (f, at) => zg.zoom(f, at, mp.aspect || 1),
       key: (key, shift) => {
@@ -407,10 +420,24 @@ export function createLens({ formulaSrc, toast, openFull }) {
           mapSoon()
           return true
         }
+        if (key === '0') {
+          zg.stop()
+          wg.stop()
+          Object.assign(mp, MAP_VIEW())
+          mapSoon(true)
+          return true
+        }
         return false
       },
     })
-    attachPlane(mp.cw, { zoom: (f) => wg.zoom(f) })
+    attachPlane(mp.cw, {
+      pan: (dx, dy, p) => {
+        wg.stop()
+        mp.wu = { ...mp.wu, cx: mp.wu.cx - dx * 2 * mp.wu.r * (p.w / p.h), cy: mp.wu.cy + dy * 2 * mp.wu.r }
+        mapSoon()
+      },
+      zoom: (f, at) => wg.zoom(f, at, mp.aspect || 1),
+    })
   }
   function mapSoon(remap = false) {
     if (remap) mp.remap = true
@@ -431,6 +458,7 @@ export function createLens({ formulaSrc, toast, openFull }) {
       const d = mp.dots
       mp.img = { re: new Float64Array(d.n), im: new Float64Array(d.n) }
       mp.fn.many(d.x, d.y, d.n, mp.img.re, mp.img.im)
+      mp.auto = imageView(mp.fn, mp.zv, mp.aspect, 2.2, 4.2)
       mp.remap = false
     }
     const d = mp.dots
@@ -445,7 +473,7 @@ export function createLens({ formulaSrc, toast, openFull }) {
     const w = mp.fn.at(mp.probe.x, mp.probe.y)
     const cl = colours()
     drawPlane(mp.cz.getContext('2d'), fz.w, fz.h, fz.k, mp.zv, cl, { px: d.x, py: d.y, kind: d.kind, n: d.n, circle: { x: c.x, y: c.y, n }, centre: [mp.probe.x, mp.probe.y] })
-    drawPlane(mp.cw.getContext('2d'), fw.w, fw.h, fw.k, { cx: 0, cy: 0, r: mp.wr }, cl, { px: mp.img.re, py: mp.img.im, kind: d.kind, n: d.n, circle: { x: c.fx, y: c.fy, n }, centre: w })
+    drawPlane(mp.cw.getContext('2d'), fw.w, fw.h, fw.k, { cx: mp.auto.cx + mp.auto.r * mp.wu.cx, cy: mp.auto.cy + mp.auto.r * mp.wu.cy, r: mp.auto.r * mp.wu.r }, cl, { px: mp.img.re, py: mp.img.im, kind: d.kind, n: d.n, circle: { x: c.fx, y: c.fy, n }, centre: w })
     const ok = Number.isFinite(w[0]) && Number.isFinite(w[1]) && Math.hypot(w[0], w[1]) < 1e6
     el.querySelector('[data-lr="map"]').innerHTML = `${mathHtml(`z = ${C.fmtComplex(mp.probe.x, mp.probe.y, 2, { fixed: true })}`)}<span class="lens-sep"></span>${mathHtml(`w = ${ok ? C.fmtComplex(w[0], w[1], 2) : '∞'}`)}`
   }

@@ -4,6 +4,8 @@
 //   - a command that is still being typed is finished before the formula closes, however it closes
 //   - { after a command, ^ or _ goes into its place, and } comes out of it: \frac{1}{2}, x^{12}
 //   - the _ and ^ of a sum or an integral go to the places it already has: \int_0^1, \sum_{k=1}^{n}
+//   - _ twice puts a brace under what stands to the left, back to the last =, or under what is selected, and the
+//     writing goes on in its label (the brace itself: server/editor-underbrace.js)
 //   - \{ is a brace, and \left( and \right) are the brackets that the box fits to size by itself
 const press = (node, key, code) => node.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, keyCode: code, which: code, bubbles: true, cancelable: true }))
 const TAB = ['Tab', 9]
@@ -36,14 +38,42 @@ const erase = (b, n) => {
   for (; n > 0; n--) press(b.keys, ...BACK)
 }
 
+// Has MathQuill the brace? (another version of the editor package may be served without it)
+const boxOf = (b) => globalThis.MathQuill?.getInterface?.(2)?.(b.field)
+// The second _ straight after the first. The first one has already gone into an index: "new", an empty one that is taken
+// back; "old", the index that the letter had (x_n); "picked", one that swallowed what was selected.
+function brace(b, was) {
+  const mf = boxOf(b)
+  if (!mf?.cmd) return false
+  if (was === 'new') erase(b, 1)
+  if (was === 'old') press(b.keys, ...TAB)
+  // still in an index (x_n): the brace goes under the whole, not under the n
+  for (let i = 0; was !== 'picked' && i < 6 && placeOf(b.field)?.matches('.mq-sub, .mq-sup, .mq-sup-inner'); i++) press(b.keys, ...TAB)
+  mf.cmd('\\underbraceleft')
+  return true
+}
+
 // Once for the page, for every editor on it, now and later. Before public/doublespace.js: what closes a formula there
 // is an Escape, and that is heard here first.
 export function attach(doc) {
   const braced = new WeakSet()
   const limits = new WeakSet() // the places of a sum or an integral that _ or ^ led to
+  let index = null // { field, was }: the last key was a _ that began an index
   doc.addEventListener('keydown', (e) => {
     const b = partsOf(e.target)
     if (!b) return
+    if (/^(Shift|AltGraph|CapsLock)$/.test(e.key)) return
+    const first = index
+    index = null
+    if (e.key === '_' && e.isTrusted && !e.isComposing && !e.repeat) {
+      const place = placeOf(b.field)
+      if (first?.field === b.field && place?.matches('.mq-sub') && brace(b, first.was === 'picked' ? 'picked' : waits(place) ? 'new' : 'old')) {
+        e.preventDefault()
+        e.stopPropagation()
+        return
+      }
+      if (!typed(b.field) && !place?.closest('.mq-text-mode')) index = { field: b.field, was: b.field.querySelector('.mq-selection') ? 'picked' : '' }
+    }
     if (e.key === 'Escape') return void finish(b)
     if (e.key.length !== 1 || !e.isTrusted || e.isComposing) return
     const command = typed(b.field)

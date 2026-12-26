@@ -1,12 +1,12 @@
-// The task on screen: the statement of the task last open, in a small window that floats over the other pages and over
-// the figure and graph builders. On for everyone until it is switched off, in Settings (Look and language) or in a builder.
+// The task on screen: the statement of the task last open, in a small window that floats over the Visualizers and over
+// the figure and graph builders, the tools one works a task with. Leaving the task for any other page puts it away. On for everyone until it is switched off, in Settings (Look and language) or in a builder.
 // Moved by its top bar, sized by its corner; it remembers where it was. The cross closes it until a task is next open.
 //
 // offer(builder) puts a Show task button in the head of a builder that just opened.
 //
 // setTask({ id, title(), html() }) (html is already sanitised; both are asked again when the language changes, refresh)
 // or null for nothing to show,
-// show(where) with 'task' on the task's own page, where only a builder brings it up, 'away' on any other, or null for not at all.
+// show(where) with 'task' on the task's own page, where only a builder brings it up, 'away' in the Visualizers, or null for not at all.
 
 const KEY = 'desq-task-pin'
 const at = { on: true, x: null, y: null, w: 380, h: null } // h: null, as high as the task needs (up to 300)

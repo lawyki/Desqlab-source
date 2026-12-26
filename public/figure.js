@@ -9,6 +9,7 @@
 // Coordinates are grid units with y up (one unit = 24 px when drawn); directions are degrees counter-clockwise from
 // the right: 0 right, 90 up, 180 left, 270 down. Plain JavaScript, no DOM.
 
+import { isTex, texSvg, measure } from './minitex.js'
 import { tryRead, trace, varOf, lettersOf, isParam, MAX_FORMULA } from './realfn.js'
 
 export const UNIT = 24
@@ -20,11 +21,26 @@ export const MAX_CURVES = 12 // twice what the graph builder draws: each one cos
 export const TOLERANCE = 10 // degrees: a direction further off than this is wrong
 export const COMPONENTS = ['battery', 'source', 'resistor', 'lamp', 'capacitor', 'diode', 'switch', 'ammeter', 'voltmeter']
 export const COMPONENT_NAME = { battery: 'battery', source: 'voltage source', resistor: 'resistor', lamp: 'lamp', capacitor: 'capacitor', diode: 'diode', switch: 'switch', ammeter: 'ammeter', voltmeter: 'voltmeter' }
-const TYPES = ['body', 'point', 'arrow', 'line', 'incline', 'angle', 'axes', 'data', 'fit', 'curve', 'area', 'circle', 'arc', 'text', 'comp', 'wire', 'ray', 'mirror', 'interface', 'lens', 'wave']
-const ARROW_KINDS = ['force', 'velocity', 'acceleration', 'other']
+const TYPES = ['body', 'point', 'arrow', 'line', 'poly', 'incline', 'angle', 'axes', 'data', 'fit', 'curve', 'area', 'circle', 'arc', 'text', 'comp', 'wire', 'ray', 'mirror', 'interface', 'lens', 'wave']
+const EXTRAS = ['h0', 'h1', 'h2', 'm0', 'm1', 'm2', 'b0', 'b1', 'b2', 'o', 'i']
+const ARROW_KINDS = ['force', 'velocity', 'acceleration', 'vector', 'other']
+export const MAX_CORNERS = 12
+export const MAX_TEXT = 160
+export { isTex }
+export const sizeOf = (it) => it.s || (it.m ? 16 : 14) // of a text
+// how a thing can look (the number keys of the Figure editor): its colour (`c`, 0 is ink), dashed, thick, shaded
+export const INK_COLORS = ['#1d2433', '#2f6bd8', '#c62a47', '#1c8248', '#7a4fd0', '#d4621c']
+export const COLOR_NAMES = ['black', 'blue', 'red', 'green', 'violet', 'orange']
+export const LOOKS = {
+  dash: ['line', 'poly', 'circle', 'arc', 'arrow', 'wave', 'body'],
+  bold: ['line', 'poly', 'circle', 'arc', 'arrow', 'wave', 'body', 'incline', 'wire', 'ray', 'angle'],
+  fill: ['poly', 'circle', 'body'],
+}
+export const canLook = (it, k) => (k === 'c' ? !['axes', 'data', 'fit', 'curve', 'area', 'interface'].includes(it.t) : LOOKS[k].includes(it.t))
 
 // ---------------------------------------------------------------- numbers and angles
 const r2 = (v) => Math.round(v * 100) / 100
+const r4 = (v) => Math.round(v * 1e4) / 1e4
 const num = (v, lo, hi, dflt) => {
   const n = Number(v)
   return Number.isFinite(n) ? r2(Math.max(lo, Math.min(hi, n))) : dflt
@@ -38,6 +54,28 @@ export const angDiff = (a, b) => {
 const rad = (d) => (d * Math.PI) / 180
 const p6 = (v) => Number(Number(v).toPrecision(6))
 const fmt = (v, d = 2) => String(Number(Number(v).toFixed(d)))
+// an angle in degrees as it is written on a figure: 30°, or in radians π/6 (0.52 rad when it is no plain part of π)
+export function angText(d, radians = false) {
+  if (!radians) return `${fmt(d, 1)}°`
+  if (Math.abs(d) < 0.005) return '0'
+  const minus = d < 0 ? '−' : ''
+  for (const n of [1, 2, 3, 4, 5, 6, 8, 10, 12]) {
+    const k = Math.round((Math.abs(d) * n) / 180)
+    if (k && Math.abs(Math.abs(d) - (k * 180) / n) < 0.011) return `${minus}${k === 1 ? '' : k}π${n === 1 ? '' : '/' + n}`
+  }
+  return `${fmt(rad(d))} rad`
+}
+// what someone typed for an angle -> degrees, or null: 30, 30°, 22,5, π/6, 2pi/3, 0.5 rad. A bare number is in the
+// figure's own unit; one too large for radians was meant in degrees.
+export function parseAngle(text, radians = false) {
+  const t = String(text ?? '').toLowerCase().replace(/[\s*·]/g, '').replace(/−/g, '-').replace(/,/g, '.').replace(/\\?pi/g, 'π')
+  const m = t.match(/^(-?)(\d*\.?\d*)(π?)(?:\/(\d+\.?\d*))?(°|deg|rad)?$/)
+  if (!m || (!m[3] && !/\d/.test(m[2]))) return null
+  const v = ((m[1] ? -1 : 1) * (m[2] ? Number(m[2]) : 1) * (m[3] ? Math.PI : 1)) / (m[4] ? Number(m[4]) : 1)
+  const inRad = m[5] ? m[5] === 'rad' : Boolean(m[3]) || (radians && Math.abs(v) <= 2 * Math.PI + 1e-9)
+  const d = inRad ? (v * 180) / Math.PI : v
+  return Number.isFinite(d) && Math.abs(d) <= 720 ? d : null
+}
 const str = (v, max = 24) => String(v ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, max)
 
 // ---------------------------------------------------------------- labels
@@ -81,6 +119,7 @@ export function clean(input) {
   if (Array.isArray(f.crop) && f.crop.length === 4 && f.crop.every((v) => Number.isFinite(Number(v))) && f.crop[2] >= 24 && f.crop[3] >= 24) out.crop = f.crop.map((v) => Math.round(num(v, -4800, 4800, 0)))
   const title = str(f.title, 60)
   if (title) out.title = title
+  if (f.rad) out.rad = true // angles are written in radians
   const ids = new Set()
   let n = 0
   for (const raw of f.items.slice(0, MAX_ITEMS)) {
@@ -89,7 +128,7 @@ export function clean(input) {
     while (!id || ids.has(id)) id = raw.t[0] + ++n
     ids.add(id)
     const it = { t: raw.t, id }
-    const label = str(raw.label, 24)
+    const label = str(raw.label, 80)
     const X = (k, d = 0) => num(raw[k], -200, 400, d)
     switch (raw.t) {
       case 'body':
@@ -101,14 +140,16 @@ export function clean(input) {
       case 'arrow':
         if (raw.from != null && str(raw.from, 12)) it.from = str(raw.from, 12)
         Object.assign(it, { x: X('x'), y: X('y'), dir: r2(norm360(num(raw.dir, -720, 720, 0))), len: num(raw.len, 0.2, 40, 2) })
+        if (raw.lock) it.lock = true // its direction was set by hand and stays
         if (ARROW_KINDS.includes(raw.kind) && raw.kind !== 'force') it.kind = raw.kind
         break
       case 'line':
       case 'mirror':
       case 'interface':
         Object.assign(it, { x1: X('x1'), y1: X('y1'), x2: X('x2', 2), y2: X('y2') })
-        if (raw.t === 'line' && raw.dash) it.dash = true
         if (raw.t === 'line' && raw.surface) it.surface = true
+        if (raw.t === 'line' && [1, 2].includes(raw.ends)) it.ends = raw.ends // arrowheads: at its end, at both
+        if (raw.t === 'line' && [1, 2, 3].includes(raw.ticks)) it.ticks = raw.ticks // marks of equal length
         if (raw.t === 'interface') {
           const n1 = str(raw.n1, 12)
           const n2 = str(raw.n2, 12)
@@ -119,7 +160,31 @@ export function clean(input) {
       case 'incline':
         Object.assign(it, { x: X('x'), y: X('y'), len: num(raw.len, 1, 60, 8), angle: num(raw.angle, 1, 80, 30) })
         if (raw.left) it.left = true
+        if (raw.lock) it.lock = true // its angle was set by hand and stays
+        if (raw.plain) it.plain = true // the triangle alone: no ground, no shade, no angle mark
         break
+      case 'poly': {
+        // a triangle or another shape with corners, and what is written at them. Its places have four decimals, so
+        // that an angle that was set stays that angle.
+        const pts = (Array.isArray(raw.pts) ? raw.pts : []).slice(0, MAX_CORNERS).map((p) => [0, 1].map((k) => (Number.isFinite(Number(p?.[k])) ? r4(Math.max(-200, Math.min(400, Number(p[k])))) : 0)))
+        if (pts.length < 3) continue
+        it.pts = pts
+        const list = (k, of) => {
+          const l = Array.isArray(raw[k]) ? pts.map((_, i) => of(raw[k][i])) : []
+          if (l.some(Boolean)) it[k] = l
+        }
+        list('names', (v) => str(v, 40))
+        list('sides', (v) => str(v, 80))
+        list('ang', (v) => (v === true || v === 1 ? 1 : (v && str(v, 40)) || 0)) // 1: the angle's size, a text: that text
+        if (pts.length === 3) list('lock', (v) => (Number(v) > 0 && Number(v) < 180 ? r4(v) : 0))
+        if (pts.length === 3 && Array.isArray(raw.extra)) {
+          // what belongs to a triangle and follows it: the height, median and bisector of a corner, the circles
+          const extra = EXTRAS.filter((x) => raw.extra.includes(x))
+          if (extra.length) it.extra = extra
+        }
+        if (pts.length === 4 && raw.rect) it.rect = true
+        break
+      }
       case 'angle':
         Object.assign(it, { x: X('x'), y: X('y'), a1: r2(norm360(num(raw.a1, -720, 720, 0))), a2: r2(norm360(num(raw.a2, -720, 720, 30))), r: num(raw.r, 0.3, 20, 1.2) })
         break
@@ -189,8 +254,10 @@ export function clean(input) {
         Object.assign(it, { x: X('x'), y: X('y'), r: num(raw.r, 0.2, 30, 2), a1: r2(norm360(num(raw.a1, -720, 720, 0))), a2: r2(norm360(num(raw.a2, -720, 720, 90))) })
         break
       case 'text':
-        Object.assign(it, { x: X('x'), y: X('y'), text: str(raw.text, 80) })
+        Object.assign(it, { x: X('x'), y: X('y'), text: str(raw.text, MAX_TEXT) })
         if (!it.text) continue
+        if (raw.s) it.s = num(raw.s, 8, 48, 14)
+        if (raw.m) it.m = true // a letter of mathematics (a quick label), around its place
         break
       case 'comp':
         if (!COMPONENTS.includes(raw.kind)) continue
@@ -212,7 +279,9 @@ export function clean(input) {
         Object.assign(it, { x: X('x'), y: X('y'), len: num(raw.len, 1, 60, 10), amp: num(raw.amp, 0.1, 10, 1), lambda: num(raw.lambda, 0.3, 60, 4) })
         break
     }
-    if (label && !['text', 'data', 'fit', 'curve', 'area', 'wire'].includes(raw.t)) it.label = label
+    if (label && !['text', 'data', 'fit', 'curve', 'area', 'wire', 'poly'].includes(raw.t)) it.label = label
+    if (Number.isInteger(raw.c) && raw.c > 0 && raw.c < INK_COLORS.length && canLook(it, 'c')) it.c = raw.c
+    for (const k of Object.keys(LOOKS)) if (raw[k] && canLook(it, k)) it[k] = true
     out.items.push(it)
   }
   // links that point nowhere are dropped (an arrow then starts where it is drawn)
@@ -248,6 +317,56 @@ export function inclineGeom(i) {
   const up = i.left ? 180 - i.angle : i.angle
   return { A, B, C, up: norm360(up), down: norm360(up + 180), normal: norm360(i.left ? 90 - i.angle : 90 + i.angle), corner: i.left ? B : A, top: C, low: i.left ? B : A }
 }
+// a poly's corners in counter-clockwise order? and the angle inside it at corner i
+export const isCcw = (pts) => pts.reduce((s, p, i) => s + p[0] * pts[(i + 1) % pts.length][1] - pts[(i + 1) % pts.length][0] * p[1], 0) >= 0
+const dirTo = (a, b) => (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI
+export function cornerAngle(pts, i) {
+  const n = pts.length
+  const [p, a, b] = [pts[i], pts[(i + n - 1) % n], pts[(i + 1) % n]]
+  const v = norm360(dirTo(p, a) - dirTo(p, b))
+  return isCcw(pts) ? v : norm360(360 - v)
+}
+// where the angle at corner i begins (counter-clockwise), and the direction out of the shape there
+export function cornerDirs(pts, i) {
+  const n = pts.length
+  const from = dirTo(pts[i], pts[(i + (isCcw(pts) ? 1 : n - 1)) % n])
+  const size = cornerAngle(pts, i)
+  return { from: norm360(from), size, out: norm360(from + size / 2 + 180) }
+}
+export const centreOf = (pts) => [0, 1].map((k) => pts.reduce((s, p) => s + p[k], 0) / pts.length)
+export function insidePoly(pts, [x, y]) {
+  let inside = false
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [a, b] = [pts[i], pts[j]]
+    if (a[1] > y !== b[1] > y && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0]) inside = !inside
+  }
+  return inside
+}
+// a triangle's height, median or bisector from corner i: where it meets the opposite side (or its line)
+export function cevian(pts, kind, i) {
+  const [p, a, b] = [pts[i], pts[(i + 1) % 3], pts[(i + 2) % 3]]
+  const L = Math.hypot(b[0] - a[0], b[1] - a[1])
+  const [da, db] = [a, b].map((q) => Math.hypot(q[0] - p[0], q[1] - p[1]))
+  const t = kind === 'm' ? 0.5 : kind === 'b' ? da / (da + db) : ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / (L * L)
+  return { at: [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])], t, a, b }
+}
+// its circle around ('o') or inside ('i'): { at, r }
+export function triangleCircle(pts, kind) {
+  const [[ax, ay], [bx, by], [cx, cy]] = pts
+  const [a, b, c] = [Math.hypot(bx - cx, by - cy), Math.hypot(ax - cx, ay - cy), Math.hypot(ax - bx, ay - by)]
+  const area = Math.abs((bx - ax) * (cy - ay) - (cx - ax) * (by - ay)) / 2
+  if (kind === 'i') return { at: [(a * ax + b * bx + c * cx) / (a + b + c), (a * ay + b * by + c * cy) / (a + b + c)], r: (2 * area) / (a + b + c) }
+  const d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by))
+  const [u, v, w] = pts.map(([x, y]) => x * x + y * y)
+  return { at: [(u * (by - cy) + v * (cy - ay) + w * (ay - by)) / d, (u * (cx - bx) + v * (ax - cx) + w * (bx - ax)) / d], r: (a * b * c) / (4 * area) }
+}
+const EXTRA_NAME = { h: 'height', m: 'median', b: 'angle bisector', o: 'circumscribed circle', i: 'inscribed circle' }
+const shapeName = (it) => {
+  if (it.rect) return 'rectangle'
+  const n = it.pts.length
+  if (n === 3) return it.pts.some((_, i) => Math.abs(cornerAngle(it.pts, i) - 90) < 0.05) ? 'right triangle' : 'triangle'
+  return n === 4 ? 'quadrilateral' : `polygon with ${n} corners`
+}
 const distToSeg = (p, a, b) => {
   const dx = b[0] - a[0]
   const dy = b[1] - a[1]
@@ -276,6 +395,13 @@ export function snapAngles(f) {
   for (const i of (f?.items || []).filter((x) => x.t === 'incline')) {
     const g = inclineGeom(i)
     for (const a of [g.up, g.down, g.normal, g.normal + 180]) out.add(r2(norm360(a)))
+  }
+  // and the sides of each triangle, with what is square to them
+  for (const i of (f?.items || []).filter((x) => x.t === 'poly' && x.pts.length <= 4)) {
+    i.pts.forEach((p, k) => {
+      const a = dirTo(p, i.pts[(k + 1) % i.pts.length])
+      for (const t of [0, 90, 180, 270]) out.add(r2(norm360(a + t)))
+    })
   }
   return [...out].sort((a, b) => a - b)
 }
@@ -542,8 +668,19 @@ export function describe(input) {
     return x ? `${x.t}${x.label ? ' ' + x.label : ''}` : id
   }
   const lines = []
+  // what the look says, when it is not the usual one
+  const look = (it) => [it.c && COLOR_NAMES[it.c], it.dash && it.t !== 'line' && 'dashed', it.fill && 'shaded'].filter(Boolean).join(', ')
   for (const it of f.items) {
+    const had = lines.length
     switch (it.t) {
+      case 'poly': {
+        const n = it.pts.length
+        const at = (p) => `(${fmt(p[0])}, ${fmt(p[1])})`
+        const name = (i) => it.names?.[i] || ''
+        const named = it.pts.every((_, i) => name(i)) ? ' ' + it.pts.map((_, i) => name(i)).join('') : ''
+        lines.push(`${shapeName(it)}${named} with corners ${it.pts.map((p, i) => `${name(i) ? name(i) + ' ' : ''}${at(p)}`).join(', ')}; angles ${it.pts.map((_, i) => `${fmt(cornerAngle(it.pts, i), 1)}°${it.ang?.[i] ? ` (marked${it.ang[i] === 1 ? '' : ' ' + it.ang[i]})` : ''}`).join(', ')}; side lengths ${it.pts.map((p, i) => `${fmt(Math.hypot(it.pts[(i + 1) % n][0] - p[0], it.pts[(i + 1) % n][1] - p[1]))}${it.sides?.[i] ? ` (labelled ${it.sides[i]})` : ''}`).join(', ')}${it.extra ? `; with ${it.extra.map((x) => (x[1] ? `the ${EXTRA_NAME[x[0]]} from ${name(Number(x[1])) || `corner ${Number(x[1]) + 1}`}` : `the ${EXTRA_NAME[x]}`)).join(', ')}` : ''}`)
+        break
+      }
       case 'body': {
         const inc = inclineOf(f, it)
         lines.push(`body${it.label ? ' ' + it.label : ''} at (${fmt(it.x)}, ${fmt(it.y)})${it.rot ? `, tilted ${fmt(it.rot, 1)}°` : ''}${inc ? ', resting on the incline' : ''}`)
@@ -557,16 +694,16 @@ export function describe(input) {
         const inc = inclineOf(f, from?.t === 'body' ? from : null)
         const rel = relToIncline(it.dir, inc)
         const kind = arrowKind(it)
-        lines.push(`${kind === 'force' ? 'arrow' : kind + ' arrow'} ${it.label ? it.label : '(no label)'} from ${from ? nameOf(it.from) : `(${fmt(it.x)}, ${fmt(it.y)})`}, ${dirWords(it.dir)}${rel ? ', ' + rel : ''}, length ${fmt(it.len)}`)
+        lines.push(`${kind === 'force' ? 'arrow' : kind === 'vector' ? 'vector' : kind + ' arrow'} ${it.label ? it.label : '(no label)'} from ${from ? nameOf(it.from) : `(${fmt(it.x)}, ${fmt(it.y)})`}, ${dirWords(it.dir)}${rel ? ', ' + rel : ''}, length ${fmt(it.len)}`)
         break
       }
       case 'incline': {
         const g = inclineGeom(it)
-        lines.push(`incline at ${fmt(it.angle, 1)}° to the horizontal, rising to the ${it.left ? 'left' : 'right'} (up the slope = ${fmt(g.up, 1)}°, perpendicular away from the surface = ${fmt(g.normal, 1)}°)`)
+        lines.push(`incline${it.plain ? ' (drawn as a plain triangle)' : ''} at ${fmt(it.angle, 1)}° to the horizontal, rising to the ${it.left ? 'left' : 'right'} (up the slope = ${fmt(g.up, 1)}°, perpendicular away from the surface = ${fmt(g.normal, 1)}°)`)
         break
       }
       case 'line':
-        lines.push(`${it.surface ? 'surface' : it.dash ? 'dashed line' : 'line'}${it.label ? ' ' + it.label : ''} from (${fmt(it.x1)}, ${fmt(it.y1)}) to (${fmt(it.x2)}, ${fmt(it.y2)}), direction ${fmt(norm360(Math.atan2(it.y2 - it.y1, it.x2 - it.x1) * (180 / Math.PI)), 1)}°`)
+        lines.push(`${it.surface ? 'surface' : it.dash ? 'dashed line' : 'line'}${it.label ? ' ' + it.label : ''} from (${fmt(it.x1)}, ${fmt(it.y1)}) to (${fmt(it.x2)}, ${fmt(it.y2)}), direction ${fmt(norm360(Math.atan2(it.y2 - it.y1, it.x2 - it.x1) * (180 / Math.PI)), 1)}°${it.ends ? `, arrowhead at ${it.ends === 2 ? 'both ends' : 'its end'}` : ''}${it.ticks ? `, marked with ${it.ticks} tick${it.ticks > 1 ? 's' : ''}` : ''}`)
         break
       case 'angle':
         lines.push(`angle mark${it.label ? ' ' + it.label : ''} at (${fmt(it.x)}, ${fmt(it.y)}) from ${fmt(it.a1, 1)}° to ${fmt(it.a2, 1)}° (${fmt(norm360(it.a2 - it.a1), 1)}°)`)
@@ -638,6 +775,7 @@ export function describe(input) {
         lines.push(`wave${it.label ? ' ' + it.label : ''} from (${fmt(it.x)}, ${fmt(it.y)}), length ${fmt(it.len)}, amplitude ${fmt(it.amp)}, wavelength ${fmt(it.lambda)}`)
         break
     }
+    if (lines.length > had && look(it)) lines[had] += ` (${look(it)})`
   }
   // what follows from the parts together
   if (f.items.some((i) => i.t === 'comp')) {
@@ -697,8 +835,9 @@ const SOFT = '#5b6474'
 const ACCENT = '#2f6bd8'
 const HALO = ' stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke"'
 const escText = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-function labelSvg(text, x, y, { size = 15, anchor = 'middle', italic = true, color = INK, halo = false } = {}) {
+function labelSvg(text, x, y, { size = 15, anchor = 'middle', italic = true, color = INK, halo = false, prose = false } = {}) {
   if (!text) return ''
+  if (isTex(text)) return texSvg(text, x, y, { size, anchor, color, prose })
   const { main, sub } = labelParts(text)
   const style = `font-family="'Times New Roman', Times, serif"${italic ? ' font-style="italic"' : ''} font-size="${size}" fill="${color}" text-anchor="${anchor}" dominant-baseline="central"${halo ? HALO : ''}`
   return `<text x="${fmt(x)}" y="${fmt(y)}" ${style}>${escText(main)}${sub ? `<tspan font-size="${fmt(size * 0.7)}" dy="${fmt(size * 0.3)}">${escText(sub)}</tspan>` : ''}</text>`
@@ -790,7 +929,31 @@ export function render(input, opts = {}) {
   const Y = (y) => PAD + (f.h - y) * UNIT
   const byId = byIdOf(f)
   const out = []
-  const g = (it, body) => out.push(opts.ids ? `<g data-id="${escAttr(it.id)}">${body}</g>` : body)
+  // the look is put on what was drawn: every line of a thing is ink or the one accent colour
+  const looked = (it, s) => {
+    if (it.c) s = s.replaceAll(INK, INK_COLORS[it.c]).replaceAll(ACCENT, INK_COLORS[it.c])
+    if (it.bold) s = s.replace(/stroke-width="(1\.6|2|1\.1)"/g, (m, w) => `stroke-width="${{ 1.6: 2.8, 2: 3.4, 1.1: 1.8 }[w]}"`)
+    return s
+  }
+  const g = (it, body) => out.push(opts.ids ? `<g data-id="${escAttr(it.id)}">${looked(it, body)}</g>` : looked(it, body))
+  const dashOf = (it) => (it.dash ? ' stroke-dasharray="6 5"' : '')
+  const fillOf = (it, none = 'none') => (it.fill ? `"${INK}" fill-opacity="0.13"` : `"${none}"`)
+  // the arc of an angle at a corner with its size, or a small square for a right one
+  const wideLabel = (t, size) => (isTex(t) ? measure(t, size).w : t.length * size * 0.5) / UNIT
+  const cornerMark = ([cx, cy], from, size, r, text) => {
+    const at = (a, d) => [cx + d * Math.cos(rad(a)), cy + d * Math.sin(rad(a))]
+    const path = (d) => `<path d="${d}" fill="none" stroke="${INK}" stroke-width="1.1"/>`
+    const P = (p) => `${fmt(X(p[0]))} ${fmt(Y(p[1]))}`
+    if (Math.abs(size - 90) < 0.05 && !text) {
+      const q = Math.min(0.42, r)
+      return path(`M${P(at(from, q))}L${P(at(from + 45, q * Math.SQRT2))}L${P(at(from + 90, q))}`)
+    }
+    const t = text || angText(size, f.rad)
+    // a narrow angle has its text further out, where there is room for it
+    const far = r + 0.35 + Math.min(1.1, wideLabel(t, 13) * 0.35 + 6 / Math.max(8, size))
+    const m = at(from + size / 2, far)
+    return path(`M${P(at(from, r))}A${fmt(r * UNIT)} ${fmt(r * UNIT)} 0 ${size > 180 ? 1 : 0} 0 ${P(at(from + size, r))}`) + labelSvg(t, X(m[0]), Y(m[1]), { size: 13, italic: !/[°\d]/.test(t) })
+  }
   if (opts.grid) {
     let d = ''
     for (let i = 0; i <= f.w; i++) d += `M${X(i)} ${Y(0)}V${Y(f.h)}`
@@ -813,7 +976,7 @@ export function render(input, opts = {}) {
     return s
   }
   // draw order: surfaces and frames first, then bodies, then arrows and labels on top
-  const order = ['incline', 'line', 'interface', 'mirror', 'axes', 'wave', 'circle', 'arc', 'angle', 'wire', 'comp', 'lens', 'ray', 'area', 'curve', 'fit', 'data', 'body', 'point', 'arrow', 'text']
+  const order = ['incline', 'poly', 'line', 'interface', 'mirror', 'axes', 'wave', 'circle', 'arc', 'angle', 'wire', 'comp', 'lens', 'ray', 'area', 'curve', 'fit', 'data', 'body', 'point', 'arrow', 'text']
   const items = [...f.items].sort((a, b) => order.indexOf(a.t) - order.indexOf(b.t))
   const nodeDots = new Set()
   if (f.items.some((i) => i.t === 'comp' || i.t === 'wire')) {
@@ -853,13 +1016,80 @@ export function render(input, opts = {}) {
         const p2 = [c[0] + rr * Math.cos(rad(a2)), c[1] + rr * Math.sin(rad(a2))]
         const mid = rad((a1 + a2) / 2)
         const arc = `<path d="M${fmt(X(p1[0]))} ${fmt(Y(p1[1]))}A${fmt(rr * UNIT)} ${fmt(rr * UNIT)} 0 0 0 ${fmt(X(p2[0]))} ${fmt(Y(p2[1]))}" fill="none" stroke="${INK}" stroke-width="1.1"/>`
-        const lab = labelSvg(it.label || `${fmt(it.angle, 1)}°`, X(c[0] + (rr + 0.7) * Math.cos(mid)), Y(c[1] + (rr + 0.55) * Math.sin(mid)), { size: 13, italic: Boolean(it.label) })
+        if (it.plain) {
+          g(it, tri.replace('#eef1f6', 'none') + (it.label ? arc + labelSvg(it.label, X(c[0] + (rr + 0.7) * Math.cos(mid)), Y(c[1] + (rr + 0.55) * Math.sin(mid)), { size: 13 }) : ''))
+          break
+        }
+        const lab = labelSvg(it.label || angText(it.angle, f.rad), X(c[0] + (rr + 0.7) * Math.cos(mid)), Y(c[1] + (rr + 0.55) * Math.sin(mid)), { size: 13, italic: Boolean(it.label) })
         g(it, tri + hatch(G.A, G.B) + arc + lab)
         break
       }
-      case 'line':
-        g(it, line(it.x1, it.y1, it.x2, it.y2, { dash: it.dash ? '6 5' : '' }) + (it.surface ? hatch([it.x1, it.y1], [it.x2, it.y2]) : '') + (it.label ? labelSvg(it.label, X((it.x1 + it.x2) / 2) + 10, Y((it.y1 + it.y2) / 2) - 10) : ''))
+      case 'poly': {
+        const n = it.pts.length
+        const short = Math.min(...it.pts.map((p, i) => Math.hypot(it.pts[(i + 1) % n][0] - p[0], it.pts[(i + 1) % n][1] - p[1])))
+        let s = `<path d="${it.pts.map((p, i) => `${i ? 'L' : 'M'}${fmt(X(p[0]))} ${fmt(Y(p[1]))}`).join('')}Z" fill=${fillOf(it)} stroke="${INK}" stroke-width="1.6" stroke-linejoin="round"${dashOf(it)}/>`
+        for (const x of it.extra || []) {
+          if (x[1] === undefined) {
+            const { at, r } = triangleCircle(it.pts, x)
+            s += `<circle cx="${fmt(X(at[0]))}" cy="${fmt(Y(at[1]))}" r="${fmt(r * UNIT)}" fill="none" stroke="${INK}" stroke-width="1.1"/>`
+            continue
+          }
+          const p = it.pts[Number(x[1])]
+          const { at, t, a, b } = cevian(it.pts, x[0], Number(x[1]))
+          if (Math.hypot(at[0] - p[0], at[1] - p[1]) < 0.05) continue
+          s += line(p[0], p[1], at[0], at[1], { w: 1.1, dash: x[0] === 'h' ? '5 4' : '' })
+          if (x[0] === 'h') {
+            // the foot of a height may lie outside the side: its line is drawn on to it
+            const near = t < 0 ? a : t > 1 ? b : null
+            if (near) s += line(near[0], near[1], at[0], at[1], { w: 1.1, dash: '5 4' })
+            if (Math.abs(t) > 0.02 && Math.abs(t - 1) > 0.02) {
+              const up = dirTo(at, p)
+              const side = dirTo(at, t < 0.5 ? b : a)
+              s += cornerMark(at, norm360(side - up) < 180 ? up : up - 90, 90, 0.32)
+            }
+          }
+        }
+        it.pts.forEach((p, i) => {
+          const { from, size, out: away } = cornerDirs(it.pts, i)
+          if (it.ang?.[i]) s += cornerMark(p, from, size, Math.min(0.9, short * 0.3), it.ang[i] === 1 ? '' : it.ang[i])
+          if (it.names?.[i]) s += labelSvg(it.names[i], X(p[0] + 0.55 * Math.cos(rad(away))), Y(p[1] + 0.55 * Math.sin(rad(away))))
+          if (it.sides?.[i]) {
+            const q = it.pts[(i + 1) % n]
+            const nrm = dirTo(p, q) + (isCcw(it.pts) ? -90 : 90)
+            const off = 0.5 + Math.abs(Math.cos(rad(nrm))) * Math.max(0, wideLabel(it.sides[i], 15) - 0.3) * 0.5
+            s += labelSvg(it.sides[i], X((p[0] + q[0]) / 2 + off * Math.cos(rad(nrm))), Y((p[1] + q[1]) / 2 + off * Math.sin(rad(nrm))), { italic: !/^\d/.test(it.sides[i]) })
+          }
+        })
+        g(it, s)
         break
+      }
+      case 'line': {
+        const [dx, dy] = [it.x2 - it.x1, it.y2 - it.y1]
+        const L = Math.hypot(dx, dy) || 1
+        const [mx, my] = [(it.x1 + it.x2) / 2, (it.y1 + it.y2) / 2]
+        const a = Math.atan2(-dy, dx)
+        // a head covers the end of its line
+        const cut = (v) => (it.ends && L > 0.6 ? v * 0.16 : 0)
+        const from = it.ends === 2 ? [it.x1 + cut(dx / L), it.y1 + cut(dy / L)] : [it.x1, it.y1]
+        let s = line(from[0], from[1], it.x2 - cut(dx / L), it.y2 - cut(dy / L), { dash: it.dash ? '6 5' : '' })
+        if (it.ends) s += head(X(it.x2), Y(it.y2), a, 9) + (it.ends === 2 ? head(X(it.x1), Y(it.y1), a + Math.PI, 9) : '')
+        for (let k = 0; k < (it.ticks || 0); k++) {
+          const t = (k - (it.ticks - 1) / 2) * 0.17
+          const [cx, cy] = [mx + (t * dx) / L, my + (t * dy) / L]
+          s += line(cx - (dy / L) * 0.2, cy + (dx / L) * 0.2, cx + (dy / L) * 0.2, cy - (dx / L) * 0.2, { w: 1.4 })
+        }
+        if (it.surface) s += hatch([it.x1, it.y1], [it.x2, it.y2])
+        if (it.label) {
+          // on the upper side of the line, clear of it whatever its slope and the label's size
+          let n = [-dy / L, dx / L]
+          if (n[1] < 0 || (!n[1] && n[0] < 0)) n = [-n[0], -n[1]]
+          const { w, h } = isTex(it.label) ? measure(it.label, 15) : { w: wideLabel(it.label, 15) * UNIT, h: 15 }
+          const off = (Math.abs(n[0]) * w + Math.abs(n[1]) * h) / 2 + (it.ticks ? 9 : 5)
+          s += labelSvg(it.label, X(mx) + n[0] * off, Y(my) - n[1] * off)
+        }
+        g(it, s)
+        break
+      }
       case 'interface': {
         let s = `<line x1="${fmt(X(it.x1))}" y1="${fmt(Y(it.y1))}" x2="${fmt(X(it.x2))}" y2="${fmt(Y(it.y2))}" stroke="${INK}" stroke-width="1.6"/>`
         const L = Math.hypot(it.x2 - it.x1, it.y2 - it.y1) || 1
@@ -1030,18 +1260,18 @@ export function render(input, opts = {}) {
           const y = it.y + it.amp * Math.sin((2 * Math.PI * (x - it.x)) / it.lambda)
           d += `${k ? 'L' : 'M'}${fmt(X(x))} ${fmt(Y(y))}`
         }
-        g(it, `<path d="${d}" fill="none" stroke="${INK}" stroke-width="1.6"/>` + line(it.x, it.y, it.x + it.len, it.y, { w: 0.8, color: SOFT, dash: '3 4' }) + (it.label ? labelSvg(it.label, X(it.x + it.len) + 10, Y(it.y)) : ''))
+        g(it, `<path d="${d}" fill="none" stroke="${INK}" stroke-width="1.6"${dashOf(it)}/>` + line(it.x, it.y, it.x + it.len, it.y, { w: 0.8, color: SOFT, dash: '3 4' }) + (it.label ? labelSvg(it.label, X(it.x + it.len) + 10, Y(it.y)) : ''))
         break
       }
       case 'circle':
-        g(it, `<circle cx="${fmt(X(it.x))}" cy="${fmt(Y(it.y))}" r="${fmt(it.r * UNIT)}" fill="none" stroke="${INK}" stroke-width="1.6"/>` + (it.label ? labelSvg(it.label, X(it.x + it.r * 0.75) + 8, Y(it.y + it.r * 0.75) - 8) : ''))
+        g(it, `<circle cx="${fmt(X(it.x))}" cy="${fmt(Y(it.y))}" r="${fmt(it.r * UNIT)}" fill=${fillOf(it)} stroke="${INK}" stroke-width="1.6"${dashOf(it)}/>` + (it.label ? labelSvg(it.label, X(it.x + it.r * 0.75) + 8, Y(it.y + it.r * 0.75) - 8) : ''))
         break
       case 'arc':
       case 'angle': {
         const span = norm360(it.a2 - it.a1) || 360
         const p1 = [it.x + it.r * Math.cos(rad(it.a1)), it.y + it.r * Math.sin(rad(it.a1))]
         const p2 = [it.x + it.r * Math.cos(rad(it.a2)), it.y + it.r * Math.sin(rad(it.a2))]
-        const s = `<path d="M${fmt(X(p1[0]))} ${fmt(Y(p1[1]))}A${fmt(it.r * UNIT)} ${fmt(it.r * UNIT)} 0 ${span > 180 ? 1 : 0} 0 ${fmt(X(p2[0]))} ${fmt(Y(p2[1]))}" fill="none" stroke="${INK}" stroke-width="${it.t === 'angle' ? 1.1 : 1.6}"/>`
+        const s = `<path d="M${fmt(X(p1[0]))} ${fmt(Y(p1[1]))}A${fmt(it.r * UNIT)} ${fmt(it.r * UNIT)} 0 ${span > 180 ? 1 : 0} 0 ${fmt(X(p2[0]))} ${fmt(Y(p2[1]))}" fill="none" stroke="${INK}" stroke-width="${it.t === 'angle' ? 1.1 : 1.6}"${dashOf(it)}/>`
         const mid = rad(it.a1 + span / 2)
         const lab = it.label ? labelSvg(it.label, X(it.x + (it.r + 0.6) * Math.cos(mid)), Y(it.y + (it.r + 0.6) * Math.sin(mid)), { size: 13, italic: !/°/.test(it.label) }) : ''
         g(it, s + lab)
@@ -1079,7 +1309,7 @@ export function render(input, opts = {}) {
         break
       }
       case 'body': {
-        const s = `<rect x="${fmt(X(it.x - it.w / 2))}" y="${fmt(Y(it.y + it.h / 2))}" width="${fmt(it.w * UNIT)}" height="${fmt(it.h * UNIT)}" rx="2" fill="#f6f2e4" stroke="${INK}" stroke-width="1.6"${it.rot ? ` transform="rotate(${fmt(-it.rot)} ${fmt(X(it.x))} ${fmt(Y(it.y))})"` : ''}/>`
+        const s = `<rect x="${fmt(X(it.x - it.w / 2))}" y="${fmt(Y(it.y + it.h / 2))}" width="${fmt(it.w * UNIT)}" height="${fmt(it.h * UNIT)}" rx="2" fill=${fillOf(it, '#f6f2e4')} stroke="${INK}" stroke-width="1.6"${dashOf(it)}${it.rot ? ` transform="rotate(${fmt(-it.rot)} ${fmt(X(it.x))} ${fmt(Y(it.y))})"` : ''}/>`
         g(it, s + (it.label ? labelSvg(it.label, X(it.x), Y(it.y), { size: 14 }) : '') + `<circle cx="${fmt(X(it.x))}" cy="${fmt(Y(it.y))}" r="2" fill="${INK}" opacity="${it.label ? 0 : 0.7}"/>`)
         break
       }
@@ -1090,12 +1320,13 @@ export function render(input, opts = {}) {
         const [sx, sy] = arrowStart(it, byId)
         const [ex, ey] = arrowEnd(it, byId)
         const kind = arrowKind(it)
-        const color = kind === 'force' ? INK : ACCENT
+        const solid = kind === 'force' || kind === 'vector'
+        const color = solid ? INK : ACCENT
         const a = Math.atan2(-(ey - sy), ex - sx)
         const len = Math.hypot(X(ex) - X(sx), Y(ey) - Y(sy))
         const ex2 = X(ex) - 4 * Math.cos(a)
         const ey2 = Y(ey) - 4 * Math.sin(a)
-        let s = `<line x1="${fmt(X(sx))}" y1="${fmt(Y(sy))}" x2="${fmt(len > 8 ? ex2 : X(ex))}" y2="${fmt(len > 8 ? ey2 : Y(ey))}" stroke="${color}" stroke-width="${kind === 'force' ? 2 : 1.6}"${kind === 'force' ? '' : ' stroke-dasharray="5 3"'}/>` + head(X(ex), Y(ey), a, kind === 'force' ? 10 : 8, color)
+        let s = `<line x1="${fmt(X(sx))}" y1="${fmt(Y(sy))}" x2="${fmt(len > 8 ? ex2 : X(ex))}" y2="${fmt(len > 8 ? ey2 : Y(ey))}" stroke="${color}" stroke-width="${solid ? 2 : 1.6}"${it.dash ? dashOf(it) : solid ? '' : ' stroke-dasharray="5 3"'}/>` + head(X(ex), Y(ey), a, solid ? 10 : 8, color)
         // the label beside the tip, pushed out along the arrow and a little to its left
         const lx = X(ex) + 13 * Math.cos(a) - 9 * Math.sin(a)
         const ly = Y(ey) + 13 * Math.sin(a) + 9 * Math.cos(a)
@@ -1104,7 +1335,8 @@ export function render(input, opts = {}) {
         break
       }
       case 'text':
-        g(it, labelSvg(it.text, X(it.x), Y(it.y), { size: 14, italic: false, anchor: 'start' }))
+        if (it.m) g(it, labelSvg(it.text, X(it.x), Y(it.y), { size: sizeOf(it), italic: /^\\?\p{L}+(?:['′]|$|_)/u.test(it.text) && !/\s/.test(it.text) }))
+        else g(it, labelSvg(it.text, X(it.x), Y(it.y), { size: sizeOf(it), italic: false, anchor: 'start', prose: true }))
         break
     }
   }

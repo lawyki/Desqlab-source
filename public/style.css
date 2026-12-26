@@ -491,7 +491,7 @@ a.btn { text-decoration: none; }
 .editor-host.answer [contenteditable] { min-height: 340px; }
 /* a formula is drawn on the text's baseline at its own height (writing.js sets both); until then, centered */
 .editor-host [contenteditable] img { vertical-align: middle; }
-.editor-host [contenteditable] img[src*="/math.svg"] { padding: 0 !important; min-height: 0 !important; box-sizing: content-box !important; margin: 0 2px; border-radius: 3px; background: transparent !important; }
+.editor-host [contenteditable] img[src*="/math.svg"] { padding: 0 !important; min-height: 0 !important; min-width: 0 !important; box-sizing: content-box !important; margin: 0 2px; border-radius: 3px; background: transparent !important; }
 /* the hint over the answer: the keys, quietly */
 .hint.keys { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; color: var(--muted); font-size: var(--fs-xs); }
 .hint.keys kbd { padding: 0 5px; font-size: 10.5px; border: 0; background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink-2); }
@@ -614,23 +614,30 @@ a.btn { text-decoration: none; }
 /* the question and the fields over it keep a readable measure in the wide column */
 :root.dq-source-side .editor-view .page { max-width: var(--editor-w); }
 :root.dq-source-side .editor-view .stmt-view { max-width: 860px; }
-.dq-source-line { min-height: 1.6em; padding: 2px 6px; border-radius: var(--r-xs); white-space: pre-wrap; }
-.dq-source-line.display { color: var(--ink); }
-.dq-source-line.open { background: var(--line-band); }
-.dq-source .tx-f { color: var(--ink); cursor: pointer; border-radius: 3px; }
-@media (hover: hover) { .dq-source .tx-f:hover { background: var(--hover); } }
+/* a field to write in, without the look of the answer's own field (.editor-host [contenteditable]) */
+.editor-host.has-source > .dq-source > .dq-source-lines[contenteditable] { min-height: 100%; padding: 0; border: 0; border-radius: 0; outline: none; box-shadow: none; background: none; color: inherit; font: inherit; letter-spacing: inherit; cursor: text; caret-color: var(--accent); }
+.dq-source-line { position: relative; min-height: 1.6em; padding: 2px 6px; border-radius: var(--r-xs); white-space: pre-wrap; transition: background-color var(--dur-1, 120ms) var(--ease); }
+.dq-source-line:is(.open, .at) { background: var(--line-band); }
+.dq-source-line.heading { font-weight: 650; color: var(--ink); }
+/* a centered line: a small sign in the margin, no words around the line */
+.dq-source-line.display::before { content: ''; position: absolute; left: -11px; top: calc(2px + 0.8em - 4px); width: 10px; height: 8px; opacity: 0.75; background: linear-gradient(var(--muted) 0 0) 50% 0 / 10px 1.25px no-repeat, linear-gradient(var(--muted) 0 0) 50% 50% / 6px 1.25px no-repeat, linear-gradient(var(--muted) 0 0) 50% 100% / 10px 1.25px no-repeat; }
+.dq-source .tx-f { color: var(--ink); border-radius: 3px; }
 .dq-source .tx-f.open { background: color-mix(in srgb, var(--accent) 9%, transparent); }
-/* the marks around a formula ($, \[ \]) show what is a formula here; they are not part of a selection or a copy */
-.dq-source .tx-d { color: var(--muted); -webkit-user-select: none; user-select: none; }
-.dq-source .tx-cmd { color: var(--accent-text); }
-.dq-source .tx-brace { color: var(--muted); }
+.dq-source .tx-d { color: var(--muted); }
+.dq-source .tx-cmd { color: var(--accent-text); white-space: nowrap; }
+.dq-source .tx-brace { color: var(--muted); white-space: nowrap; }
 .dq-source .tx-op { color: var(--warn); }
-.dq-source .tx-caret { display: inline-block; width: 1.5px; height: 1.05em; margin: 0 0 -0.18em 1px; background: var(--accent); animation: dq-blink 1.1s steps(1) infinite; }
+/* a formula that cannot be drawn (yet) */
+.dq-source .tx-f.bad .tx-b { background: radial-gradient(circle, var(--warn) 0.8px, transparent 1.1px) 0 100% / 4px 3px repeat-x; padding-bottom: 2px; }
+/* what is no LaTeX: a figure, a picture, a calculator */
+.dq-source .tx-atom { display: inline-block; padding: 0 6px; border-radius: var(--r-xs); background: var(--hover); color: var(--ink-2); font: 500 11.5px/1.5 var(--font, inherit); letter-spacing: 0; }
+/* a formula that is open in the answer is followed here as it is typed */
+.dq-source .tx-f.open .tx-b::after { content: ''; display: inline-block; width: 1.5px; height: 1.05em; margin: 0 -1.5px -0.18em 0; background: var(--accent); animation: dq-blink 1.1s steps(1) infinite; }
 @keyframes dq-blink { 50% { opacity: 0; } }
-/* too narrow for two columns (writing.js measures the page's column): the LaTeX follows under the answer */
+/* too narrow for two columns (texsource.js measures the page's column): the LaTeX follows under the answer */
 :root.dq-source-side .editor-host.has-source.dq-stack { grid-template-columns: minmax(0, 1fr); }
 :root.dq-source-side .editor-host.has-source.dq-stack > .dq-source { margin: 8px 0 0; padding: 12px 8px 4px; background-image: radial-gradient(circle, var(--line-strong) 1px, transparent 1.3px); background-size: 8px 2px; background-repeat: repeat-x; }
-@media (prefers-reduced-motion: reduce) { .dq-source .tx-caret { animation: none; } .editor-host .dq-line { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .dq-source .tx-f.open .tx-b::after { animation: none; } .editor-host .dq-line { transition: none; } }
 
 img.equation.active { display: none !important; }
 
@@ -1279,7 +1286,7 @@ body.palette-open { overflow: hidden; }
 .fs-empty { font-size: var(--fs-md); color: var(--muted); padding: 12px 2px; }
 
 /* toast: rises at the bottom centre; Undo is a real button */
-.toast { position: fixed; left: 50%; bottom: 24px; z-index: 50; display: flex; align-items: center; gap: 12px; max-width: min(560px, calc(100vw - 32px)); padding: 10px 14px; font-size: var(--fs-md); line-height: 1.4; color: var(--toast-ink); background: var(--toast-bg); border-radius: var(--r-pop); box-shadow: var(--sh-pop); transform: translateX(-50%); animation: toast-in 180ms var(--ease); }
+.toast { position: fixed; left: 50%; bottom: 24px; z-index: 430; display: flex; align-items: center; gap: 12px; max-width: min(560px, calc(100vw - 32px)); padding: 10px 14px; font-size: var(--fs-md); line-height: 1.4; color: var(--toast-ink); background: var(--toast-bg); border-radius: var(--r-pop); box-shadow: var(--sh-pop); transform: translateX(-50%); animation: toast-in 180ms var(--ease); }
 .toast button { flex: none; margin: -6px -8px -6px 0; padding: 6px 8px; font: inherit; font-weight: 650; color: var(--toast-link); background: none; border: 0; border-radius: var(--r-sm); cursor: pointer; transition: background-color var(--dur-1) var(--ease); }
 @media (hover: hover) { .toast button:hover { background: color-mix(in srgb, var(--toast-link) 16%, transparent); } }
 .toast :focus-visible { outline-color: var(--toast-link); }
@@ -2262,3 +2269,21 @@ body.review-blind #task-list, body.review-blind #sets-progress { visibility: hid
 .score-line .move-on { flex: none; display: inline-flex; align-items: center; gap: 4px; }
 .score-line .move-on .ic { width: 12px; height: 12px; }
 .drive-list li.d-more { gap: 8px; }
+/* \underbrace and \overbrace in a formula box (server/editor-underbrace.js). The first row of an inline table gives it
+   its baseline, so what stands over the brace stays on the line. The brace is two lines, two ends and a tip. */
+.mq-brace { display: inline-table !important; vertical-align: baseline; text-align: center; margin: 0 0.12em; }
+.mq-brace > .mq-brace-of, .mq-brace > .mq-brace-label { display: table-row; }
+.mq-overbrace > .mq-brace-label { display: table-header-group; }
+.mq-brace-body { position: relative; display: inline-block; min-width: 1.6em; padding: 0 0.1em 0.5em; }
+.mq-overbrace .mq-brace-of > .mq-brace-body { padding: 0.5em 0.1em 0; }
+.mq-brace-body::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: 0.06em; height: 0.36em; background: currentColor; pointer-events: none;
+  --end: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 12'%3E%3Cpath d='M.8 0C.9 4 4 6.1 10 6.1' fill='none' stroke='%23000' stroke-width='2.2'/%3E%3C/svg%3E");
+  --start: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 12'%3E%3Cpath d='M9.2 0C9.1 4 6 6.1 0 6.1' fill='none' stroke='%23000' stroke-width='2.2'/%3E%3C/svg%3E");
+  --tip: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 12'%3E%3Cpath d='M0 6.1C6 6.1 9.4 7.4 10 12C10.6 7.4 14 6.1 20 6.1' fill='none' stroke='%23000' stroke-width='2.2'/%3E%3C/svg%3E");
+  --bar: linear-gradient(#000, #000);
+  -webkit-mask: var(--end) 0 0 / 0.3em 100% no-repeat, var(--start) 100% 0 / 0.3em 100% no-repeat, var(--tip) 50% 0 / 0.6em 100% no-repeat, var(--bar) 0.28em 51% / calc(50% - 0.56em) 17% no-repeat, var(--bar) calc(100% - 0.28em) 51% / calc(50% - 0.56em) 17% no-repeat;
+  mask: var(--end) 0 0 / 0.3em 100% no-repeat, var(--start) 100% 0 / 0.3em 100% no-repeat, var(--tip) 50% 0 / 0.6em 100% no-repeat, var(--bar) 0.28em 51% / calc(50% - 0.56em) 17% no-repeat, var(--bar) calc(100% - 0.28em) 51% / calc(50% - 0.56em) 17% no-repeat;
+}
+.mq-overbrace .mq-brace-of > .mq-brace-body::after { bottom: auto; top: 0.06em; transform: scaleY(-1); }
+.mq-brace-label { font-size: 75%; }

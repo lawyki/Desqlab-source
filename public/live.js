@@ -116,6 +116,7 @@ export function markTook(src, alt, list) {
 // ---------------------------------------------------------------- on the page
 const FIELD = '.math-editor-equation-field'
 const isFormula = (n) => n?.nodeName === 'IMG' && /math\.svg/.test(n.getAttribute('src') || '')
+const TAB_WAITS = 2000 // how long Tab waits for a result that is being worked out, in ms
 const NAME = { exact: 'Exact', decimal: 'Decimal', factor: 'Factored', expand: 'Multiplied out' }
 
 // may(host): is this the host of an answer in which the calculator may be used now; before(host, img): the LaTeX that
@@ -193,10 +194,12 @@ export function attach(doc, { may, before, ask, src, changed, lang, units = () =
     const mine = turn
     const come = (r) => {
       if (mine !== turn || !now) return
+      now.done = true
       now.ways = r?.ways || []
       now.note = /units do not fit/.test(r?.error || '') ? r.error : '' // the one mistake worth a word while writing
       now.uses = (r?.uses || []).map((k) => work.before[k]).filter(Boolean)
       if (now.ways.length || now.note) draw()
+      if (now.tab) answerTab()
     }
     if (known.has(key)) return come(known.get(key))
     timer = setTimeout(async () => {
@@ -207,8 +210,25 @@ export function attach(doc, { may, before, ask, src, changed, lang, units = () =
         come(results[0])
       } catch {
         // away or busy: a formula is written the same without it
+        come(null)
       }
     }, 160)
+  }
+  // Tab was pressed before the result was there: it is written in as soon as it comes. Without one, or when it takes too
+  // long, the key does what it does in any formula (public/display.js).
+  function answerTab() {
+    const { field, ways } = now
+    now.tab = false
+    now.done = true
+    if (ways.length) return take()
+    const keys = field.querySelector('textarea')
+    keys?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', keyCode: 9, which: 9, bubbles: true, cancelable: true }))
+  }
+  function waitTab() {
+    if (now.tab) return
+    now.tab = true
+    const mine = turn
+    setTimeout(() => mine === turn && now?.tab && answerTab(), TAB_WAITS)
   }
   const later = () => {
     if (!frame) frame = win.requestAnimationFrame(check)
@@ -328,8 +348,16 @@ export function attach(doc, { may, before, ask, src, changed, lang, units = () =
   }
 
   doc.addEventListener('keydown', (e) => {
-    if (!now?.el || now.note || !now.field.contains(e.target) || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
-    if (e.key === 'Tab') take()
+    if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
+    if (e.key === 'Tab' && frame) {
+      // typed a moment ago and not looked at yet
+      win.cancelAnimationFrame(frame)
+      check()
+    }
+    if (!now || now.note || !now.field.contains(e.target)) return
+    if (e.key === 'Tab' && !now.ways.length && !now.done) waitTab()
+    else if (!now.el) return
+    else if (e.key === 'Tab') take()
     else if (now.ways.length > 1 && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) turnTo(e.key === 'ArrowDown' ? 1 : -1)
     else return
     e.preventDefault()

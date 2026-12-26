@@ -5,7 +5,9 @@
 // marks a point: the orbit rests there when the pointer leaves, and it is the c of "Julia set for this c".
 // GPU: the graphics card draws it (gpu.js), so a zoom is sharp all the way, and goes on to 10^290 times and beyond for
 // z² + c, with the long numbers worked out by the processor beside it (deepzoom.js). With it on there is Full screen
-// too: the picture fills the window and the form floats over it. Without it the processor draws.
+// too: the picture fills the window and the form floats over it. Without it the processor draws, with all its cores
+// (proccard.js) and by the same rules (world.js). The symbol beside the button picks between the three: Normal,
+// Graphics card and Full power, which leaves the card no rest (world.js, full).
 //
 // createIterations({ host, formulaSrc, toast, colours(), compact, onState }) fills host (a section of the
 // Visualizers page, or the floating Lens) and returns { show(), hide(), redraw(), state(), picture() }.
@@ -16,6 +18,7 @@ import { formulaBox, glider, drawSnap, takeSnap, copyPicture, savePicture, attac
 import { richTag, setRich, setMath, drawMath, complexTex } from './texmath.js'
 import { dressSlider } from './slider.js'
 import { openGpu } from './gpu.js'
+import { openProc } from './proccard.js'
 import { createPlace, createRefs } from './deepzoom.js'
 import { createWorld } from './world.js'
 import { createLog } from './gpulog.js'
@@ -23,12 +26,18 @@ import { NIGHT, latticePicture, posterMark, pickMenu, SAVE_LOOKS, fadeIn, BAND }
 
 const KEY = 'desq-viz-iter'
 const GPU_KEY = 'desq-viz-gpu' // '1': the graphics card draws
+const POWER_KEY = 'desq-viz-power' // '1': with all it has
 let careful = 1 // the pieces of work are this much smaller, after a card was reset
 let falls = []
 let card = null // one for the page and Lens, opened when first asked for
 const gpuCard = () => {
   if (!card || card.lost()) card = openGpu()
   return card
+}
+let proc // the processor in its place; null where the browser has no workers
+const procCard = () => {
+  if (proc === undefined) proc = openProc()
+  return proc && !proc.lost() ? proc : null
 }
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
@@ -45,6 +54,12 @@ const KIND_WORDS = {
 }
 
 const FULL_ICON = '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="out" d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9.4 6.6M2.5 13.5l4.1-4.1"/><path class="in" d="M13.6 6.4h-4v-4M2.4 9.6h4v4M9.6 6.4l4-4M6.4 9.6l-4 4"/></svg>'
+const MODE_ICON = '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M2 4.5h6.2M12 4.5h2M2 11.5h2M7.8 11.5H14"/><circle cx="10.1" cy="4.5" r="1.9"/><circle cx="5.9" cy="11.5" r="1.9"/></svg>'
+const MODES = [
+  ['normal', 'Normal', 'Drawn by the processor, works everywhere'],
+  ['gpu', 'Graphics card', 'Smoother, and zooms in almost for ever'],
+  ['full', 'Full power', 'All your card has, so it may get warm and loud'],
+]
 const STEP_HINT = 'Write it with $z$ (the value now) and $c$ (a fixed number). Each step puts the result back in as $z$.'
 
 // ---------------------------------------------------------------- colours
@@ -179,6 +194,7 @@ export function createIterations({ host, formulaSrc, toast, colours, compact = f
   }
   try {
     st.gpu = localStorage.getItem(GPU_KEY) === '1' && Boolean(gpuCard())
+    st.power = localStorage.getItem(POWER_KEY) === '1'
   } catch (e) {}
   try {
     if (saved.at && st.gpu) {
@@ -197,6 +213,7 @@ export function createIterations({ host, formulaSrc, toast, colours, compact = f
         <button type="button" data-z="out" aria-label="Zoom out">−</button>
         <button type="button" data-z="reset">Reset</button>
         <button type="button" data-z="gpu" aria-pressed="false" aria-label="Draw with the graphics card (GPU)" translate="no">GPU</button>
+        ${compact ? '' : `<button type="button" data-z="mode" aria-haspopup="menu" aria-label="How the picture is drawn">${MODE_ICON}</button>`}
         ${compact ? '' : `<button type="button" data-z="full" aria-pressed="false" aria-label="Full screen" hidden>${FULL_ICON}</button>`}
       </div>
       <div class="it-busy" aria-hidden="true"><i></i></div>
@@ -384,12 +401,14 @@ export function createIterations({ host, formulaSrc, toast, colours, compact = f
     zoomer.shift(...by)
   }
   // ---- the graphics card (world.js decides what it counts for each frame)
-  const gp = { look: null, steps: 0, top: 1, floorTo: 0, topTo: 1, still: false }
+  const gp = { look: null, steps: 0, quick: 0, top: 1, floorTo: 0, topTo: 1, still: false }
   const refs = createRefs(() => st.shown && st.gpu && world.wake()) // the orbit is there: the picture goes on
   const isDeep = () => st.view.r < 1e-5
+  const hand = () => (st.gpu ? card : procCard())
   // 'near', 'deep' or null (the processor draws)
   const way = (H) => {
-    if (!st.gpu || !st.spec || st.reviving) return null
+    if (!st.spec || st.reviving) return null
+    if (!st.gpu) return procCard()?.way() || null
     if (card?.lost()) return revive()
     const w = gpuCard()?.way(st.spec, place.abs(st.view), H) || null
     return w === 'deep' && refs.failed === ruleKey(st.spec) ? null : w
@@ -419,10 +438,11 @@ export function createIterations({ host, formulaSrc, toast, colours, compact = f
   // deeper in, points take longer to leave: the steps grow by themselves, and further when the card finds that many
   // points need more (measure)
   const cap = (spec) => (isDeep() && C.toText(spec.tree) === 'z² + c' ? card.longest : 20000)
-  const deeper = (spec) => {
-    if (!st.gpu || spec.kind === 'newton') return spec
+  // (while it moves: only as many as nine out of ten points need. The last few cost most of the time)
+  const deeper = (spec, moving = false) => {
+    if (spec.kind === 'newton' || (!st.gpu && !procCard())) return spec
     const max = Math.round(spec.max * (1 + 0.3 * Math.max(0, Math.log2(st.home.r / st.view.r))))
-    return { ...spec, max: isDeep() ? Math.min(cap(spec), Math.max(max, gp.steps)) : Math.min(6000, max) }
+    return { ...spec, max: st.gpu && isDeep() ? Math.min(cap(spec), Math.max(max, moving ? Math.min(gp.steps, gp.quick) : gp.steps)) : Math.min(6000, max) }
   }
   const same = (a) => refs.current?.key === a
   const reachOf = (o, A) => Math.hypot(o[0], o[1]) + Math.hypot(1, A) + 0.1
@@ -468,14 +488,16 @@ export function createIterations({ host, formulaSrc, toast, colours, compact = f
     if (spec.kind !== 'newton') {
       const out = vals.filter((v) => v >= 0).sort()
       gp.floorTo = out.length ? Math.max(0, out[0] - 0.5) : 0
-      const slow = out.length ? out[Math.floor(out.length * 0.98)] : 0
-      gp.look = { most: slow, out: out.length / vals.length }
+      const slow = out.length ? out[Math.floor(out.length * 0.95)] : 0
+      const most = out.length ? 1.5 * out[Math.floor(out.length * 0.9)] : 0
+      gp.look = { most, out: out.length / vals.length }
+      gp.quick = Math.round((most || 2 * spec.max) * (st.power ? 2 : 1))
       // more steps are needed where the slow points come near the end of theirs, or none has left yet
       if (isDeep()) {
         const max = spec.max
         const all = cap(spec)
-        if (max < all && (slow > max / 2 || (!moving && !out.length && max < 64 * st.spec.max))) gp.steps = Math.min(all, max * (out.length ? 2 : 4))
-        else if (moving && out.length && slow < max / 8) gp.steps = Math.round(max / 2)
+        if (max < all && (slow > max / 2 || (!moving && !out.length && max < 64 * st.spec.max))) gp.steps = Math.max(gp.steps, Math.min(all, max * (out.length ? 2 : 4)))
+        else if (moving && out.length && slow < gp.steps / 8) gp.steps = Math.round(gp.steps / 2)
       } else gp.steps = 0
     }
     if (fresh) {
@@ -502,11 +524,14 @@ export function createIterations({ host, formulaSrc, toast, colours, compact = f
   const heavy = (t) => (!t || typeof t !== 'object' ? 0 : (t.t === 'fn' || t.t === 'pow' ? 3 : 1) + heavy(t.a) + heavy(t.b))
   const log = compact ? { on: () => false, add() {}, left: () => null } : createLog()
   let panning = 0
+  let solid = {} // has the set of this rule no holes?
   let busyTimer = 0
   const world = createWorld({
-    card: () => card,
+    card: hand,
+    full: () => st.gpu && st.power,
+    solid: (spec) => (solid.tree === spec.tree && solid.kind === spec.kind ? solid : (solid = { tree: spec.tree, kind: spec.kind, is: I.solid(spec) })).is,
     size: () => {
-      if (!st.shown || !st.spec || !st.gpu) return null
+      if (!st.shown || !st.spec) return null
       const f = fit()
       if (f) follow()
       return f && { W: f.w, H: f.h }
@@ -515,11 +540,11 @@ export function createIterations({ host, formulaSrc, toast, colours, compact = f
     view: () => st.view,
     driven: () => zoomer.busy(),
     moving: () => zoomer.busy() || performance.now() < panning,
-    spec: () => deeper(st.spec),
+    spec: (moving) => deeper(st.spec, moving),
     rule: () => `${ruleKey(st.spec)}${st.spec.max}`,
     palette: () => ruleKey(st.spec),
     weight: (spec) => Math.max(1, heavy(spec.tree) / 5),
-    careful: () => careful,
+    careful: () => (st.gpu ? careful : 1),
     job: (spec, view, how, A) => {
       if (how !== 'deep') return { spec, view: place.abs(view) }
       const now = reference(spec, A) // (asks for a better one in time)
@@ -545,7 +570,7 @@ export function createIterations({ host, formulaSrc, toast, colours, compact = f
       if (host.dataset.itSharp === String(st.job)) return
       clearTimeout(busyTimer)
       host.classList.remove('busy')
-      host.dataset.itBy = 'gpu'
+      host.dataset.itBy = st.gpu ? 'gpu' : 'cpu'
       host.dataset.itSharp = String(st.job)
       if (st.kind === 'newton') overlay()
     },
@@ -559,17 +584,29 @@ export function createIterations({ host, formulaSrc, toast, colours, compact = f
     const k = Math.floor(Math.log10(t) + 1e-9)
     setMath(el, `10^{${k}}\\times`)
   }
+  function setMode(m) {
+    st.power = m === 'full'
+    try {
+      localStorage.setItem(POWER_KEY, st.power ? '1' : '0')
+    } catch (e) {}
+    if ((m !== 'normal') !== st.gpu) return setGpu(m !== 'normal')
+    paintGpu()
+    draw()
+  }
   function paintGpu() {
+    host.querySelector('[data-z="mode"]')?.setAttribute('aria-pressed', String(Boolean(st.gpu && st.power)))
     host.querySelector('[data-z="gpu"]').setAttribute('aria-pressed', String(st.gpu))
     const f = host.querySelector('[data-z="full"]')
     if (f) f.hidden = !st.gpu
   }
   function setGpu(on) {
     if (on && !gpuCard()) return toast?.('This browser does not let the page use the graphics card.')
+    world.rest(hand())
+    world.forget()
     st.gpu = on
+    gp.steps = 0
     if (!on) {
       setFull(false)
-      world.rest(card)
       // back to where plain numbers can follow
       if (st.view.r < SHALLOW) st.view = { ...st.view, r: SHALLOW }
     } else careful = Math.max(1, careful / 8)
@@ -926,6 +963,7 @@ export function createIterations({ host, formulaSrc, toast, colours, compact = f
     else if (z === 'reset') goHome()
     else if (z === 'full') setFull(!st.full)
     else if (z === 'gpu') setGpu(!st.gpu)
+    else if (z === 'mode') pickMenu(e.target.closest('[data-z]'), MODES, setMode, !st.gpu ? 'normal' : st.power ? 'full' : 'gpu')
   })
   host.querySelector('.it-tpls').addEventListener('click', (e) => {
     const b = e.target.closest('[data-tpl]')
@@ -1030,7 +1068,7 @@ export function createIterations({ host, formulaSrc, toast, colours, compact = f
   }
   function toggleLog() {
     if (!log.on() && !log.left()) {
-      log.start(`${card?.name || 'no card'}\nscreen ${innerWidth} × ${innerHeight}, ${devicePixelRatio} pixels a point\n${st.kind}, ${C.toText(st.spec.tree)}`)
+      log.start(`${hand()?.name || 'no card'}${st.gpu && st.power ? ', full power' : ''}\nscreen ${innerWidth} × ${innerHeight}, ${devicePixelRatio} pixels a point\n${st.kind}, ${C.toText(st.spec.tree)}`)
       toast?.('Recording. Zoom and move until it is slow, then press Save the recording. It stays on this device until you send it.')
     } else {
       const a = document.createElement('a')
@@ -1168,7 +1206,7 @@ export function createIterations({ host, formulaSrc, toast, colours, compact = f
       setFull(false)
       st.shown = false
       st.job++
-      world.rest(card)
+      world.rest(hand())
       zoomer.stop()
     },
     redraw() {

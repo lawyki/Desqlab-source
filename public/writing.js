@@ -7,10 +7,10 @@
 //    Only the style of the picture on screen changes; the editor hands over src and alt alone, so nothing of
 //    this is saved.
 //
-// 2. The source beside. toSource(html) turns an answer into semi-LaTeX, one line per line of the answer:
+// 2. The source. toSource(html) turns an answer into semi-LaTeX, one line per line of the answer:
 //    text as it is, a formula as $…$, a centered line that is one formula as \[ … \], any other centered line
-//    as \begin{center} … \end{center}. The side view shows it, lined up with the line it comes from, and the
-//    formula being edited is marked in it. The typesetting (AI compiler) work starts from the same text.
+//    as \begin{center} … \end{center}. The typesetting (AI compiler) work starts from this text. The LaTeX beside
+//    an answer, which can be written in, is public/texsource.js.
 //
 // The string functions need no DOM.
 
@@ -32,7 +32,7 @@ const decode = (s) =>
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
     .replace(/&amp;/g, '&')
-const latexOfSrc = (src) => {
+export const latexOfSrc = (src) => {
   const m = /[?&]latex=([^&#"]*)/.exec(src || '')
   try {
     return m ? decodeURIComponent(m[1]) : null
@@ -95,7 +95,7 @@ function readMetrics(svg) {
   const va = num(/vertical-align:\s*(-?[\d.]+)ex/, head)
   return Number.isFinite(h) ? { h, va: Number.isFinite(va) ? va : 0 } : null
 }
-function metricsOf(src) {
+export function metricsOf(src) {
   if (metrics.has(src)) return metrics.get(src)
   const p = drawn(src)
     .then((t) => {
@@ -107,6 +107,8 @@ function metricsOf(src) {
   metrics.set(src, p)
   return p
 }
+// what is known of a formula's picture without asking: undefined, a promise, its measures, or null (it cannot be drawn)
+metricsOf.known = (src) => metrics.get(src)
 // The formula's picture as text. While the renderer is away the server answers with a stand-in (cloud/worker.js):
 // then it is asked again, with growing pauses, until the formula itself comes.
 async function drawn(src) {
@@ -197,99 +199,11 @@ export function watch(doc = document) {
   }).observe(doc.body, { childList: true, subtree: true, attributes: true, attributeOldValue: true, attributeFilter: ['src', 'class'] })
 }
 
-// ---------------------------------------------------------------- the source beside an editor
-const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-// LaTeX with its commands, braces and scripts told apart
-const paintLatex = (t) =>
-  esc(t).replace(/(\\[a-zA-Z]+|\\.)|([{}])|([\^_])/g, (m, cmd, brace, script) =>
-    cmd ? `<span class="tx-cmd">${cmd}</span>` : brace ? `<span class="tx-brace">${brace}</span>` : `<span class="tx-op">${script}</span>`,
-  )
-
-// The live lines of an editor: the top-level nodes of the field, split at <br> and at blocks.
-function liveLines(field) {
-  const out = []
-  let cur = []
-  const end = () => {
-    out.push(cur)
-    cur = []
-  }
-  for (const n of field.childNodes) {
-    if (n.nodeName === 'BR') {
-      cur.push(n)
-      end()
-    } else if (n.nodeType === 1 && /^(DIV|P)$/.test(n.nodeName)) {
-      if (cur.length) end()
-      cur.push(n)
-      end()
-    } else cur.push(n)
-  }
-  if (cur.length) end()
-  return out
-}
-// the open formula: its LaTeX as typed so far
-const openLatex = (wrap) => wrap.querySelector('[data-latex]')?.getAttribute('data-latex') ?? wrap.querySelector('.math-editor-latex-field')?.value ?? ''
-
-// the narrowest page column (px) that still holds the answer and its LaTeX side by side: a task, a document
-const STACK = 840
-const STACK_DOC = 900
-const OPEN = '\u0000open' // stands for the open formula in a line while it is edited
-// a live line -> { line, open, wrap }: text, formulas and the open formula, read from the nodes themselves
-function renderLine(nodes) {
-  const line = { parts: [], display: false }
-  let wrap = null
-  const text = (t) => {
-    if (runOf(t).includes(MARK)) line.display = true
-    t = stripMarks(t).replace(/\u00a0/g, ' ')
-    if (t) line.parts.push({ text: t })
-  }
-  const walk = (n) => {
-    if (n.nodeType === 3) return text(n.data)
-    if (n.nodeType !== 1) return
-    if (n.classList.contains('math-editor-wrapper')) {
-      wrap = n
-      return line.parts.push({ latex: OPEN })
-    }
-    if (n.nodeName === 'IMG') {
-      if (n.classList.contains('active')) return // the picture of the open formula, hidden while it is edited
-      const latex = MATH_SRC.test(n.getAttribute('src') || '') ? n.getAttribute('alt') || latexOfSrc(n.getAttribute('src')) : null
-      return line.parts.push(latex != null ? { latex } : { text: '[image]' })
-    }
-    if (n.classList.contains('dq-display')) line.display = true
-    n.childNodes.forEach(walk)
-  }
-  nodes.forEach(walk)
-  return { line, open: Boolean(wrap), wrap }
-}
-
-function paintLine(line, openWrap) {
-  const solo = line.display && line.parts.filter((p) => p.latex != null || p.text.trim()).length === 1 && line.parts.some((p) => p.latex != null)
-  const formula = (p) => {
-    const isOpen = p.latex === OPEN
-    const t = isOpen ? openLatex(openWrap) : p.latex
-    const body = `${paintLatex(t)}${isOpen ? '<span class="tx-caret"></span>' : ''}`
-    return solo
-      ? `<span class="tx-f${isOpen ? ' open' : ''}"><span class="tx-d">\\[</span> ${body} <span class="tx-d">\\]</span></span>`
-      : `<span class="tx-f${isOpen ? ' open' : ''}"><span class="tx-d">$</span>${body}<span class="tx-d">$</span></span>`
-  }
-  let inner = line.parts.map((p) => (p.latex != null ? formula(p) : esc(p.text))).join('')
-  if (line.display && !solo && inner.trim()) inner = `<span class="tx-d">\\begin{center}</span> ${inner} <span class="tx-d">\\end{center}</span>`
-  return inner || '<span class="tx-empty"> </span>'
-}
-
-// What a selection in the source column puts on the clipboard: the LaTeX and the words alone, a line per line.
-// The marks that only frame a formula in the column ($ … $, \[ … \], \begin{center}) and the caret stay behind.
-export function sourceCopy(fragment) {
-  const box = fragment.ownerDocument.createElement('div')
-  box.appendChild(fragment)
-  box.querySelectorAll('.tx-d, .tx-caret').forEach((n) => n.remove())
-  const lines = box.querySelectorAll('.dq-source-line')
-  return (lines.length ? [...lines] : [box]).map((l) => l.textContent.replace(/\u00a0/g, ' ').trim()).join('\n')
-}
-
+// ---------------------------------------------------------------- one listener for all
 // One listener on the page for everything of a kind that each editor has one of (its LaTeX column, its line band). A
 // listener per editor would keep every answer that was ever opened in memory.
 const shared = new WeakMap() // document -> event and selector -> (element -> what it does)
-function onPage(doc, type, sel, el, fn) {
+export function onPage(doc, type, sel, el, fn) {
   if (!shared.has(doc)) shared.set(doc, new Map())
   const kinds = shared.get(doc)
   const key = type + ' ' + sel
@@ -299,90 +213,6 @@ function onPage(doc, type, sel, el, fn) {
     doc.addEventListener(type, () => doc.querySelectorAll(sel).forEach((x) => does.get(x)?.()))
   }
   kinds.get(key).set(el, fn)
-}
-
-// container: the element the editor was made in (mountEditor). The source column is made next to it and
-// kept in step while it is shown (the page shows it when :root has the class dq-source-side).
-export function attachSource(container, host) {
-  const doc = container.ownerDocument
-  const aside = doc.createElement('div')
-  aside.className = 'dq-source'
-  aside.setAttribute('aria-label', 'LaTeX of this answer')
-  aside.innerHTML = '<div class="dq-source-lines"></div>'
-  host.classList.add('has-source')
-  host.appendChild(aside)
-  const box = aside.firstChild
-  const field = () => container.querySelector('.rich-text-editor')
-  let frame = 0
-  let tries = 0
-  const shown = () => doc.documentElement.classList.contains('dq-source-side') && aside.offsetParent !== null
-  // two columns need room: in a narrow page the LaTeX goes under the answer (measured on the page's column, whose
-  // width does not depend on which of the two layouts is on)
-  const view = host.closest('.editor-view') || host.parentElement
-  const fit = () => host.classList.toggle('dq-stack', view.clientWidth < (doc.body.classList.contains('doc-open') ? STACK_DOC : STACK))
-  const draw = () => {
-    frame = 0
-    fit()
-    const f = field()
-    if (!f || !shown()) {
-      // switched on but not laid out yet (the page is still opening): look again shortly
-      if (aside.isConnected && doc.documentElement.classList.contains('dq-source-side') && tries++ < 20) setTimeout(later, 100)
-      return
-    }
-    tries = 0
-    const ls = liveLines(f)
-    let html = ''
-    const rows = []
-    for (const nodes of ls) {
-      const { line, open, wrap } = renderLine(nodes)
-      rows.push({ nodes })
-      html += `<div class="dq-source-line${open ? ' open' : ''}${line.display ? ' display' : ''}">${paintLine(line, wrap)}</div>`
-    }
-    box.innerHTML = html
-    // each source line starts level with its line in the answer (never above the end of the line before it)
-    rows.forEach((r, i) => {
-      const el = box.children[i]
-      const range = doc.createRange()
-      range.setStartBefore(r.nodes[0])
-      range.setEndAfter(r.nodes[r.nodes.length - 1])
-      const rects = [...range.getClientRects()].filter((q) => q.height > 0)
-      if (!rects.length) return
-      const want = Math.min(...rects.map((q) => q.top))
-      const gap = want - el.getBoundingClientRect().top
-      if (gap > 0) el.style.marginTop = gap + 'px'
-    })
-  }
-  const later = () => {
-    if (!frame) frame = requestAnimationFrame(draw)
-  }
-  new MutationObserver(later).observe(container, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['data-latex', 'src'] })
-  container.addEventListener('input', later, true)
-  container.addEventListener('keyup', later, true)
-  const sizes = new ResizeObserver(() => (aside.isConnected ? later() : sizes.disconnect()))
-  sizes.observe(host)
-  sizes.observe(view)
-  sizes.observe(aside) // it is drawn when it shows: hidden, it has no size
-  // a formula in the source opens that formula in the answer
-  aside.addEventListener('mousedown', (e) => {
-    const lineEl = e.target.closest('.dq-source-line')
-    const fEl = e.target.closest('.tx-f')
-    if (!lineEl || !fEl) return
-    e.preventDefault()
-    const i = [...box.children].indexOf(lineEl)
-    const k = [...lineEl.querySelectorAll('.tx-f')].indexOf(fEl)
-    const nodes = liveLines(field())[i] || []
-    const imgs = nodes.flatMap((n) => (n.nodeName === 'IMG' ? [n] : n.nodeType === 1 ? [...n.querySelectorAll('img')] : []))
-    imgs[k]?.click()
-  })
-  aside.addEventListener('copy', (e) => {
-    const sel = doc.getSelection()
-    if (!sel.rangeCount || sel.isCollapsed || !e.clipboardData) return
-    e.clipboardData.setData('text/plain', sourceCopy(sel.getRangeAt(0).cloneContents()))
-    e.preventDefault()
-  })
-  onPage(doc, 'dq-source-side', '.dq-source', aside, later)
-  later()
-  return { redraw: later }
 }
 
 // ---------------------------------------------------------------- the line being written
@@ -657,6 +487,12 @@ function seat(field) {
     seats.set(box, s)
   }
   const r = roomFor(H, em, parseFloat(cs.lineHeight) || 1.75 * em, s.was, baselineOf(f, H, s))
+  // a brace and its label reach as deep as they are drawn
+  if (f.querySelector('.mq-brace') && !(s.was && Math.abs(s.was.H - H) < 0.5)) {
+    const depth = r.down - r.bottom
+    r.down = Math.max(r.down, depth - 0.1 * em)
+    r.bottom = r.down - depth
+  }
   const to = [r.top, r.bottom, -r.down].map((n) => n.toFixed(2) + 'px').join(' ')
   if (s.to === to && box.classList.contains('dq-seat')) return
   s.to = to

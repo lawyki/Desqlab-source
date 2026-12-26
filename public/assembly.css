@@ -143,7 +143,7 @@ body.doc-open #answer-block .hint { color: #5d5f67; }
 @keyframes asm-in { from { opacity: 0; } }
 body.doc-open #answer-host { font-family: var(--mth); background: transparent; box-shadow: none; }
 body.doc-open #answer-host .rich-text-editor { color: var(--paper-ink); background: transparent !important; box-shadow: none !important; padding: 0 !important; }
-body.doc-open #answer-host [contenteditable] { font-size: 17px; line-height: 1.6; min-height: 40vh; }
+body.doc-open #answer-host [contenteditable]:not(.dq-source-lines) { font-size: 17px; line-height: 1.6; min-height: 40vh; }
 body.doc-open #answer-host .dq-line { background: rgba(245, 192, 42, 0.14); }
 body.doc-open .title-input { font-family: var(--disp); }
 /* the paper stays paper in the dark: formulas are drawn in ink on it, and so are the words on a placed part */
@@ -166,7 +166,7 @@ body.doc-open #answer-block { position: relative; }
 :root.dq-source-side body.doc-open #answer-block:has(> .editor-host.has-source:not(.dq-stack)) > .block-head { grid-column: 1; grid-row: 1; padding: var(--pp-t) var(--pp-x) 0; }
 :root.dq-source-side body.doc-open #answer-host.has-source:not(.dq-stack) { grid-column: 1 / -1; grid-row: 2; grid-template-columns: subgrid; }
 :root.dq-source-side body.doc-open #answer-host.has-source:not(.dq-stack) > :not(.dq-source, .dq-line) { grid-column: 1; padding: 0 var(--pp-x) var(--pp-b); }
-:root.dq-source-side body.doc-open #answer-host.has-source:not(.dq-stack) > .dq-source { grid-column: 2; margin: 0; padding: 0 0 var(--pp-b); background-image: none; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+:root.dq-source-side body.doc-open #answer-host.has-source:not(.dq-stack) > .dq-source { grid-column: 2; margin: 0; padding: 0 0 var(--pp-b) 6px; background-image: none; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 /* under the text it is on the paper, in the paper's ink whatever the theme */
 body.doc-open #answer-host.dq-stack > .dq-source { --ink: var(--paper-ink); --ink-2: #3c3e45; --muted: #6b6d75; --accent-text: #025da1; --warn: #9a5b00; --line-strong: #c4c4be; --line-band: rgba(245, 192, 42, 0.14); --hover: rgba(0, 0, 0, 0.05); }
 

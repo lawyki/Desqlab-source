@@ -1,5 +1,6 @@
 // The visualizers in the page (public/cplx.js has the mathematics): a page with two views of one complex function.
 //   Two planes       a dotted grid in the z-plane and where f carries it in the w-plane (Bend the grid)
+//                    circles, rectangles, lines and strokes drawn on the left are carried over too (shapes.js)
 //   Phase portrait   every point z coloured by the direction of f(z); zeros ringed, poles filled
 // Both read the formula as it is typed, redraw at once in a coarse pass and then sharpen, and can hand the picture
 // over (copied or saved as a PNG, always in the light colours of the paper) to be pasted into an answer.
@@ -13,6 +14,8 @@ import { createSequences } from './sequi.js'
 import { createSeries } from './seriesui.js'
 import { mathHtml, mathText, richTag, setRich, setMath, drawMath, measureMath, texReady, numTex, complexTex } from './texmath.js'
 import { dressSlider } from './slider.js'
+import { gridDots, roundDots, imageView } from './planes.js'
+import * as S from './shapes.js'
 import { NIGHT, getLook, onLook, lookSwitch, latticePicture, posterMark, pickMenu, SAVE_LOOKS, fadeIn, BAND } from './looks.js'
 
 const KEY = 'desq-viz'
@@ -529,9 +532,10 @@ function drawnAs(tree) {
 // ---------------------------------------------------------------- pointers on a plane
 // Mouse: moving reads a point, dragging pans, the wheel zooms. Touch: a tap reads a point, one finger pans,
 // two fingers zoom. Keys: arrows move the point, + and − zoom, 0 resets.
+// grab(p, e): a press that takes hold of something: { move(p, e), up(p, e), cancel() }, or null for the plane itself.
 // reading(on): a point is being read (the pointer is over the plane, or the keys move it) or no longer is, so the
 // numbers about it can come and go with it.
-export function attachPlane(canvas, { hover: point, pan, zoom, key, dbl, click, reading }) {
+export function attachPlane(canvas, { hover: point, pan, zoom, key, dbl, click, reading, grab }) {
   let on = false
   const say = (now) => {
     if (now === on) return
@@ -544,27 +548,36 @@ export function attachPlane(canvas, { hover: point, pan, zoom, key, dbl, click, 
   const pts = new Map()
   let moved = false
   let pinch = 0
+  let held = null
   const at = (e) => {
     const b = canvas.getBoundingClientRect()
-    return { x: (e.clientX - b.left) / b.width, y: (e.clientY - b.top) / b.height, w: b.width, h: b.height }
+    return { x: (e.clientX - b.left) / b.width, y: (e.clientY - b.top) / b.height, w: b.width, h: b.height, touch: e.pointerType === 'touch' }
   }
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button > 0) return
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY })
     moved = false
+    if (pts.size === 1) held = grab?.(at(e), e) || null
     if (pts.size === 2) {
+      held?.cancel()
+      held = null
       const [a, b] = [...pts.values()]
       pinch = Math.hypot(a.x - b.x, a.y - b.y)
     }
     try {
       canvas.setPointerCapture(e.pointerId)
     } catch (err) {}
-    if (e.pointerType !== 'touch') hover?.(at(e), true)
+    if (e.pointerType !== 'touch' && !held) hover?.(at(e), true)
   })
   canvas.addEventListener('pointermove', (e) => {
     const was = pts.get(e.pointerId)
     if (!was) {
       if (e.pointerType === 'mouse') hover?.(at(e))
+      return
+    }
+    if (held) {
+      moved = true
+      held.move(at(e), e)
       return
     }
     const now = { x: e.clientX, y: e.clientY }
@@ -593,6 +606,12 @@ export function attachPlane(canvas, { hover: point, pan, zoom, key, dbl, click, 
     pts.delete(e.pointerId)
     pinch = 0
     canvas.classList.remove('grabbing')
+    if (held) {
+      if (e.type === 'pointerup') held.up(at(e), e)
+      else held.cancel()
+      held = null
+      return
+    }
     if (!moved && e.type === 'pointerup') {
       if (click) say(true), click(at(e))
       else hover?.(at(e), true)
@@ -940,73 +959,11 @@ export function phaseOverlay(ctx, S, k, view, col, { zp, probe, label } = {}) {
 }
 
 // ---------------------------------------------------------------- drawing: one of the two planes
-// The dots of the grid for a view: lines of constant Re z and of constant Im z, a quarter of a mark apart, over
-// the whole marks that fit in the view. kind: 0 Re on a mark, 1 Re between, 2 Im on a mark, 3 Im between.
-// round: circles about 0 (kind 2 on a mark, 3 between) and rays every 15° (kind 0 every 45°, 1 between), out to
-// the edge of the view; for maps like 1/z and the Möbius maps of the disc, which carry circles to circles
-export function roundDots(view, aspect) {
-  const G = C.tickStep(view.r)
-  const g = G / 4
-  const R = Math.max(G, Math.floor((0.92 * view.r * Math.min(1, aspect) + Math.hypot(view.cx, view.cy)) / g) * g)
-  const rings = Math.round(R / g)
-  const per = 144
-  const rays = 24
-  const along = rings * 6
-  const n = rings * (per + 1) + rays * (along + 1)
-  const x = new Float64Array(n)
-  const y = new Float64Array(n)
-  const kind = new Uint8Array(n)
-  let o = 0
-  for (let a = 1; a <= rings; a++) {
-    const rr = a * g
-    const m = Math.max(24, Math.round((per * a) / rings))
-    for (let b = 0; b <= m && o < n; b++) {
-      const t = (b * 2 * Math.PI) / m
-      x[o] = rr * Math.cos(t)
-      y[o] = rr * Math.sin(t)
-      kind[o++] = a % 4 === 0 ? 2 : 3
-    }
-  }
-  for (let a = 0; a < rays; a++) {
-    const t = (a * 2 * Math.PI) / rays
-    for (let b = 1; b <= along && o < n; b++) {
-      x[o] = ((b * R) / along) * Math.cos(t)
-      y[o] = ((b * R) / along) * Math.sin(t)
-      kind[o++] = a % 3 === 0 ? 0 : 1
-    }
-  }
-  return { x: x.subarray(0, o), y: y.subarray(0, o), kind: kind.subarray(0, o), n: o }
-}
-export function gridDots(view, aspect) {
-  const G = C.tickStep(view.r)
-  const g = G / 4
-  const ext = Math.max(1, Math.floor((0.9 * view.r * Math.min(1, aspect)) / G)) * G
-  const lo = Math.round(view.cx / G) * G - ext
-  const loY = Math.round(view.cy / G) * G - ext
-  const lines = Math.round((2 * ext) / g)
-  const per = lines * 6
-  const n = (lines + 1) * (per + 1) * 2
-  const x = new Float64Array(n)
-  const y = new Float64Array(n)
-  const kind = new Uint8Array(n)
-  let o = 0
-  for (let a = 0; a <= lines; a++) {
-    const major = a % 4 === 0 ? 0 : 1
-    for (let b = 0; b <= per; b++) {
-      const s = (b * 2 * ext) / per
-      x[o] = lo + a * g
-      y[o] = loY + s
-      kind[o++] = major
-      x[o] = lo + s
-      y[o] = loY + a * g
-      kind[o++] = 2 + major
-    }
-  }
-  return { x, y, kind, n }
-}
-
+// (the dots of the grid and the view of the right plane: planes.js)
 // one plane: axes, the dots at (px, py), the little circle and its centre
-export function drawPlane(ctx, W, H, k, view, col, { px, py, kind, n, circle, centre, clear = true, ox = 0 }) {
+// dim: which dots stand back (those outside the shapes); curves: the shapes, { x, y, n, cut, colour, strong };
+// grips: the places the chosen shape is sized by
+export function drawPlane(ctx, W, H, k, view, col, { px, py, kind, n, circle, centre, clear = true, ox = 0, dim = null, curves = [], grips = [] }) {
   const s = H / (2 * view.r)
   const X = (x) => ox + W / 2 + (x - view.cx) * s
   const Y = (y) => H / 2 - (y - view.cy) * s
@@ -1041,12 +998,14 @@ export function drawPlane(ctx, W, H, k, view, col, { px, py, kind, n, circle, ce
   ctx.stroke()
   // the dots, one colour and size at a time
   const sizes = [1.7, 1.1, 1.7, 1.1]
-  for (let q = 0; q < 4; q++) {
+  for (let pass = dim ? 0 : 4; pass < 8; pass++) {
+    const q = pass % 4
+    const back = pass < 4
     const rad = sizes[q] * k
-    ctx.fillStyle = q < 2 ? col.first : col.second
+    ctx.fillStyle = rgba(q < 2 ? col.first : col.second, back ? 0.3 : 1)
     ctx.beginPath()
     for (let j = 0; j < n; j++) {
-      if (kind[j] !== q) continue
+      if (kind[j] !== q || (dim && Boolean(dim[j]) !== back)) continue
       const x = X(px[j])
       const y = Y(py[j])
       if (!(x > ox - 4 && x < ox + W + 4 && y > -4 && y < H + 4)) continue
@@ -1054,6 +1013,37 @@ export function drawPlane(ctx, W, H, k, view, col, { px, py, kind, n, circle, ce
       ctx.arc(x, y, rad, 0, 6.2832)
     }
     ctx.fill()
+  }
+  // the shapes, on a thin edge of the surface so they stand clear of the dots
+  for (const c of curves) {
+    ctx.beginPath()
+    let pen = false
+    for (let j = 0; j < c.n; j++) {
+      const x = X(c.x[j])
+      const y = Y(c.y[j])
+      if (!isFinite(x) || !isFinite(y) || Math.abs(x) > 1e5 || Math.abs(y) > 1e5) {
+        pen = false
+        continue
+      }
+      if (pen && !c.cut?.[j]) ctx.lineTo(x, y)
+      else ctx.moveTo(x, y)
+      pen = true
+    }
+    ctx.strokeStyle = rgba(col.panel, 0.85)
+    ctx.lineWidth = (c.strong ? 7 : 6) * k
+    ctx.stroke()
+    ctx.strokeStyle = c.colour
+    ctx.lineWidth = (c.strong ? 3.2 : 2.4) * k
+    ctx.stroke()
+  }
+  for (const g of grips) {
+    ctx.beginPath()
+    ctx.arc(X(g.x), Y(g.y), 5 * k, 0, 7)
+    ctx.fillStyle = col.panel
+    ctx.fill()
+    ctx.lineWidth = 2.2 * k
+    ctx.strokeStyle = g.colour
+    ctx.stroke()
   }
   // the marks at 1 and i, on a patch of the surface so the dots don't cut through them
   const mark = (t, x, y, align) => {
@@ -1063,13 +1053,21 @@ export function drawPlane(ctx, W, H, k, view, col, { px, py, kind, n, circle, ce
     const h = Math.max(16 * k, m.up + m.down + 4 * k)
     ctx.fillStyle = rgba(col.panel, 0.94)
     ctx.beginPath()
-    ctx.roundRect(align === 'center' ? x - w / 2 : x - w, y - h / 2, w, h, 4 * k)
+    ctx.roundRect(align === 'center' ? x - w / 2 : align === 'left' ? x : x - w, y - h / 2, w, h, 4 * k)
     ctx.fill()
     ctx.fillStyle = rgba(col.ink, 0.72)
-    drawMath(ctx, t, align === 'center' ? x : x - 3 * k, y, { size: 13 * k, align, base: 'middle' })
+    drawMath(ctx, t, align === 'center' ? x : align === 'left' ? x + 3 * k : x - 3 * k, y, { size: 13 * k, align, base: 'middle' })
   }
-  mark(tickTex(step, step), X(step), ay + 13 * k, 'center')
-  mark(tickTexI(step, step), ax - 5 * k, Y(step), 'right')
+  // (with 1 or i out of sight every mark has its number, so one can tell where the view is; an axis out of sight has its
+  // marks along the edge, clear of the key and the name of the plane in the corners)
+  const low = ay > H - 20 * k ? H - 54 * k : ay + 13 * k
+  const side = ax < ox + 34 * k ? 'left' : 'right'
+  const sx = side === 'left' ? Math.max(ax + 5 * k, ox + 10 * k) : ax - 5 * k
+  const sees = (v, c, half) => Math.abs(v - c) < 0.94 * half
+  if (sees(step, view.cx, hw) && sees(0, view.cy, view.r)) mark(tickTex(step, step), X(step), low, 'center')
+  else for (let m = Math.ceil((view.cx - hw) / step); m <= (view.cx + hw) / step; m++) if (m) mark(tickTex(m * step, step), X(m * step), low, 'center')
+  if (sees(step, view.cy, view.r) && sees(0, view.cx, hw)) mark(tickTexI(step, step), sx, Y(step), side)
+  else for (let m = Math.ceil((view.cy - view.r) / step); m <= (view.cy + view.r) / step; m++) if (m && (side === 'right' || (Y(m * step) > 44 * k && Y(m * step) < H - 66 * k))) mark(tickTexI(m * step, step), sx, Y(m * step), side)
   if (circle) {
     ctx.beginPath()
     let pen = false
@@ -1102,6 +1100,18 @@ export function drawPlane(ctx, W, H, k, view, col, { px, py, kind, n, circle, ce
   ctx.restore()
 }
 
+// the colours of the shapes, apart from the two of the grid: on paper and on Night
+const SHAPE_COLOURS = { light: ['#c2185b', '#6d3bbd', '#0a7d55'], dark: ['#ff7fae', '#c3a2ff', '#62dba8'] }
+const shapeColour = (c, col) => SHAPE_COLOURS[col.dark ? 'dark' : 'light'][c % S.COLOURS]
+const toolIcon = (d) => `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const HINTS = {
+  '': 'Draw a shape on the left, or move the point. Scroll to zoom.',
+  circle: 'Press at the centre of the circle and pull. A press alone puts one there.',
+  rect: 'Pull from corner to corner. With Shift it is a square.',
+  line: 'Pull from one end to the other.',
+  free: 'Draw on the left plane. End where you began to close the shape.',
+}
+
 // ---------------------------------------------------------------- the page
 export function createVisualizers({ host, formulaSrc, toast, onTab }) {
   const saved = load()
@@ -1109,7 +1119,7 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
   let shown = false
   const keep = () => {
     try {
-      localStorage.setItem(KEY, JSON.stringify({ v: 2, tab, phase: { src: ph.src, bands: ph.bands, lines: ph.lines }, planes: { src: pl.src, t: pl.t, grid: pl.grid } }))
+      localStorage.setItem(KEY, JSON.stringify({ v: 2, tab, phase: { src: ph.src, bands: ph.bands, lines: ph.lines }, planes: { src: pl.src, t: pl.t, grid: pl.grid, shapes: S.packed(pl.shapes) } }))
     } catch (e) {}
   }
 
@@ -1183,7 +1193,15 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
         <div class="viz-plane">
           <canvas class="viz-z" tabindex="0" role="application" aria-describedby="viz-pread"></canvas>
           <span class="viz-ptag" aria-hidden="true">${mathHtml('z')}</span>
-          <p class="viz-pkey"><span><i class="k1"></i><b data-r="k1"></b></span><span><i class="k2"></i><b data-r="k2"></b></span></p>
+          <div class="viz-zoom viz-tools" role="group" aria-label="Shapes">
+            <button type="button" data-tool="" aria-label="Move the point and the plane">${toolIcon('<path d="M3.5 2.5v10l2.8-2.6 1.9 4 1.9-.9-1.9-3.9h3.8Z"/>')}</button>
+            <button type="button" data-tool="circle" aria-label="Draw a circle">${toolIcon('<circle cx="8" cy="8" r="5.6"/>')}</button>
+            <button type="button" data-tool="rect" aria-label="Draw a rectangle">${toolIcon('<rect x="2.4" y="3.4" width="11.2" height="9.2" rx=".6"/>')}</button>
+            <button type="button" data-tool="line" aria-label="Draw a line">${toolIcon('<path d="M3 13 13 3"/>')}</button>
+            <button type="button" data-tool="free" aria-label="Draw by hand">${toolIcon('<path d="M2 10.5c1.6-6 4-7.6 5-5.8 1.2 2.2-2.4 5.6-.6 7 2 1.5 3-4.7 5-4.2 1.3.4.7 2.9 2.6 2.7"/>')}</button>
+            <button type="button" data-a="remove" aria-label="Remove the shape" hidden>${toolIcon('<path d="M2.8 4.3h10.4M6.3 4.3V2.6h3.4v1.7M4.2 4.3l.6 9h6.400l.6-9M6.700 6.800v4M9.300 6.800v4"/>')}</button>
+          </div>
+          <p class="viz-pkey"><span><i class="k1"></i><b data-r="k1"></b></span><span><i class="k2"></i><b data-r="k2"></b></span><span class="viz-shape" hidden><i class="k3"></i><b data-r="shape"></b></span></p>
         </div>
         <div class="viz-plane">
           <canvas class="viz-w" role="img"></canvas>
@@ -1199,7 +1217,8 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
       <div class="viz-pbar">
         <div class="seg viz-grid" role="group" aria-label="Grid"><button type="button" data-grid="square">Square</button><button type="button" data-grid="round">Round</button></div>
         <button type="button" class="btn small ghost" data-a="reset">Reset view</button>
-        <p class="viz-hint">Move the point on the left. Scroll to zoom.</p>
+        <button type="button" class="btn small ghost" data-a="clear" hidden>Clear shapes</button>
+        <p class="viz-hint" data-r="hint"></p>
         <div class="viz-btns"><button type="button" class="btn primary" data-a="copy">Copy picture</button><button type="button" class="btn" data-a="save">Save as PNG</button></div>
       </div>
     </section>
@@ -1543,7 +1562,9 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
     fn: null,
     tree: null,
     zv: { cx: 0, cy: 0, r: 2.45 },
+    homeR: 2.45, // the half-heights of the two planes as the function is first shown
     wr: 4.4,
+    wu: { cx: 0, cy: 0, r: 1 }, // how the right plane was moved and zoomed by hand, in half-heights of its own view
     probe: { ...PLANES_HOME },
     home: PLANES_HOME,
     dots: null,
@@ -1552,6 +1573,11 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
     cz: qEl.querySelector('.viz-z'),
     cw: qEl.querySelector('.viz-w'),
     slider: dressSlider(qEl.querySelector('input[type="range"]')),
+    shapes: S.clean(saved.planes.shapes),
+    sel: -1, // the chosen shape
+    tool: '', // the shape to draw next; '': the point and the plane
+    past: [],
+    ahead: [],
   }
   const qr = (name) => qEl.querySelector(`[data-r="${name}"]`)
   pl.slider.value = String(pl.t)
@@ -1588,8 +1614,15 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
     pl.fn.many(c.x, c.y, n, c.fx, c.fy)
     return c
   }
-  // the right plane's view while the grid bends: from the left view to its own
-  const rightView = () => ({ cx: pl.zv.cx * (1 - pl.t), cy: pl.zv.cy * (1 - pl.t), r: pl.zv.r + (pl.wr - pl.zv.r) * pl.t })
+  // the right plane's view at f(z): the one that follows the left view (planes.js), and what was done to it by hand
+  function wView() {
+    if (pl.auto?.fn !== pl.fn || pl.auto.zv !== pl.zv || pl.auto.wr !== pl.wr || pl.auto.aspect !== pl.aspect) pl.auto = { fn: pl.fn, zv: pl.zv, wr: pl.wr, aspect: pl.aspect, v: imageView(pl.fn, pl.zv, pl.aspect || 1, pl.homeR, pl.wr) }
+    const a = pl.auto.v
+    return { cx: a.cx + a.r * pl.wu.cx, cy: a.cy + a.r * pl.wu.cy, r: a.r * pl.wu.r }
+  }
+  const between = (a, b, t) => ({ cx: a.cx + t * (b.cx - a.cx), cy: a.cy + t * (b.cy - a.cy), r: a.r + t * (b.r - a.r) })
+  // and while the grid bends: from the left view to its own
+  const rightView = (left = 0) => between(pl.zv, left > 0 ? between(wView(), pl.morph.view, left) : wView(), pl.t)
   const bend = (x, y, fx, fy, mx, my, n) => {
     const t = pl.t
     for (let j = 0; j < n; j++) {
@@ -1611,6 +1644,65 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
     }
     return 1 - ease(Math.max(0, t)) // how much of the old picture is left
   }
+  // ---- the shapes: what is worked out about one is kept with it, until the shape, the function or the view changes
+  const shapeInfo = new WeakMap()
+  function shapesNow(left, colours, still) {
+    if (!pl.shapes.length) return { any: false, dim: null, left: [], right: [], grips: [] }
+    const d = pl.dots
+    const v = wView()
+    const t = pl.t
+    const dim = new Uint8Array(d.n).fill(1)
+    const L = []
+    const R = []
+    pl.shapes.forEach((s, i) => {
+      let o = shapeInfo.get(s)
+      if (!o) shapeInfo.set(s, (o = {}))
+      // (as fine as the right view needs it: again when that is much closer or somewhere else)
+      const near = Math.min(v.r, pl.zv.r)
+      if (o.fn !== pl.fn || !(near > 0.55 * o.r && near < 4 * o.r) || Math.hypot(v.cx - o.v.cx, v.cy - o.v.cy) > o.v.r) {
+        o.fn = pl.fn
+        o.r = near
+        o.v = v
+        o.img = S.image(s, pl.fn, { cx: v.cx, cy: v.cy, r: near })
+      }
+      if (o.dots !== d) {
+        o.dots = d
+        o.in = null
+        if (S.closed(s)) {
+          const [x0, y0, x1, y1] = S.box(s)
+          o.in = Uint8Array.from({ length: d.n }, (_, j) => (d.x[j] >= x0 && d.x[j] <= x1 && d.y[j] >= y0 && d.y[j] <= y1 && S.inside(s, d.x[j], d.y[j]) ? 1 : 0))
+        }
+      }
+      if (o.in) for (let j = 0; j < d.n; j++) if (o.in[j]) dim[j] = 0
+      const g = o.img
+      const x = new Float64Array(g.n)
+      const y = new Float64Array(g.n)
+      if (left > 0 && (o.mimg !== g || o.mfor !== pl.morph)) {
+        o.mimg = g
+        o.mfor = pl.morph
+        o.mu = new Float64Array(g.n)
+        o.mv = new Float64Array(g.n)
+        pl.morph.fn.many(g.x, g.y, g.n, o.mu, o.mv)
+      }
+      for (let j = 0; j < g.n; j++) {
+        let u = g.u[j]
+        let w = g.v[j]
+        if (left > 0 && Number.isFinite(o.mu[j]) && Number.isFinite(o.mv[j])) {
+          u += left * (o.mu[j] - u)
+          w += left * (o.mv[j] - w)
+        }
+        x[j] = t === 0 ? g.x[j] : g.x[j] + t * (u - g.x[j])
+        y[j] = t === 0 ? g.y[j] : g.y[j] + t * (w - g.y[j])
+      }
+      const colour = shapeColour(s.c, colours)
+      const strong = !still && i === pl.sel
+      L.push({ x: g.x, y: g.y, n: g.n, colour, strong })
+      R.push({ x, y, n: g.n, cut: t > 0 ? g.cut : null, colour, strong })
+    })
+    const s = still ? null : pl.shapes[pl.sel]
+    const grips = s ? S.handles(s).map(([x, y]) => ({ x, y, colour: shapeColour(s.c, colours) })) : []
+    return { any: true, dim, left: L, right: R, grips }
+  }
   function planesPaint(ctxZ, ctxW, W, H, k, colours, { ox = 0, clear = true, still = false } = {}) {
     const d = pl.dots
     const c = planesCircle()
@@ -1618,6 +1710,7 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
     bend(d.x, d.y, pl.img.re, pl.img.im, pl.img.mx, pl.img.my, d.n)
     bend(c.x, c.y, c.fx, c.fy, c.mx, c.my, c.n)
     const left = still ? 0 : morphing()
+    const shapes = shapesNow(left, colours, still)
     if (left > 0) {
       const m = pl.morph
       const t = pl.t
@@ -1635,8 +1728,10 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
       const ow = m.fn.at(pl.probe.x, pl.probe.y)
       if (Number.isFinite(ow[0])) w = [w[0] + left * (ow[0] - w[0]), w[1] + left * (ow[1] - w[1])]
     }
-    drawPlane(ctxZ, W, H, k, pl.zv, colours, { px: d.x, py: d.y, kind: d.kind, n: d.n, circle: { x: c.x, y: c.y, n: c.n }, centre: [pl.probe.x, pl.probe.y], clear })
-    drawPlane(ctxW, W, H, k, rightView(), colours, { px: pl.img.mx, py: pl.img.my, kind: d.kind, n: d.n, circle: { x: c.mx, y: c.my, n: c.n }, centre: [pl.probe.x + pl.t * (w[0] - pl.probe.x), pl.probe.y + pl.t * (w[1] - pl.probe.y)], clear, ox })
+    // with shapes on the plane the point is there only while it is moved
+    const point = !shapes.any || (!still && !pl.held && qEl.classList.contains('reading'))
+    drawPlane(ctxZ, W, H, k, pl.zv, colours, { px: d.x, py: d.y, kind: d.kind, n: d.n, ...(shapes.any ? {} : { circle: { x: c.x, y: c.y, n: c.n } }), ...(point ? { centre: [pl.probe.x, pl.probe.y] } : {}), clear, dim: shapes.dim, curves: shapes.left, grips: shapes.grips })
+    drawPlane(ctxW, W, H, k, rightView(left), colours, { px: pl.img.mx, py: pl.img.my, kind: d.kind, n: d.n, ...(shapes.any ? {} : { circle: { x: c.mx, y: c.my, n: c.n } }), ...(point ? { centre: [pl.probe.x + pl.t * (w[0] - pl.probe.x), pl.probe.y + pl.t * (w[1] - pl.probe.y)] } : {}), clear, ox, dim: shapes.dim, curves: shapes.right })
   }
   function planesDraw({ remap = false } = {}) {
     if (!shown || tab !== 'planes' || !pl.fn) return
@@ -1681,19 +1776,24 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
     zGlide?.stop()
     wGlide?.stop()
     pl.zv = { cx: 0, cy: 0, r: 2.45 }
+    pl.homeR = 2.45
     pl.wr = 4.4
+    pl.wu = { cx: 0, cy: 0, r: 1 }
     pl.home = PLANES_HOME
     pl.probe = { ...pl.home }
     planesSoon({ remap: true })
   }
-  // both planes zoom by gliding; the left one about the pointer
+  // the point stays in view
+  const probeSeen = () => {
+    const hw = pl.zv.r * (pl.aspect || 1)
+    pl.probe = { x: clamp(pl.probe.x, pl.zv.cx - hw, pl.zv.cx + hw), y: clamp(pl.probe.y, pl.zv.cy - pl.zv.r, pl.zv.cy + pl.zv.r) }
+  }
+  // both planes zoom by gliding, about the pointer
   const zGlide = glider({
     get: () => pl.zv,
     set: (v) => {
       pl.zv = v
-      // the point stays in view
-      const hw = pl.zv.r * (pl.aspect || 1)
-      pl.probe = { x: clamp(pl.probe.x, pl.zv.cx - hw, pl.zv.cx + hw), y: clamp(pl.probe.y, pl.zv.cy - pl.zv.r, pl.zv.cy + pl.zv.r) }
+      probeSeen()
     },
     frame: () => planesSoon({ remap: true }),
     settle: () => planesSoon({ remap: true }),
@@ -1701,9 +1801,9 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
     hi: 1e4,
   })
   const wGlide = glider({
-    get: () => ({ cx: 0, cy: 0, r: pl.wr }),
+    get: () => pl.wu,
     set: (v) => {
-      pl.wr = v.r
+      pl.wu = v
     },
     frame: () => planesSoon(),
     settle: () => planesSoon(),
@@ -1711,6 +1811,184 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
     hi: 1e6,
   })
   let stopHome = () => {}
+  // ---- drawing: a tool is picked, and a press on the left plane pulls the shape out. Without a tool a shape can be
+  // taken hold of; anything else is the plane.
+  const hintEl = qr('hint')
+  const tools = qEl.querySelector('.viz-tools')
+  function toolsShown() {
+    tools.querySelectorAll('[data-tool]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tool === pl.tool)))
+    tools.querySelector('[data-a="remove"]').hidden = !pl.shapes[pl.sel]
+    qEl.querySelector('[data-a="clear"]').hidden = !pl.shapes.length
+    pl.cz.classList.toggle('drawing', Boolean(pl.tool))
+    if (hintEl.dataset.en !== HINTS[pl.tool]) hintEl.textContent = hintEl.dataset.en = HINTS[pl.tool]
+    const s = pl.shapes[pl.sel]
+    const places = placesFor(pl.zv.r)
+    const name = s ? S.named(s, (v) => numTex(v, places), (x, y) => complexTex(x, y, places)) : ''
+    const at = qEl.querySelector('.viz-shape')
+    at.hidden = !name
+    if (name) {
+      at.querySelector('i').style.background = shapeColour(s.c, col)
+      setMath(qr('shape'), name)
+    }
+  }
+  // other shapes; before: what a step back returns to (none while something is being pulled)
+  function setShapes(list, sel, before) {
+    if (before && before !== list) {
+      pl.past.push(before)
+      if (pl.past.length > 60) pl.past.shift()
+      pl.ahead = []
+    }
+    pl.shapes = list
+    pl.sel = sel
+    toolsShown()
+    if (before) keep()
+    planesSoon()
+  }
+  function setTool(name) {
+    if (name && pl.shapes.length >= S.MOST) {
+      toast?.('That is as many shapes as fit. Remove some first.')
+      name = ''
+    }
+    // every new shape has the next colour; the strokes of one drawing share theirs
+    if (name) pl.ink = pl.shapes.length ? (pl.shapes.at(-1).c + 1) % S.COLOURS : 0
+    pl.tool = name
+    if (name) pl.sel = -1
+    toolsShown()
+    planesSoon()
+  }
+  const perPx = () => (2 * pl.zv.r) / pl.cz.getBoundingClientRect().height
+  const gridSnap = (tol = 7) => ({ g: C.tickStep(pl.zv.r) / 4, tol: tol * perPx() })
+  function grabShape(p, e) {
+    zGlide.stop()
+    const z = toZ(p)
+    const u = perPx()
+    const before = pl.shapes
+    const had = pl.sel
+    const snap = gridSnap()
+    const start = [S.onto(z.x, snap), S.onto(z.y, snap)]
+    const undo = () => {
+      pl.held = false
+      setShapes(before, had)
+    }
+    if (pl.tool === 'free') {
+      if (before.length >= S.MOST) return setTool(''), null
+      const pts = [z.x, z.y]
+      pl.held = true
+      return {
+        move(q) {
+          const w = toZ(q)
+          if (Math.hypot(w.x - pts.at(-2), w.y - pts.at(-1)) < 2.5 * u) return
+          pts.push(w.x, w.y)
+          setShapes([...before, { k: 'free', c: pl.ink, p: pts.slice(), shut: false }], -1)
+        },
+        up() {
+          pl.held = false
+          const s = S.stroke(pl.ink, pts, 16 * u)
+          if (s) setShapes([...before, s], -1, before)
+          else undo()
+        },
+        cancel: undo,
+      }
+    }
+    if (pl.tool) {
+      const kind = pl.tool
+      const put = (s, last) => setShapes([...before, s], before.length, last ? before : null)
+      let s = null
+      pl.held = true
+      return {
+        move(q, ev) {
+          if (!s && Math.hypot(q.x - p.x, q.y - p.y) * p.h < 5) return
+          const w = toZ(q)
+          s = S.pulled(kind, pl.ink, start, kind === 'circle' ? [w.x, w.y] : [S.onto(w.x, snap), S.onto(w.y, snap)], snap, ev.shiftKey)
+          put(s)
+        },
+        up() {
+          pl.held = false
+          const [x0, y0, x1, y1] = s ? S.box(s) : [0, 0, 0, 0]
+          const flat = kind === 'rect' ? !(x1 > x0 && y1 > y0) : !(x1 > x0 || y1 > y0)
+          if (flat) s = S.placed(kind, pl.ink, start, C.tickStep(pl.zv.r))
+          pl.tool = ''
+          put(s, true)
+        },
+        cancel: undo,
+      }
+    }
+    const on = S.hit(before, z.x, z.y, (e.pointerType === 'touch' ? 18 : 7) * u)
+    if (!on) {
+      if (had >= 0) setShapes(before, -1)
+      return null
+    }
+    const s = before[on.i]
+    pl.held = true
+    pl.cz.classList.add('holding')
+    setShapes(before, on.i)
+    let far = false
+    const done = (fn) => () => {
+      pl.cz.classList.remove('holding')
+      fn()
+    }
+    return {
+      move(q, ev) {
+        if (!far && Math.hypot(q.x - p.x, q.y - p.y) * p.h < 4) return
+        far = true
+        const w = toZ(q)
+        const next = on.grip === 'move' ? S.moved(s, w.x - z.x, w.y - z.y, snap) : S.sized(s, on.grip, w.x, w.y, snap, ev.shiftKey)
+        const [x0, y0, x1, y1] = S.box(next)
+        // (nothing is pulled to a point: it could not be taken hold of again)
+        if (next.k !== 'free' && (next.k === 'rect' ? Math.min(x1 - x0, y1 - y0) : Math.max(x1 - x0, y1 - y0)) < 3 * u) return
+        setShapes(before.map((o, i) => (i === on.i ? next : o)), on.i)
+      },
+      up: done(() => {
+        pl.held = false
+        setShapes(pl.shapes, on.i, before)
+      }),
+      cancel: done(undo),
+    }
+  }
+  const change = (fn) => {
+    const s = pl.shapes[pl.sel]
+    if (s) setShapes(pl.shapes.map((o, i) => (i === pl.sel ? fn(o) : o)), pl.sel, pl.shapes)
+    return Boolean(s)
+  }
+  const removeShape = () => pl.shapes[pl.sel] && (setShapes(pl.shapes.filter((_, i) => i !== pl.sel), -1, pl.shapes), true)
+  const shapeStep = (from, to) => {
+    if (!from.length || pl.held) return
+    to.push(pl.shapes)
+    pl.shapes = from.pop()
+    pl.sel = -1
+    toolsShown()
+    keep()
+    planesSoon()
+  }
+  qEl.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.target.closest('.viz-formula')) return
+    const key = e.key.toLowerCase()
+    if (key !== 'z' && key !== 'y') return
+    e.preventDefault()
+    e.stopPropagation()
+    if (key === 'y' || e.shiftKey) shapeStep(pl.ahead, pl.past)
+    else shapeStep(pl.past, pl.ahead)
+  })
+  tools.addEventListener('click', (e) => {
+    const b = e.target.closest('button')
+    if (!b) return
+    if (b.dataset.a === 'remove') {
+      removeShape()
+      pl.cz.focus({ preventScroll: true })
+      return
+    }
+    const name = b.dataset.tool === pl.tool ? '' : b.dataset.tool
+    setTool(name)
+    // from the keyboard the shape is put in the middle, ready for the arrows
+    if (e.detail === 0 && pl.tool && pl.tool !== 'free') {
+      const snap = gridSnap(1000)
+      const s = S.placed(pl.tool, pl.ink, [S.onto(pl.zv.cx, snap), S.onto(pl.zv.cy, snap)], C.tickStep(pl.zv.r))
+      pl.tool = ''
+      setShapes([...pl.shapes, s], pl.shapes.length, pl.shapes)
+      pl.cz.focus({ preventScroll: true })
+    }
+  })
+  queueMicrotask(toolsShown)
   const zoomZ = (factor, at) => zGlide.zoom(factor, at, pl.aspect || 1)
   queueMicrotask(gridShown)
   attachPlane(pl.cz, {
@@ -1722,15 +2000,43 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
       const seen = Math.abs(pl.home.x - pl.zv.cx) < 0.9 * hw && Math.abs(pl.home.y - pl.zv.cy) < 0.9 * pl.zv.r
       if (!on) stopHome = goHome(() => pl.probe, (p) => (pl.probe = p), seen ? pl.home : { x: pl.zv.cx, y: pl.zv.cy }, () => planesSoon())
     },
+    grab: grabShape,
     hover: (p) => {
       pl.probe = toZ(p)
+      const u = perPx()
+      const on = pl.tool ? null : S.hit(pl.shapes, pl.probe.x, pl.probe.y, 7 * u)
+      pl.cz.dataset.over = on ? (on.grip === 'move' ? 'move' : 'size') : ''
+      // near the edge of a shape the point runs along it, so one can follow where each part of it goes
+      let best = null
+      if (!pl.tool)
+        for (const s of pl.shapes) {
+          const q = S.nearest(s, pl.probe.x, pl.probe.y)
+          if (q.d < 9 * u && (!best || q.d < best.d)) best = q
+        }
+      if (best) pl.probe = { x: best.x, y: best.y }
       planesSoon()
+    },
+    // press and hold moves the plane, as in Iterations; the point stays under the pointer
+    pan: (dx, dy, p) => {
+      zGlide.stop()
+      pl.zv = { ...pl.zv, cx: pl.zv.cx - dx * 2 * pl.zv.r * (pl.aspect || 1), cy: pl.zv.cy + dy * 2 * pl.zv.r }
+      if (p.touch) probeSeen()
+      else pl.probe = toZ(p)
+      planesSoon({ remap: true })
     },
     zoom: zoomZ,
     dbl: (p, shift) => zoomZ(shift ? 2 : 0.5, p),
     key: (key, shift) => {
       const d = pl.zv.r / (shift ? 8 : 40)
       const move = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, d], ArrowDown: [0, -d] }[key]
+      if (move && change((s) => S.moved(s, move[0], move[1]))) return true
+      if ((key === ',' || key === '.') && change((s) => S.scaled(s, key === '.' ? 1.1 : 1 / 1.1))) return true
+      if ((key === 'Delete' || key === 'Backspace') && removeShape()) return true
+      if (key === 'Escape' && (pl.tool || pl.sel >= 0) && !pl.held) {
+        pl.tool = ''
+        setShapes(pl.shapes, -1)
+        return true
+      }
       if (move) {
         pl.probe = { x: pl.probe.x + move[0], y: pl.probe.y + move[1] }
         planesSoon()
@@ -1743,8 +2049,14 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
     },
   })
   attachPlane(pl.cw, {
-    zoom: (factor) => wGlide.zoom(factor),
-    dbl: (p, shift) => wGlide.zoom(shift ? 2 : 0.5),
+    pan: (dx, dy) => {
+      wGlide.stop()
+      const f = (2 * rightView().r) / (Math.max(pl.t, 0.05) * pl.auto.v.r) // (at z it is the left view, and stays)
+      pl.wu = { ...pl.wu, cx: pl.wu.cx - dx * f * (pl.aspect || 1), cy: pl.wu.cy + dy * f }
+      planesSoon()
+    },
+    zoom: (factor, at) => wGlide.zoom(factor, at, pl.aspect || 1),
+    dbl: (p, shift) => wGlide.zoom(shift ? 2 : 0.5, p, pl.aspect || 1),
   })
   pl.slider.addEventListener('input', () => {
     cancelAnimationFrame(pl.play)
@@ -1811,6 +2123,10 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
     const a = e.target.closest('[data-a]')?.dataset.a
     if (!a || !pl.fn) return
     if (a === 'reset') planesHome()
+    else if (a === 'clear') {
+      setShapes([], -1, pl.shapes)
+      pl.cz.focus({ preventScroll: true }) // (Ctrl+Z brings them back)
+    }
     else if (a === 'copy') copyPicture(planesPicture(), toast)
     else if (a === 'save') pickMenu(e.target.closest('[data-a]'), SAVE_LOOKS.slice(0, 2), (look) => savePicture(planesPicture(look), fileName(look === 'paper' ? 'planes' : `planes-${look}`, pl.tree)))
   })
@@ -1824,7 +2140,7 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
       // the grid flows from the old formula to the new one (unless the view changes too, or motion is turned down)
       if (shown && tab === 'planes' && pl.fn && pl.img && pl.dots && !reduce && !(extra?.example && (pl.zv.r !== 2.45 || pl.zv.cx || pl.zv.cy))) {
         const n = pl.dots.n
-        pl.morph = { fn: pl.fn, re: pl.img.re.slice(0, n), im: pl.img.im.slice(0, n), n, t0: performance.now() }
+        pl.morph = { fn: pl.fn, re: pl.img.re.slice(0, n), im: pl.img.im.slice(0, n), n, view: wView(), t0: performance.now() }
       }
       pl.fn = fn
       pl.tree = tree
@@ -1832,7 +2148,9 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
       if (extra?.example) {
         const ex = extra.example
         pl.zv = { cx: 0, cy: 0, r: ex.r || 2.45 }
+        pl.homeR = pl.zv.r
         pl.wr = ex.wr || 4.4
+        pl.wu = { cx: 0, cy: 0, r: 1 }
         pl.grid = ex.grid || 'square'
         // the point starts where its picture stays in sight: inside the unit disc for the round examples
         pl.home = ex.at || (ex.grid === 'round' ? { x: 0.42 * pl.zv.r, y: 0.3 * pl.zv.r } : PLANES_HOME)
@@ -1953,7 +2271,7 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
     // what is drawn now, in words: Desq AI is told it, so that "this" means the picture
     says() {
       if (tab === 'phase') return `Tab: Phase portrait\nf(z) = ${ph.src}`
-      if (tab === 'planes') return `Tab: Two planes\nf(z) = ${pl.src}\nThe grid is bent ${Math.round(100 * pl.t)} % of the way`
+      if (tab === 'planes') return `Tab: Two planes\nf(z) = ${pl.src}\nThe grid is bent ${Math.round(100 * pl.t)} % of the way${pl.shapes.length ? '\nDrawn on the z-plane: ' + pl.shapes.slice(0, 8).map((s) => mathText(S.named(s, (v) => numTex(v), (x, y) => complexTex(x, y))) || 'a stroke by hand').join('; ') : ''}`
       const s = extra[tab]().state()
       if (tab === 'iter') return `Tab: Iterations\nEach step: ${s.step}\n${s.kind === 'c' ? `Every point is a c, start z0 = ${s.z0}` : `Every point is a start, c = ${s.c}`}`
       if (tab === 'seq') return `Tab: Sequences\nx_{n+1} = ${s.src}\nr = ${s.r}, x_0 = ${s.x0}`
@@ -1966,7 +2284,7 @@ export function createVisualizers({ host, formulaSrc, toast, onTab }) {
       else if (name === 'seq') seqNow().setTemplate(src) // a template's id
     },
     // for the tests
-    state: () => ({ tab, phase: { src: ph.src, view: { ...ph.view }, probe: { ...ph.probe }, zp: ph.zp, bands: ph.bands, lines: ph.lines }, planes: { src: pl.src, t: pl.t, probe: { ...pl.probe }, zv: { ...pl.zv }, wr: pl.wr } }),
+    state: () => ({ tab, phase: { src: ph.src, view: { ...ph.view }, probe: { ...ph.probe }, zp: ph.zp, bands: ph.bands, lines: ph.lines }, planes: { src: pl.src, t: pl.t, probe: { ...pl.probe }, zv: { ...pl.zv }, w: wView(), shapes: pl.shapes, sel: pl.sel, tool: pl.tool } }),
     picture: (name) => (name === 'planes' ? planesPicture() : phasePicture()),
     // the sequences and series pages (made on first use)
     seq: () => seqNow(),

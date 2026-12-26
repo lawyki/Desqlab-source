@@ -209,6 +209,10 @@ uniform int uMax;
 uniform bool uAsC, uRaw;
 uniform vec3 uIn;
 uniform sampler2D uRamp, uWheel;
+// a coarser sheet of the same view, whose inside is believed where the set has no holes
+uniform sampler2D uOver;
+uniform ivec2 uOverN, uOverO; // its points (none: 0), and where its first one is
+uniform float uOverPer;       // its points for one of this
 const float E2 = ${num(ESCAPE * ESCAPE)};
 const float LNE = ${num(Math.log(ESCAPE))};
 vec2 cmul(vec2 a, vec2 b) { return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
@@ -244,6 +248,18 @@ float big(vec2 a) { float m = max(abs(a.x), abs(a.y)); vec2 u = a / m; return lo
 vec2 away() { return (gl_FragCoord.xy + uShift - 0.5 * uSize) / (0.5 * uSize.y); }
 // a count for the page to read (sample), as the four bytes of the number
 void raw(float v) { uint b = floatBitsToUint(v); pix = vec4(b & 255u, (b >> 8) & 255u, (b >> 16) & 255u, b >> 24) / 255.0; }
+// all of the 25 points around it stayed
+bool within() {
+  if (uOverN.x == 0) return false;
+  ivec2 m = ivec2(floor((gl_FragCoord.xy + uShift) * uOverPer));
+  for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
+    ivec2 i = m + ivec2(x, y);
+    if (i.x < 0 || i.y < 0 || i.x >= uOverN.x || i.y >= uOverN.y) return false;
+    uvec4 b = uvec4(texelFetch(uOver, (i + uOverO) % uOverN, 0) * 255.0 + 0.5);
+    if (uintBitsToFloat(b.x | (b.y << 8) | (b.z << 16) | (b.w << 24)) != -1.0) return false;
+  }
+  return true;
+}
 void show(float v) {
   if (uRaw) { raw(v); return; }
   if (v < 0.0) { pix = vec4(uIn, 1.0); return; }
@@ -349,6 +365,7 @@ vec2 apart(vec2 z, vec2 c, vec2 dz, vec2 dc, float p) {
   return ${by.d};
 }
 void main() {
+  if (within()) { raw(-1.0); return; }
   c0 = (uOff + away()) * uRm;
   d = uAsC ? vec2(0.0) : c0;
   e = uRe;
@@ -465,6 +482,7 @@ void main() {
 ${rule(tree)}
 ${glslSize(tree)}
 void main() {
+  if (within()) { raw(-1.0); return; }
   vec2 at = uMid + away() * uR;
   vec2 z = uAsC ? uNum : at;
   vec2 c = uAsC ? at : uNum;
@@ -541,6 +559,24 @@ void main() {
   }
   pix = vec4(c, 1.0);
 }`
+
+// what bench() lets the card do: two complex products a step, as many steps as it is told, on points that stay
+const BENCH = `#version 300 es
+precision highp float;
+precision highp int;
+out vec4 pix;
+uniform int uMax;
+uniform vec2 uC;
+void main() {
+  vec2 c = uC + gl_FragCoord.xy * 1e-5, z = vec2(0.0), d = c;
+  for (int k = 0; k < uMax; k++) {
+    z = vec2(z.x * z.x - z.y * z.y, 2.0 * z.x * z.y) + c;
+    d = vec2(z.x * d.x - z.y * d.y, z.x * d.y + z.y * d.x) + c;
+    if (dot(z, z) + dot(d, d) > 1e6) break;
+  }
+  pix = vec4(z, d);
+}`
+const ROUNDS = [[64, 256], [128, 512], [256, 1024], [512, 2048]] // points along a side, steps
 
 // how deep a rule goes: z² + c as far as the page's numbers can name a size, others to where their higher powers
 // fall out of the card's
@@ -662,6 +698,14 @@ void main() { gl_Position = vec4(vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) *
       gl.bindTexture(gl.TEXTURE_2D, x)
       n(name, unit)
     }
+    const over = job.over
+    gl.uniform2i(pr.at('uOverN'), over?.w || 0, over?.h || 0)
+    n('uOver', 5)
+    if (over) {
+      bind(5, 'uOver', slots.get(over.who).tex[over.tex])
+      gl.uniform2i(pr.at('uOverO'), over.ox, over.oy)
+      f('uOverPer', over.h / h)
+    }
     gl.activeTexture(gl.TEXTURE0)
     if (ramp) bind(0, 'uRamp', colours(ramp, ramp.length / 3, 1))
     if (wheel) bind(1, 'uWheel', colours(wheel, 64, 360))
@@ -689,7 +733,9 @@ void main() { gl_Position = vec4(vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) *
       onCard = ref
     }
     bind(2, 'uOrb', orbTex)
-    const levels = ref.skips?.at.length || 0
+    // (looking a jump up costs as much as a step: with only short ones to find it is quicker to walk)
+    const found = ref.skips?.at.length || 0
+    const levels = found > 4 ? found : 0
     n('uLevels', levels)
     if (levels) {
       bind(3, 'uSkip', skipTex)
@@ -733,6 +779,8 @@ void main() { gl_Position = vec4(vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) *
     if (flying.length && !timer) watching = setTimeout(watch, 2)
   }
   const last = { t: 0 }
+  const strength = { round: 0, steps: 0, waiting: false } // see bench()
+  const benchTag = { s: { who: strength } }
   // how far apart the pixels are, against the size of the numbers: from 5e-7 down the card can't tell them apart
   const apart = (view, H) => (2 * view.r) / H / Math.max(1, Math.abs(view.cx) + view.r, Math.abs(view.cy) + view.r)
   // where a rectangle of a sheet's window is in its texture: up to four pieces, each with how far its pixels are from
@@ -840,12 +888,40 @@ void main() { gl_Position = vec4(vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) *
       for (const x of mine) told.splice(told.indexOf(x), 1)
       return mine
     },
+    // how many plain steps the card does in a millisecond when it has plenty to do; 0 until it is known. A few short
+    // rounds, each longer than the one before, until one takes long enough to tell
+    bench() {
+      if (gone) return 0
+      for (const { ms } of this.poll(strength)) {
+        const [n, max] = ROUNDS[strength.round]
+        strength.best = Math.max(strength.best || 0, (n * n * max) / Math.max(ms, 0.02))
+        strength.waiting = false
+        if (ms > 1.5 || ++strength.round >= ROUNDS.length) strength.steps = strength.best
+      }
+      if (strength.steps || strength.waiting) return strength.steps
+      const pr = program('bench', () => BENCH)
+      if (!pr) return (strength.steps = 1e6)
+      const [n, max] = ROUNDS[strength.round]
+      smallFrame(n, n)
+      gl.useProgram(pr.p)
+      gl.viewport(0, 0, n, n)
+      gl.disable(gl.SCISSOR_TEST)
+      gl.uniform1i(pr.at('uMax'), max)
+      gl.uniform2f(pr.at('uC'), -0.12, 0.05)
+      this.begin()
+      gl.drawArrays(gl.TRIANGLES, 0, 3)
+      this.end(benchTag)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      strength.waiting = true
+      return 0
+    },
     // pieces of work the card has not done yet
     behind: () => flying.length,
     // counts one rectangle of a sheet (from the bottom left of its window). The sheet wraps around, so a rectangle can
     // be in up to four places
-    count(job, s, rect) {
-      if (gone || !tell({ ...job, raw: true }, s.w, s.h)) return
+    // over: a coarser sheet of the same view
+    count(job, s, rect, over = null) {
+      if (gone || !tell({ ...job, raw: true, over }, s.w, s.h)) return
       const pr = shaderOf(job.spec, Boolean(job.ref))
       gl.bindFramebuffer(gl.FRAMEBUFFER, slots.get(s.who).fb[s.tex])
       gl.viewport(0, 0, s.w, s.h)
@@ -856,6 +932,10 @@ void main() { gl_Position = vec4(vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) *
         gl.drawArrays(gl.TRIANGLES, 0, 3)
       })
       gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      if (over) {
+        gl.activeTexture(gl.TEXTURE5)
+        gl.bindTexture(gl.TEXTURE_2D, null)
+      }
       gl.flush() // a piece of its own for the card, too
     },
     // marks a rectangle of a sheet as not counted: the bytes of -2

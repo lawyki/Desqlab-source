@@ -4551,8 +4551,9 @@ document.addEventListener('focusin', (e) => {
 })
 function ribbonEditor() {
   const host = lastEditorHost && document.body.contains(lastEditorHost) && !lastEditorHost.classList.contains('hidden') ? lastEditorHost : $('#answer-host')
-  return host.querySelector('.rich-text-editor[contenteditable], .rich-text-editor [contenteditable], [contenteditable="true"]')
+  return editorIn(host)
 }
+const editorIn = (host) => host?.querySelector('.rich-text-editor[contenteditable], .rich-text-editor [contenteditable], [contenteditable="true"]')
 // the caret is in an editor (or a formula in it) now
 const caretInEditor = () => Boolean(document.activeElement?.closest?.('.editor-host'))
 function focusEditorEnd(el) {
@@ -5007,18 +5008,20 @@ async function insertFigure(starter = null, tool = FigureUi) {
   const sel = getSelection()
   const range = sel.rangeCount && el.contains(sel.getRangeAt(0).startContainer) ? sel.getRangeAt(0).cloneRange() : null
   pinTask()
+  const home = { task: state.current.id, host: target.closest('.editor-host')?.id }
   const drawn = tool.edit(starter, { physics: state.current.subject === 'Physics', from: document.querySelector('[data-rb="graph"]') })
   offerTaskPin()
   const fig = await drawn
-  // ⌘K can lead to another page while the figure is drawn: the drawing is not lost
-  if (fig && !document.body.contains(target)) return keepFigure(fig)
+  // the page went elsewhere, or drew the answer again, while the figure was drawn
+  if (!document.body.contains(target)) return fig && bringHome(home, fig)
   target.focus()
-  if (range) {
+  if (range && target.contains(range.startContainer)) {
     sel.removeAllRanges()
     sel.addRange(range)
   }
   if (!fig) return
   pasteFigure(target, fig)
+  landed(target, fig)
 }
 // the editor takes it like pasted HTML: a figure is one picture on its own line
 function pasteFigure(target, fig) {
@@ -5031,9 +5034,43 @@ function pasteFigure(target, fig) {
     document.execCommand('insertHTML', false, Figure.figureImgHtml(fig, BASE))
   }
 }
-function keepFigure(fig) {
-  FigureUi.keep(fig)
-  toast('The answer is no longer open. The figure is kept: open the figure builder and press Ctrl+V.')
+// what stands in an editor needs no copy any more
+const landed = async (editor, fig) => {
+  for (let k = 0; k < 10; k++) {
+    await new Promise((r) => setTimeout(r, 50))
+    if (figureIn(editor, Figure.figureSrc(fig, BASE))) return FigureUi.settled()
+  }
+}
+const figureIn = (editor, src) => {
+  const json = src && Figure.toJson(Figure.figureOfSrc(src))
+  return json && [...(editor?.querySelectorAll('img') || [])].find((i) => Figure.isFigureSrc(i.getAttribute('src')) && Figure.toJson(Figure.figureOfSrc(i.getAttribute('src'))) === json)
+}
+// A finished drawing whose place in the answer is gone goes to its own task (home: { task, host: the editor's id, src:
+// the figure it was made from }): in place of the picture it was, wherever that stands now, else at the end of the
+// answer. A long drawing is never thrown away because something behind it moved.
+async function bringHome(home, fig) {
+  const there = () => state.view === 'task' && state.current?.id === home.task && editorIn(document.getElementById(home.host))
+  if (!there()) await openTaskAnywhere(home.task).catch(() => {})
+  for (let k = 0; k < 40 && !there(); k++) await new Promise((r) => setTimeout(r, 50))
+  const editor = there()
+  if (!editor) {
+    FigureUi.keep(fig)
+    return toast('Its answer could not be opened. The drawing is kept: open the figure builder and choose “Your last drawing”.')
+  }
+  const img = figureIn(editor, home.src)
+  if (img) putFigure(img, fig)
+  else {
+    focusEditorEnd(editor)
+    pasteFigure(editor, fig)
+    landed(editor, fig)
+    toast('The answer changed while you drew. The figure is at the end of it.')
+  }
+}
+function putFigure(img, fig) {
+  img.setAttribute('src', Figure.figureSrc(fig, BASE))
+  img.setAttribute('alt', Figure.summary(fig))
+  img.closest('.rich-text-editor')?.dispatchEvent(new InputEvent('input', { bubbles: true }))
+  FigureUi.settled()
 }
 // a click on a figure in an editor opens it; Update puts the new picture in its place
 async function editFigure(img) {
@@ -5041,6 +5078,7 @@ async function editFigure(img) {
   if (!fig || FigureUi.isOpen() || GraphUi.isOpen()) return
   const editor = img.closest('.rich-text-editor')
   pinTask()
+  const home = { task: state.current?.id, host: img.closest('.editor-host')?.id, src: img.getAttribute('src') }
   const change = (Figure.isGraph(fig) ? GraphUi : FigureUi).edit(fig, { from: img })
   offerTaskPin()
   const next = await change
@@ -5050,10 +5088,8 @@ async function editFigure(img) {
     getSelection().collapse(img.parentNode, [...img.parentNode.childNodes].indexOf(img) + 1)
   }
   if (!next) return
-  if (!document.body.contains(img)) return keepFigure(next)
-  img.setAttribute('src', Figure.figureSrc(next, BASE))
-  img.setAttribute('alt', Figure.summary(next))
-  editor?.dispatchEvent(new InputEvent('input', { bubbles: true }))
+  if (!document.body.contains(img)) return bringHome(home, next)
+  putFigure(img, next)
 }
 // ---- the calculator (public/calc.js, calcui.js): a window in the answer that works out what is written in it
 // where it may be used (public/calcrule.js). calcHere: turned on for this task until the page is closed
@@ -11449,6 +11485,14 @@ function setupLinks() {
 
 const PAGES = { lobbies: ['lobbies', () => openLobbies()], exams: ['exams', () => openExams()], connections: ['connect', () => openConnections()], settings: ['settings', () => openSettings()], about: ['about', () => openAbout()] }
 async function followHash() {
+  // Back (or another address) with the figure or the graph builder open leaves the builder, not the task: the drawing
+  // goes into the answer it was drawn for
+  if ((FigureUi.isOpen() || GraphUi.isOpen()) && state.view === 'task' && state.current && here() !== state.current.id) {
+    setRoute(state.current.id)
+    FigureUi.leave()
+    GraphUi.leave()
+    return
+  }
   goingTo++ // whatever was still loading is no longer where the reader is going
   let id = here()
   // a task or set made elsewhere (another tab, the Drive sync) since the list was loaded

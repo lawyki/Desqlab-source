@@ -54,6 +54,9 @@ const HINT = 'Click to set a point, scroll to zoom, or drag the numbers of an ax
 let open = false
 let told = false // the hint is read once per visit
 export const isOpen = () => open
+let leaveNow = null
+// the page goes elsewhere (Back): closes with what is drawn, or without when nothing was changed
+export const leave = () => leaveNow?.()
 
 // Opens the builder. figure: a graph to change, or null for a new one; physics: a new one starts with time and speed;
 // from: the element it grows out of. Resolves with the figure when it is inserted, or null when it is closed without.
@@ -63,6 +66,7 @@ export function edit(figure = null, { physics = false, from = null } = {}) {
   return new Promise((resolve) =>
     mount(F.clean(figure), physics, from, (out) => {
       open = false
+      leaveNow = null
       resolve(out)
     })
   )
@@ -1266,10 +1270,11 @@ function mount(start, physics, opener, done) {
   }
   doneButton.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && reveal(1))
   doneButton.addEventListener('pointerleave', () => reveal(0))
+  // Ctrl+Z and Ctrl+Y, wherever the focus is (public/edithistory.js)
+  root.addEventListener('dq-history', (e) => (e.detail === 'redo' ? go(redo, undo) : go(undo, redo)))
   root.addEventListener('keydown', (e) => {
     const mod = e.ctrlKey || e.metaKey
     if (mod && e.key === 'Enter') return e.preventDefault(), finish(true)
-    if (mod && !e.altKey && e.key.toLowerCase() === 'z') return e.preventDefault(), e.shiftKey ? go(redo, undo) : go(undo, redo)
     if (e.key === 'Escape') {
       e.preventDefault()
       e.stopPropagation()
@@ -1371,6 +1376,11 @@ function mount(start, physics, opener, done) {
     requestAnimationFrame(look)
   }
 
+  leaveNow = () => {
+    if (undo.length) finish(true)
+    warned = true
+    if (open) finish(false)
+  }
   sync({ morph: false })
   panel()
   g.curves.forEach((c, k) => live.get(c.id).now && appear(c.id, 220 + k * 140))

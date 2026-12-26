@@ -506,12 +506,26 @@ export function install(doc = document) {
     e.stopPropagation()
   }
 
+  // The figure or the graph builder, open over the page. Its undo is its own, wherever the focus is: the browser
+  // keeps one undo history for the whole page, so with the focus on nothing (a button that has just gone), or in a
+  // name field with nothing left to undo, its own Ctrl+Z takes words out of the answer behind the builder.
+  const builder = () => doc.querySelector('.fig-modal:not(.closing)')
+  const toBuilder = (kind) => builder().dispatchEvent(new win.CustomEvent('dq-history', { detail: kind }))
+  // a field of something else that lies over the builder: the ⌘K palette
+  const ownField = (el) => /^(INPUT|TEXTAREA)$/.test(el?.tagName) && !builder().contains(el) && !el.closest('.editor-host')
+
   // before anything else on the page (window, capture): the editors' undo, redo and select-all
   win.addEventListener(
     'keydown',
     (e) => {
       const h = historyFor(e.target)
       const kind = historyKey(e)
+      if (kind && builder()) {
+        if (ownField(e.target)) return
+        stop(e)
+        toBuilder(kind)
+        return
+      }
       if (kind && h && (h.field()?.contains(e.target) || inFormula(e.target))) {
         stop(e)
         h[kind]()
@@ -551,6 +565,10 @@ export function install(doc = document) {
     (e) => {
       if (e.inputType !== 'historyUndo' && e.inputType !== 'historyRedo') return
       const h = historyFor(e.target)
+      if (builder() && (h || builder().contains(e.target))) {
+        stop(e)
+        return toBuilder(e.inputType === 'historyUndo' ? 'undo' : 'redo')
+      }
       if (!h) return
       stop(e)
       h[e.inputType === 'historyUndo' ? 'undo' : 'redo']()

@@ -143,8 +143,36 @@ export function cropped(figure) {
 
 let open = null
 export const isOpen = () => Boolean(open)
-// a figure that had nowhere to go: Ctrl+V brings it back in the next one
-export const keep = (fig) => (clip = { times: -1, items: structuredClone(fig.items) })
+// the page goes elsewhere (Back): closes with what is drawn, or without when nothing was changed
+export const leave = () => open?.leave()
+
+// What is being drawn is kept in this tab while it is drawn, so a reload, a Cancel by mistake or an answer that went
+// away never costs it: { from: the figure it began as ('' for a new one), fig }. It goes when the figure stands in the
+// answer (settled).
+const DRAFT = 'desq-figure-draft'
+export function draft() {
+  try {
+    const d = JSON.parse(sessionStorage.getItem(DRAFT))
+    return d && F.clean(d.fig) ? d : null
+  } catch {
+    return null
+  }
+}
+const keepDraft = (from, fig) => {
+  try {
+    sessionStorage.setItem(DRAFT, JSON.stringify({ from, fig }))
+  } catch {}
+}
+export const settled = () => {
+  try {
+    sessionStorage.removeItem(DRAFT)
+  } catch {}
+}
+// a figure that had nowhere to go: Ctrl+V, or "Your last drawing", brings it back in the next one
+export const keep = (fig) => {
+  clip = { times: -1, items: structuredClone(fig.items) }
+  keepDraft('', fig)
+}
 
 // Opens the editor. figure: a figure to change, or null for a new one. Resolves with the figure (JSON object) when
 // it is inserted, or null when it is closed without.
@@ -181,6 +209,16 @@ function mount(start, existing, title, done) {
   }
   const startJson = JSON.stringify(fig)
   const changed = () => JSON.stringify(fig) !== startJson
+  const from = existing ? startJson : ''
+  // a drawing that never reached the answer: this figure's own, or for a new figure whichever was last
+  const last = draft()
+  let offer = last && (existing ? last.from === from : true) && JSON.stringify(F.clean(last.fig)) !== startJson ? last.fig : null
+  let draftTimer = 0
+  const flushDraft = () => {
+    clearTimeout(draftTimer)
+    draftTimer = 0
+    if (fig.items.length && changed()) keepDraft(from, fig)
+  }
 
   const root = document.createElement('div')
   root.className = 'fig-modal'
@@ -241,6 +279,33 @@ function mount(start, existing, title, done) {
     draw()
     inspect()
   }
+
+  // One step back or forward. Ctrl+Z comes here wherever the focus is (public/edithistory.js), also from a name field.
+  function step(from, to) {
+    if (op && op.kind !== 'poly') return cancelOp()
+    if (op) {
+      // a line that is drawn point by point goes back a point at a time
+      if (from === redo) return
+      op.pts.pop()
+      if (!op.pts.length) op = null
+      return draw()
+    }
+    snapPending = false
+    if (from.length) {
+      const had = new Set(fig.items.map((i) => i.id))
+      to.push(JSON.stringify(fig))
+      restore(from.pop())
+      // what came back is in hand again
+      const back = fig.items.map((i) => i.id).filter((id) => !had.has(id))
+      if (back.length) {
+        pick(...back)
+        draw()
+        inspect()
+      }
+    }
+    canvas.focus()
+  }
+  root.addEventListener('dq-history', (e) => (e.detail === 'redo' ? step(redo, undo) : step(undo, redo)))
 
   // ---- coordinates
   const toUnits = (ev) => {
@@ -345,7 +410,14 @@ function mount(start, existing, title, done) {
     showView()
     for (const id of sels) canvas.querySelector(`[data-id="${CSS.escape(id)}"]`)?.classList.add('sel')
     $('.fig-reads ol').innerHTML = F.describe(fig).map((l) => `<li>${esc(l)}</li>`).join('') || '<li class="muted">Nothing drawn yet.</li>'
-    $('.fig-starters').hidden = fig.items.length > 0 || existing
+    if (changed()) {
+      if (existing) offer = null
+      if (!op?.moved) {
+        clearTimeout(draftTimer)
+        draftTimer = setTimeout(flushDraft, 300)
+      }
+    }
+    $('.fig-starters').hidden = existing ? !offer : fig.items.length > 0
   }
 
   // ---- the inspector: the selected item's numbers and words, or the figure's own size
@@ -371,6 +443,11 @@ function mount(start, existing, title, done) {
     fit: [['show', 'Show the slope on the figure', 'bool']],
   }
   function inspect(focusLabel = false) {
+    fillInspector(focusLabel)
+    // the button that was pressed is gone with the old rows: the keys belong to the drawing again
+    if (document.activeElement === document.body) canvas.focus()
+  }
+  function fillInspector(focusLabel) {
     const it = sel ? get(sel) : null
     const box = $('.fig-insp')
     if (sels.length > 1) {
@@ -777,20 +854,6 @@ function mount(start, existing, title, done) {
     const emptyLabel = e.key.startsWith('Arrow') && e.target.matches('input[data-k="label"]') && !e.target.value
     if (inField && !emptyLabel) return
     if (op && op.kind !== 'poly') return
-    if (mod && (e.key === 'z' || e.key === 'Z')) {
-      e.preventDefault()
-      const from = e.shiftKey ? redo : undo
-      const to = e.shiftKey ? undo : redo
-      if (!from.length) return
-      to.push(JSON.stringify(fig))
-      return restore(from.pop())
-    }
-    if (mod && e.key === 'y') {
-      e.preventDefault()
-      if (!redo.length) return
-      undo.push(JSON.stringify(fig))
-      return restore(redo.pop())
-    }
     if (mod) return
     const it = sel ? get(sel) : null
     if (e.key === 'Enter') {
@@ -908,6 +971,17 @@ function mount(start, existing, title, done) {
     if (a === 'in' || a === 'out') return zoomBy(a === 'in' ? 1.25 : 0.8)
     if (a === 'fitview') return wholeView(), draw()
     if (a === 'fit') return fitLine()
+    if (a === 'last' && offer) {
+      snapshot()
+      fig = F.clean(offer)
+      n = fig.items.length
+      offer = null
+      pick()
+      if (!view.mine) wholeView()
+      draw()
+      inspect()
+      return canvas.focus()
+    }
     const s = e.target.closest('[data-starter]')
     if (s) {
       const st = STARTERS.find((x) => x.id === s.dataset.starter)
@@ -922,7 +996,7 @@ function mount(start, existing, title, done) {
   root.addEventListener('mousedown', (e) => {
     if (e.target === root) e.preventDefault()
   })
-  $('.fig-starters').innerHTML = `<p>Start from</p>${STARTERS.map((s) => `<button type="button" class="btn small" data-starter="${s.id}">${esc(s.name)}</button>`).join('')}`
+  $('.fig-starters').innerHTML = existing ? '<p>Your last changes did not reach the answer.</p><button type="button" class="btn small" data-fig="last">Bring them back</button>' : `<p>Start from</p>${offer ? '<button type="button" class="btn small primary" data-fig="last">Your last drawing</button>' : ''}${STARTERS.map((s) => `<button type="button" class="btn small" data-starter="${s.id}">${esc(s.name)}</button>`).join('')}`
 
   // what was drawn past the page's edge is not cut off: the page grows to hold it
   function roomForAll() {
@@ -945,6 +1019,9 @@ function mount(start, existing, title, done) {
     if (save) roomForAll()
     const out = save ? F.clean(fig) : null
     if (save && !out) return say('The figure is empty: draw something first, or Cancel.')
+    flushDraft()
+    if (out) keepDraft(from, out)
+    window.removeEventListener('pagehide', flushDraft)
     sized.disconnect()
     root.classList.add('closing')
     document.documentElement.classList.remove('fig-open')
@@ -962,6 +1039,12 @@ function mount(start, existing, title, done) {
     draw()
   })
   sized.observe(canvas)
+  window.addEventListener('pagehide', flushDraft)
   requestAnimationFrame(() => ((fig.items.length || existing ? canvas : root.querySelector('[data-starter]'))?.focus()))
-  return { root }
+  const leave = () => {
+    if (op && op.kind !== 'poly') cancelOp()
+    if (changed()) finish(true)
+    if (open) finish(false)
+  }
+  return { root, leave }
 }

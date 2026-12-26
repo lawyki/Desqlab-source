@@ -447,8 +447,8 @@ a.btn { text-decoration: none; }
   .editor-view label:has(#skills) { grid-column: span 2; }
 }
 /* very wide editor column only (TeX beside): the fields on one row, the task's buttons under them in the card as at
-   other widths. The corner above the card belongs to the Details button. Keyed to the head's own width, not the viewport. */
-.editor-view .task-head { container-type: inline-size; }
+   other widths. Keyed to the card's own width, not the viewport. */
+.editor-view .task-details { container-type: inline-size; }
 @container (min-width: 1000px) {
   .editor-view .meta-row { grid-template-columns: minmax(150px, 1.2fr) minmax(100px, 0.8fr) 72px minmax(190px, 1.4fr) 104px; }
   .editor-view label:has(#subject), .editor-view label:has(#source), .editor-view label:has(#task-set), .editor-view label:has(#skills) { grid-column: auto; }
@@ -1373,9 +1373,13 @@ body.palette-open { overflow: hidden; }
   .meta-actions .btn.ghost.danger, #delete-set { color: var(--err); border-color: color-mix(in srgb, var(--err) 30%, var(--line)); }
 }
 
-/* formulas in the dark */
+/* Formulas in the dark: black pictures turned light. Turning them is not enough: a thin stroke is mostly half-covered
+   pixels, and half-covered light on dark looks far weaker than half-covered dark on light. So the same picture lies
+   under itself once more (a shadow with no offset and no blur): full pixels stay as they are, half ones go from 50 to
+   75 per cent, and the strokes read as strong as they do in the light theme, just as sharp. */
+:root[data-theme='dark'] { --formula-dark: invert(0.95) hue-rotate(180deg) drop-shadow(0 0 0 #f2f2f2); }
 @media screen {
-  :root[data-theme='dark'] img[src*="/math.svg"], :root[data-theme='dark'] .fs-item img { filter: invert(0.9) hue-rotate(180deg); }
+  :root[data-theme='dark'] img[src*="/math.svg"], :root[data-theme='dark'] .fs-item img { filter: var(--formula-dark); }
   /* the editors in the dark: their own white parts follow the theme */
   /* the box a formula is written in sits a step above the line, as the white box does in the light: lifted, never a
      dark hole in the line */
@@ -1900,6 +1904,7 @@ body.sidebar-collapsed .sidebar > * { visibility: hidden; }
 .ribbon::-webkit-scrollbar { display: none; }
 .ribbon .btn { flex: none; color: var(--ink-2); }
 @media (hover: hover) { .ribbon .btn:hover { color: var(--ink); } }
+@media (min-width: 761px) and (max-width: 1360px) { .ribbon { gap: 2px; padding-inline: 10px; } .ribbon .btn { padding-inline: 7px; } }
 .ribbon .btn .fm { font-size: 15px; }
 .ribbon .sym { min-width: 32px; font-size: 16px; justify-content: center; }
 .ribbon .sep { width: 1px; height: 18px; background: var(--line); margin: 0 6px; flex: none; }
@@ -1921,17 +1926,11 @@ body.sidebar-collapsed .sidebar > * { visibility: hidden; }
 @media (hover: hover) { a.chip-s:hover { color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-strong); } }
 .chip-s .ic { width: 12px; height: 12px; }
 .chip-s .ldot { margin-right: 0; }
-/* the chips (what the task is) on the left and the Details opener on the right share one line; the opened fields
-   take the full width under it. The opener is placed over the line's right end, so the line keeps one height. */
-.head-row { position: relative; }
-.head-row .chips-row { min-height: 28px; padding-right: 96px; }
-.head-row .chips-row:empty { display: flex; }
-.head-row .task-details > summary { position: absolute; top: 0; right: 0; margin: 0; }
-.task-details > summary { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 8px; margin-left: -8px; border-radius: var(--r-ctl); font-size: var(--fs-sm); color: var(--muted); cursor: pointer; list-style: none; }
-.task-details > summary::-webkit-details-marker { display: none; }
-@media (hover: hover) { .task-details > summary:hover { background: var(--hover); color: var(--ink); } }
-.task-details[open] > summary { color: var(--ink); }
-.task-details .meta-row { margin-top: 10px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--panel); }
+/* Details, the last line of the task: opened by its arrow like the marking guidelines above it */
+.task-details .meta-row { margin-top: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--panel); }
+.editor-view:not(.editing) #details-hint { display: none; }
+.editor-view:not(.editing) #guidelines-block:not(.hidden) + .task-details { margin-top: -10px; } /* the two lines read as one group */
+.editor-view.editing .task-details .meta-row { margin-top: 0; padding: 0; border: 0; background: none; }
 /* the area: a 3px strip over the head, the glyph tile */
 /* the area's colour as one straight line with round ends (an inset shadow bent down with the corners) */
 .task-head { padding-top: 10px; }

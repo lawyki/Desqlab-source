@@ -36,6 +36,7 @@ export const readable = (html) =>
     htmlToMd(html)
       .replace(/!\[((?:\\.|[^\]\\])*)\]\([^)\s]*\)/g, (m, alt) => (alt ? `[picture: ${alt}]` : '[picture]'))
       .replace(/<img src="\/figure\.svg\?f=[^"]*" alt="([^"]*)"\s*\/?>/g, (m, alt) => (alt ? `[figure: ${alt}]` : '[figure]'))
+      .replace(/<img src="\/math\.svg\?latex=[^"]*" alt="([^"]*)"\s*\/?>/g, (m, alt) => `[calculator: $${alt.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')}$]`)
       .trim(),
   )
 

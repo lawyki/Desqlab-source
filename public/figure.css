@@ -3,6 +3,8 @@
 /* a figure in a statement, an answer or an editor: a picture on its own line, white like paper in both themes */
 img[src*="/figure.svg?f="] { display: block; max-width: 100%; height: auto; margin: 6px 0; border-radius: 6px; background: #fff; box-shadow: 0 0 0 1px var(--line); }
 .editor-host img[src*="/figure.svg?f="] { cursor: pointer; }
+/* in a centered line (Tab, display.js) */
+.dq-display img[src*="/figure.svg?f="] { margin-inline: auto; }
 @media (hover: hover) { .editor-host img[src*="/figure.svg?f="]:hover { box-shadow: 0 0 0 2px var(--accent-line); } }
 
 /* the editor, over the page */
@@ -99,4 +101,6 @@ html.fig-open .task-pin { z-index: 410; }
 .tp-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 2px 14px 14px; font-size: 15px; line-height: 1.5; outline: none; }
 .tp-body h3 { margin: 10px 0 2px; font-size: 14px; }
 .tp-grip { position: absolute; right: 2px; bottom: 2px; width: 18px; height: 18px; cursor: nwse-resize; touch-action: none; background: radial-gradient(circle, var(--muted) 1.1px, transparent 1.4px) 0 0 / 5px 5px; -webkit-mask: linear-gradient(135deg, transparent 50%, #000 50%); mask: linear-gradient(135deg, transparent 50%, #000 50%); }
-@media (max-width: 760px) { .task-pin { display: none; } }
+.tp-show { flex: none; white-space: nowrap; }
+@media (max-width: 760px) { .task-pin, .tp-show { display: none; } }
+@media print { .task-pin { display: none; } }

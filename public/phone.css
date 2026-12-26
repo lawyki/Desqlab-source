@@ -290,17 +290,12 @@
   details.lobby-covers > summary { min-height: 44px; display: flex; align-items: center; font-weight: 600; cursor: pointer; }
 
   /* a task: its name, the statement, the answer */
-  #task-tile, #set-tile, #editor-view:not(.editing) .stmt-head, .source-toggle, .task-head .task-crumb { display: none; }
+  #task-tile, #set-tile, #editor-view:not(.editing) .stmt:not(.task-details) > .stmt-head, .source-toggle, .task-head .task-crumb { display: none; }
   #editor-view .task-head { display: flex; flex-flow: row wrap; align-items: center; gap: 0 4px; }
   .task-head .phead { flex: 1 1 0; min-width: 0; margin-inline: 0; gap: 8px; }
-  .task-head .head-row { display: contents; }
   .task-head .chips-row { order: 3; flex: 1 1 100%; }
   .task-head .chips-row:empty { display: none; }
-  .task-head .task-details { flex: none; width: auto; margin: 0; }
-  .task-head .task-details[open] { order: 4; flex: 1 1 100%; }
-  .task-head .task-details > summary { position: static; }
-  .task-head .task-details:not([open]) > summary { display: flex; width: 40px; height: 40px; min-height: 0; padding: 0; gap: 0; align-items: center; justify-content: center; font-size: 0; }
-  .task-head .task-details > summary .ic { width: 18px; height: 18px; margin: 0; }
+  #editor-view .task-details > summary { min-height: 44px; }
 
   .asm-band.lit { overflow: hidden !important; margin: var(--to-top) calc(-1 * var(--main-px)) 26px; padding-top: calc(var(--header-h) + 28px); border-radius: 0 0 var(--r-hero) var(--r-hero); }
 

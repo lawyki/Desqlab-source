@@ -377,8 +377,54 @@ export function toggleKind(root, selection, ch) {
   keepCaretAfterMark(root, selection)
   return true
 }
+// A figure or a graph is a picture on a line of its own to the eye, whatever stands before or after it in the text.
+// So Tab takes it alone: when the caret is right beside a figure, or in words that share its line, that line is
+// divided with <br>s until the figure (or the words) is a line of its own.
+const FIGURE = /(?:^|\/)figure\.svg\?f=/
+const isFigure = (n) => n?.nodeType === 1 && n.nodeName === 'IMG' && FIGURE.test(n.getAttribute('src') || '')
+const says = (n) => (n.nodeType === 3 ? stripMarks(n.data).trim() !== '' : true)
+function figureAlone(root, selection) {
+  if (!selection?.rangeCount) return
+  const { startContainer: node, startOffset: offset } = selection.getRangeAt(0)
+  if (!root.contains(node) || (node.nodeType === 1 ? node : node.parentElement).closest('.' + STUB)) return
+  const { nodes } = lineAt(root, node, offset)
+  if (!nodes.some(isFigure) || nodes.filter(says).length < 2) return
+  // where the caret is among them: in words, or in a gap, where the figure in front of it is meant, else the next one
+  const isIn = nodes.findIndex((n) => n === node || n.contains(node))
+  let at = isIn
+  if (isIn < 0 || !says(nodes[isIn])) {
+    const gap = isIn < 0 ? nodes.filter((n) => n.parentNode === node && indexOf(n) < offset).length : isIn
+    const side = (from, step) => {
+      let i = from
+      while (nodes[i] && !says(nodes[i])) i += step
+      return i
+    }
+    const [a, b] = [side(gap - 1, -1), side(isIn < 0 ? gap : gap + 1, 1)]
+    at = isFigure(nodes[a]) ? a : isFigure(nodes[b]) ? b : nodes[a] ? a : b
+  }
+  let [from, to] = [at, at]
+  if (!isFigure(nodes[at])) {
+    while (nodes[from - 1] && !isFigure(nodes[from - 1])) from--
+    while (nodes[to + 1] && !isFigure(nodes[to + 1])) to++
+  }
+  // a centered line that is divided: every piece keeps its place in the middle
+  const run = runOf(markOf({ nodes })?.data || '')
+  const doc = root.ownerDocument
+  const cut = (before) => {
+    before.parentNode.insertBefore(doc.createElement('br'), before)
+    if (run) before.parentNode.insertBefore(doc.createTextNode(run), before)
+  }
+  if (nodes.slice(to + 1).some(says)) cut(nodes[to + 1])
+  if (nodes.slice(0, from).some(says)) cut(nodes[from])
+  // the caret stands in the piece that is meant
+  if (isFigure(nodes[at])) selection.collapse(nodes[at].parentNode, indexOf(nodes[at]) + 1)
+}
+
 // Tab: the line the caret is on becomes centered, or goes back to the left when it is.
-export const toggleLine = (root, selection) => toggleKind(root, selection, MARK)
+export function toggleLine(root, selection) {
+  figureAlone(root, selection)
+  return toggleKind(root, selection, MARK)
+}
 
 // ---------------------------------------------------------------- wiring an editor
 const fieldOf = (node) => (node?.nodeType === 1 ? node : node?.parentElement)?.closest?.('.rich-text-editor') || null

@@ -18,28 +18,34 @@ function waits(place) {
   return [...place.childNodes].every((n) => (n.nodeType === 3 ? !/[^\s\u200b]/.test(n.data) : n.classList.contains('mq-cursor')))
 }
 
-// host: what holds the editor, made once for the page. -> { finish }: finishes the command being typed; true when a place now waits
-export function attach(host) {
+// the formula box around a node: its field, and MathQuill's textarea that hears the keys
+const partsOf = (node) => {
+  const field = node?.closest?.('.math-editor-equation-field')
+  const keys = field?.querySelector('textarea')
+  return keys ? { field, keys } : null
+}
+// finishes the command that is being typed in a box (what partsOf gives); true when a place now waits to be filled
+export function finish(b) {
+  if (!b || !typed(b.field)) return false
+  press(b.keys, ...TAB)
+  return waits(placeOf(b.field))
+}
+// the same for the formula that is open inside an element
+export const finishIn = (root) => finish(partsOf(root.querySelector('.math-editor-equation-field')))
+const erase = (b, n) => {
+  for (; n > 0; n--) press(b.keys, ...BACK)
+}
+
+// Once for the page, for every editor on it, now and later. Before public/doublespace.js: what closes a formula there
+// is an Escape, and that is heard here first.
+export function attach(doc) {
   const braced = new WeakSet()
   const limits = new WeakSet() // the places of a sum or an integral that _ or ^ led to
-  const parts = () => {
-    const field = host.querySelector('.math-editor-equation-field')
-    const keys = field?.querySelector('textarea')
-    return keys ? { field, keys } : null
-  }
-  const finish = () => {
-    const b = parts()
-    if (!b || !typed(b.field)) return false
-    press(b.keys, ...TAB)
-    return waits(placeOf(b.field))
-  }
-  const erase = (b, n) => {
-    for (; n > 0; n--) press(b.keys, ...BACK)
-  }
-  host.addEventListener('keydown', (e) => {
+  doc.addEventListener('keydown', (e) => {
+    const b = partsOf(e.target)
+    if (!b) return
+    if (e.key === 'Escape') return void finish(b)
     if (e.key.length !== 1 || !e.isTrusted || e.isComposing) return
-    const b = parts()
-    if (!b || !b.field.contains(e.target)) return
     const command = typed(b.field)
     const name = command ? command.textContent.replace(/[^A-Za-z]/g, '') : ''
     if (command && !name && /[{}]/.test(e.key)) return erase(b, 1) // \{ : the brace itself is typed next
@@ -48,12 +54,12 @@ export function attach(host) {
       if (e.key !== ' ') return
     }
     if (e.key === '{') {
-      if (command) finish()
+      if (command) finish(b)
       const place = placeOf(b.field)
       if (!waits(place)) return
       braced.add(place)
     } else if (e.key === '}') {
-      if (command) finish()
+      if (command) finish(b)
       let place = placeOf(b.field)
       while (place && b.field.contains(place) && !braced.has(place)) place = place.parentElement
       if (!place || !braced.has(place)) return
@@ -61,7 +67,7 @@ export function attach(host) {
       for (let i = 0; i < 12 && place.contains(placeOf(b.field)); i++) press(b.keys, ...TAB)
       braced.delete(place)
     } else if (e.key === '_' || e.key === '^') {
-      if (/^(int|sum|prod|coprod|oint)$/.test(name)) finish()
+      if (/^(int|sum|prod|coprod|oint)$/.test(name)) finish(b)
       let place = placeOf(b.field)
       const one = limits.has(place) && !braced.has(place) && place.querySelectorAll(':scope > :not(.mq-cursor)').length === 1 // \int_0^
       const own = waits(place) && place.closest('.mq-int, .mq-large-operator')
@@ -77,27 +83,26 @@ export function attach(host) {
     e.stopPropagation()
   }, true)
   // a press beside it closes the formula too: this is heard before the focus goes, and so before the editor hears it
-  host.ownerDocument.addEventListener('pointerdown', (e) => {
-    const b = parts()
-    if (b && !b.field.contains(e.target)) finish()
+  doc.addEventListener('pointerdown', (e) => {
+    const b = partsOf(doc.querySelector('.math-editor-equation-field .mq-latex-command-input'))
+    if (b && !b.field.contains(e.target)) finish(b)
   }, true)
   // The focus goes without a press: Search opens (Ctrl+K), or another window comes to the front. The editor would close
   // on what it knew before the command was finished, and it hears of changes only while it has the focus. So it gets the
   // focus back for the moment that takes, and closes after that.
-  host.addEventListener('focusout', (e) => {
-    const b = parts()
+  doc.addEventListener('focusout', (e) => {
+    const b = partsOf(e.target)
     if (!b || e.target !== b.keys || !typed(b.field)) return
     e.stopImmediatePropagation()
     setTimeout(() => {
       if (!b.keys.isConnected) return
-      const to = document.activeElement
+      const to = doc.activeElement
       if (to !== b.keys) b.keys.focus({ preventScroll: true })
-      finish()
+      finish(b)
       setTimeout(() => {
-        if (to !== b.keys && to !== document.activeElement) to.focus({ preventScroll: true })
+        if (to !== b.keys && to !== doc.activeElement) to.focus({ preventScroll: true })
         else b.keys.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
       })
     })
   }, true)
-  return { finish }
 }

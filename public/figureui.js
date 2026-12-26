@@ -1,5 +1,5 @@
 // The Figure editor: draws a figure (public/figure.js) with meaning, not pixels. It opens over the page from the
-// ribbon's Figure button, Ctrl+G in an editor, ⌘K, or a click on a figure in an editor, and hands back the figure's
+// ribbon's Figure button, Ctrl+F on a task's page, ⌘K, or a click on a figure in an editor, and hands back the figure's
 // JSON; the page puts it in the answer as <img src="/figure.svg?f=…">.
 //
 // What is placed is selected and in hand at once: the tool goes back to Select, and the thing has handles to size and
@@ -754,7 +754,8 @@ function mount(start, existing, title, done) {
       e.preventDefault()
       return commands[letter]()
     }
-    if (inField) return
+    const emptyLabel = e.key.startsWith('Arrow') && e.target.matches('input[data-k="label"]') && !e.target.value
+    if (inField && !emptyLabel) return
     if (op && op.kind !== 'poly') return
     if (mod && (e.key === 'z' || e.key === 'Z')) {
       e.preventDefault()

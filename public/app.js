@@ -15,6 +15,7 @@ import { sanitizeHtml } from './sanitize.js'
 import * as Answer from './answer.js'
 import * as Display from './display.js'
 import * as DoubleSpace from './doublespace.js'
+import * as TexKeys from './texkeys.js'
 import * as EditHistory from './edithistory.js'
 import * as Writing from './writing.js'
 import * as Learning from './learning.js'
@@ -39,6 +40,8 @@ import * as TableGrid from './tablegrid.js'
 import * as Figure from './figure.js'
 import * as FigureUi from './figureui.js'
 import * as GraphUi from './graphui.js'
+import * as Calc from './calc.js'
+import * as CalcUi from './calcui.js'
 import * as TaskPin from './taskpin.js'
 import * as Human from './human.js'
 import { initFinder } from './finder.js'
@@ -451,6 +454,7 @@ const remoteStore = {
   compile: (latex, at = {}) => api('POST', '/api/typeset/compile', { latex, ...at }),
   // Slides (public/slides.js): { tex, look, only, handout, pages } -> pages as SVG and the PDF
   slides: (body) => api('POST', '/api/slides/compile', body, false, { wait: 150000 }),
+  calc: (work) => api('POST', '/api/calc', work),
   listSets: () => api('GET', '/api/sets'),
   createSet: (body) => api('POST', '/api/sets', body),
   updateSet: (id, body) => api('PUT', `/api/sets/${id}`, body, false, { wait: saveWait() }),
@@ -769,6 +773,7 @@ const browserStore = {
     const check = { at: new Date().toISOString(), items, results: out.results || [] }
     await idb.change('tasks', id, (t) => {
       const part = partId ? (t.parts || []).find((p) => p.id === partId) : null
+      Learning.settleHelp(t)
       if (part) part.lastCheck = check
       else t.lastCheck = check
       if (!auto) Learning.markHelp(t, 'steps', check.at) // Check steps before the first try is help
@@ -839,6 +844,7 @@ const browserStore = {
     return api('POST', '/api/public/compile', { latex, pictures: t ? browserPictures(t, at.lang, latex) : [] })
   },
   slides: (body) => api('POST', '/api/public/slides', body, false, { wait: 150000 }),
+  calc: (work) => api('POST', '/api/public/calc', work),
   // Lean without signing in: the server keeps nothing, the task's Lean statement and results stay in this browser
   async lean(id, body) {
     const t0 = await browserStore.get(id)
@@ -2684,7 +2690,7 @@ async function renderLobbyView() {
   // the next set: the first one in the notebook that is not finished yet
   const nextPlan = state.member ? plan.find((x) => x.set && ((pr) => pr.total && pr.done < pr.total)(Lobbies.packSetProgress(x.ps, x.set, tasksOf, refs))) : null
   // a rung of the ladder: the level's cap, the set's tasks as pips (or a tick once all are done), done of all
-  const pipsOf = (n, d, level, edge = false) => (n > 12 ? '' : `<span class="pips" aria-hidden="true">${Array.from({ length: n }, (_, i) => `<i class="${i < d ? 'd' : ''}${edge && i === n - 1 ? ' e' : ''}"></i>`).join('')}</span>`)
+  const pipsOf = (n, d, level, edge = false) => (n > 12 ? '' : `<span class="pips" aria-hidden="true" style="--n:${n}">${Array.from({ length: n }, (_, i) => `<i class="${i < d ? 'd' : ''}${edge && i === n - 1 ? ' e' : ''}"></i>`).join('')}</span>`)
   const cell = (tp, ps) => {
     const p = plan.find((x) => x.topic.id === tp.id && x.ps === ps)
     const pr = Lobbies.packSetProgress(ps, p.set, tasksOf, refs)
@@ -4536,6 +4542,8 @@ function ribbonAction(what) {
     insertFigure()
   } else if (what === 'graph') {
     insertFigure(null, GraphUi)
+  } else if (what === 'calc') {
+    insertCalc()
   } else if (what === 'center') {
     // the editor's own Tab (display.js); a formula is closed first, the line it is on is the one centered
     if (inFormula) key('Escape', { keyCode: 27, which: 27 })
@@ -4771,6 +4779,7 @@ function bindFreeScroll() {
   })
 }
 function bindDoubleSpace() {
+  TexKeys.attach(document) // before the double space
   DoubleSpace.attach(document, { enabled: doubleSpaceOn })
   if ($('#double-space-seg')) $('#double-space-seg').onclick = (e) => {
     const b = e.target.closest('[data-double-space]')
@@ -4909,17 +4918,28 @@ function insertTable(shapeId = 'empty') {
   }, inFormula ? 40 : 0)
 }
 // ---- figures (public/figure.js, figureui.js): a drawing with meaning, in the editor as one <img> like a formula
-// a new figure where the caret is (the ribbon's Figure button, Ctrl+G, ⌘K)
+// a new figure where the caret is (the ribbon's Figure button, Ctrl+F, ⌘K)
 // the task stays on screen (taskpin.js) on the other pages and over the figure builder: what it shows is taken when the
 // task is left and when the builder opens
 function pinTask() {
   const t = state.current
-  if (!t || !ownerView() || docOpen()) return
-  const parts = (state.parts || []).map((p) => `<h3>${esc(p.label)})</h3>${safeHtml(statementHtml(p.promptHtml, p.promptHtmlFi))}`).join('')
-  TaskPin.setTask({ id: t.id, title: state.review?.blind === t.id ? 'Review' : nameOf(t) || 'Task', html: safeHtml(statementHtml(state.promptHtml, state.promptHtmlFi)) + parts })
+  if (!t || docOpen()) return
+  // a Review task does not say what it is before it is graded
+  const blind = reviewBlind(t)
+  const said = [state, ...(state.parts || [])].map((p) => ({ label: p === state ? null : p.label, en: p.promptHtml, fi: p.promptHtmlFi }))
+  // a task nobody has written yet has nothing to show
+  if (!said.some((p) => /<img/i.test(p.en + p.fi) || Search.htmlText(`${p.en || ''}${p.fi || ''}`).trim())) return TaskPin.setTask(null), showTaskPin()
+  TaskPin.setTask({
+    id: t.id,
+    title: () => (blind ? 'Review' : nameOf(rowOf(t.id) || t) || 'Task'),
+    html: () => said.map((p) => (p.label === null ? '' : `<h3>${esc(p.label)})</h3>`) + safeHtml(statementHtml(p.en, p.fi))).join(''),
+  })
   showTaskPin()
 }
-const showTaskPin = () => TaskPin.show(!ownerView() ? null : state.view === 'task' ? 'task' : 'away')
+// the builder that just opened gets its Show task button
+const offerTaskPin = () => state.current && !docOpen() && TaskPin.offer(document.querySelector('.fig-modal:not(.closing)'))
+// not a task that is gone from the notebook (deleted, or another account's)
+const showTaskPin = () => TaskPin.show(!rowOf(TaskPin.taskId()) ? null : state.view === 'task' ? 'task' : 'away')
 // or a graph (public/graphui.js), which is a figure too: tool is the one that opens
 async function insertFigure(starter = null, tool = FigureUi) {
   if (!state.current || FigureUi.isOpen() || GraphUi.isOpen()) return
@@ -4929,13 +4949,16 @@ async function insertFigure(starter = null, tool = FigureUi) {
   const inFormula = Boolean(document.activeElement?.closest?.('.math-editor, .math-editor-equation-field'))
   if (inFormula) document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true }))
   await new Promise((r) => setTimeout(r, inFormula ? 40 : 0))
+  CalcUi.close() // from ⌘K it is still open: the drawing goes under its window
   if (!caretInEditor()) focusEditorEnd(el)
   const target = document.activeElement?.closest?.('.rich-text-editor') ? document.activeElement : el
   // where the caret was, to come back to after the editor closes
   const sel = getSelection()
   const range = sel.rangeCount && el.contains(sel.getRangeAt(0).startContainer) ? sel.getRangeAt(0).cloneRange() : null
   pinTask()
-  const fig = await tool.edit(starter, { physics: state.current.subject === 'Physics' })
+  const drawn = tool.edit(starter, { physics: state.current.subject === 'Physics', from: document.querySelector('[data-rb="graph"]') })
+  offerTaskPin()
+  const fig = await drawn
   // ⌘K can lead to another page while the figure is drawn: the drawing is not lost
   if (fig && !document.body.contains(target)) return keepFigure(fig)
   target.focus()
@@ -4964,13 +4987,104 @@ async function editFigure(img) {
   if (!fig || FigureUi.isOpen() || GraphUi.isOpen()) return
   const editor = img.closest('.rich-text-editor')
   pinTask()
-  const next = await (Figure.isGraph(fig) ? GraphUi : FigureUi).edit(fig)
+  const change = (Figure.isGraph(fig) ? GraphUi : FigureUi).edit(fig, { from: img })
+  offerTaskPin()
+  const next = await change
+  // also after Esc: the caret is beside the figure, so Tab moves it to the middle and Enter goes on under it
+  if (editor && document.body.contains(img)) {
+    editor.focus({ preventScroll: true })
+    getSelection().collapse(img.parentNode, [...img.parentNode.childNodes].indexOf(img) + 1)
+  }
   if (!next) return
   if (!document.body.contains(img)) return keepFigure(next)
   img.setAttribute('src', Figure.figureSrc(next, BASE))
   img.setAttribute('alt', Figure.summary(next))
   editor?.dispatchEvent(new InputEvent('input', { bubbles: true }))
 }
+// ---- the calculator (public/calc.js, calcui.js): a window in the answer that works out what is written in it
+const calcIn = (editor) => [...editor.querySelectorAll('img')].filter((i) => Calc.isCalcSrc(i.getAttribute('src')))
+const changedByDesq = (editor) => editor?.dispatchEvent(new InputEvent('input', { bubbles: true }))
+function openCalc(img, { run = false } = {}) {
+  const editor = img.closest('.rich-text-editor')
+  const host = img.closest('.editor-host')
+  if (!editor || !host) return
+  CalcUi.open({
+    host, img, run,
+    lines: Calc.linesOfSrc(img.getAttribute('src')) || [],
+    ask: (work) => store.calc(work),
+    src: (tex) => `${BASE}/math.svg?latex=${encodeURIComponent(tex)}`,
+    lang: () => (state.lang === 'fi' ? 'fi' : 'en'),
+    put(at, lines) {
+      at.setAttribute('src', Calc.calcSrc(lines, BASE))
+      at.setAttribute('alt', Calc.texOf(Calc.cleanLines(lines)))
+      changedByDesq(editor)
+    },
+    gone(at) {
+      caretBeside(at, editor)
+      at.remove()
+      changedByDesq(editor)
+    },
+    left: (at) => at.isConnected ? caretBeside(at, editor) : editor.focus({ preventScroll: true }),
+  })
+}
+// the caret right after a picture in the text
+function caretBeside(img, editor) {
+  editor.focus({ preventScroll: true })
+  const range = document.createRange()
+  range.setStartAfter(img)
+  range.collapse(true)
+  getSelection().removeAllRanges()
+  getSelection().addRange(range)
+}
+// a new one where the caret is (the ribbon's Calculator button, Ctrl+Enter, ⌘K). From a formula that is being written
+// it starts with that formula, which stays in the text as it is.
+async function insertCalc() {
+  if (!state.current || FigureUi.isOpen() || GraphUi.isOpen()) return
+  if (CalcUi.isOpen()) return CalcUi.close()
+  if (tabsLayout()) setPhoneTab('answer')
+  const el = ribbonEditor()
+  if (!el) return
+  const box = document.activeElement?.closest?.('.math-editor')
+  let tex = ''
+  if (box) {
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true }))
+    await new Promise((r) => setTimeout(r, 40))
+    // the caret stands right after the formula that was closed
+    const { anchorNode: n, anchorOffset: at } = getSelection()
+    const img = n?.nodeType === 1 ? n.childNodes[at - 1] : at === 0 ? n?.previousSibling : null
+    if (img?.nodeName === 'IMG' && !Calc.isCalcSrc(img.getAttribute('src'))) tex = img.getAttribute('alt') || ''
+  }
+  if (!caretInEditor()) focusEditorEnd(el)
+  const editor = document.activeElement?.closest?.('.rich-text-editor') || el
+  const before = new Set(calcIn(editor))
+  const html = Calc.calcImgHtml(tex ? [{ t: tex }] : [], BASE)
+  try {
+    const data = new DataTransfer()
+    data.setData('text/html', html)
+    data.setData('text/plain', tex)
+    editor.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  } catch {
+    document.execCommand('insertHTML', false, html)
+  }
+  for (let i = 0; i < 20; i++) {
+    const img = calcIn(editor).find((x) => !before.has(x))
+    if (img) return openCalc(img, { run: Boolean(tex) })
+    await new Promise((r) => setTimeout(r, 15))
+  }
+}
+document.addEventListener('click', (e) => {
+  const img = e.target.closest?.('.editor-host img')
+  if (!img || !Calc.isCalcSrc(img.getAttribute('src')) || img.closest('.math-editor-wrapper')) return
+  e.preventDefault()
+  e.stopPropagation()
+  openCalc(img)
+}, true)
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || !e.target.closest?.('.editor-host') || e.target.closest('.cas, #tutor')) return
+  e.preventDefault()
+  e.stopPropagation()
+  if (!e.repeat) insertCalc()
+}, true)
 // the figures of a grading request go with their picture (the grader reads it as PNG; the list stays exact)
 async function withFigurePictures(req) {
   const lists = [req.items, req.promptItems, ...(req.extra?.parts || []).flatMap((p) => [p.items, p.promptItems])]
@@ -4985,10 +5099,18 @@ document.addEventListener('click', (e) => {
   e.preventDefault()
   editFigure(img)
 }, true)
+// Ctrl+F (⌘F): a figure, Ctrl+G (⌘G): a graph, from anywhere on a task's page. The browser's own search never opens over
+// a task from these keys (F3 still does on Windows); elsewhere, and in an Assembly document one is only reading, they
+// stay the browser's.
 document.addEventListener('keydown', (e) => {
-  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 'g' || !e.target.closest?.('.editor-host')) return
+  const key = e.key?.toLowerCase()
+  if ((key !== 'f' && key !== 'g') || !(isMac() ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) || e.altKey || e.shiftKey) return
+  if (!state.current || state.view !== 'task' || !ribbonEditor() || (docOpen() && !caretInEditor())) return
   e.preventDefault()
-  insertFigure(null, e.shiftKey ? GraphUi : FigureUi)
+  e.stopPropagation()
+  // behind an open window (⌘K, a builder, a dialog) nothing new opens
+  if (e.repeat || palette.isOpen() || [...document.querySelectorAll('[aria-modal="true"]')].some((d) => d.checkVisibility())) return
+  insertFigure(null, key === 'g' ? GraphUi : FigureUi)
 }, true)
 function watchCodeFormulas() {
   const soon = (e) => {
@@ -5357,7 +5479,7 @@ function mountEditor(hostId, initialValue, onChange) {
       return formulasNotSaved(name)
     }
     retried = false
-    onChange(a)
+    onChange({ ...a, answerHtml: Calc.withoutEmpty(a.answerHtml) })
   }
   // Tab centers the line the caret is on (public/display.js)
   Display.attach(container)
@@ -5750,6 +5872,7 @@ async function openTask(id) {
   t = withUnsaved(t)
   clearHighlights()
   saveScroll()
+  const again = state.view === 'task' && state.current?.id === t.id // the open task, loaded again
   state.current = t
   state.dirty = false
   renderConflict()
@@ -5760,10 +5883,8 @@ async function openTask(id) {
   showView('task')
   renderSetNav()
   renderTaskSetSelect()
-  // Details (subject, source, points, set, grading) stays as it was left
-  try {
-    $('#task-details').open = localStorage.getItem('desq-details') === '1'
-  } catch {}
+  // Details (subject, source, points, set, skills) is closed whenever a task is opened: the head already says what matters
+  if (!again) $('#task-details').open = false
   $('#title').value = t.title || ''
   showTitles()
   $('#subject').value = t.subject || 'Mathematics (long)'
@@ -6004,6 +6125,7 @@ async function checkTask({ t, inParts, lists }, { quiet, auto } = {}) {
       const check = await store.check(id, items, partId || undefined, auto)
       checks.push(check)
       const open = openCopy(id)
+      Learning.settleHelp(open || t)
       if (open && partId) {
         const p = state.parts?.find((x) => x.id === partId)
         if (p) p.lastCheck = check
@@ -6439,6 +6561,7 @@ function depart() {
 const settleSaves = (ms = 1500) => (waiting().length || saves.attempt ? Promise.race([pumpSaves(), new Promise((r) => setTimeout(r, ms))]) : Promise.resolve())
 
 function captureEdits() {
+  CalcUi.flush()
   SlidesUi.flush()
   if (state.current) collectEditors()
   clearTimeout(state.saveTimer)
@@ -6834,6 +6957,7 @@ function setLang(lang) {
   })
   if (state.view === 'settings') renderSettingsPage()
   renderLang()
+  TaskPin.refresh()
   if (formulasOpen()) renderFormulas()
   Arrange.refresh()
 }
@@ -9542,8 +9666,9 @@ function paletteCommands() {
     words: 'formula toolbar latex commands command bar buttons templates matrix matrices rows cases sqrt frac integral limit symbols math editor view',
   })
   if (t) for (const shape of TableGrid.SHAPES) act(`Insert a table: ${shape.name}`, () => insertTable(shape.id), { words: 'table array grid rows columns lines taulukko synthetic division horner sign chart merkkikaavio values matrix' })
-  if (t) act('Draw a graph', () => insertFigure(null, GraphUi), { words: 'graph function plot points coordinate axes units grid line fit curve kuvaaja funktio piste koordinaatisto akselit yksikkö suora' })
-  if (t) act('Insert a figure', () => insertFigure(), { words: 'figure drawing diagram force free-body circuit ray graph wave kuvio piirros voimakuvio kytkentä' })
+  if (t) act('Draw a graph', () => insertFigure(null, GraphUi), { keys: `${modKey()}+G`, words: 'graph function plot points coordinate axes units grid line fit curve kuvaaja funktio piste koordinaatisto akselit yksikkö suora' })
+  if (t) act('Open the calculator', () => insertCalc(), { words: 'calculator cas calculate compute solve equation derivative integral simplify expand factor limit exact value laskin laske ratkaise yhtälö derivaatta integraali sievennä' })
+  if (t) act('Insert a figure', () => insertFigure(), { keys: `${modKey()}+F`, words: 'figure drawing diagram force free-body circuit ray graph wave kuvio piirros voimakuvio kytkentä' })
   act(latexSourceOn() ? 'Hide the LaTeX source of formulas' : 'Show the LaTeX source of formulas', () => setFormulaPart(LATEX_SOURCE_KEY, !latexSourceOn()), {
     words: 'formula latex source code column text field raw view commands',
   })
@@ -9625,7 +9750,7 @@ function paletteSettings(scope = 'palette') {
           control: { type: 'seg', value: themeChoice(), set: (v) => setTheme(v), options: [['system', 'System', ICONS.system], ['light', 'Light', ICONS.sun], ['dark', 'Dark', ICONS.moon]] } },
         { id: 'vizlook', label: 'Lock the visualizer look', desc: lookLocked() ? `The pictures stay ${getLook() === 'night' ? 'Night' : 'Paper'} in light and dark` : 'Off: Paper in light, Night in dark. On: the look of now stays', svg: ICONS.moon, words: 'visualizer look paper night lock theme dark light pictures fractals lens',
           control: sw(lookLocked(), (on) => setLookLock(on)) },
-        ...(ownerView() ? [{ id: 'taskpin', label: 'Keep the task on screen', desc: 'A small window with the task you had open, over the other pages and the figure builder', svg: ICONS.task, words: 'task pin float floating window figure builder statement',
+        ...(!isPhone() ? [{ id: 'taskpin', label: 'Keep the task on screen', desc: 'A small window with the task you had open, over the other pages and the figure and graph builders', svg: ICONS.task, words: 'task pin float floating window figure builder statement',
           control: sw(TaskPin.isOn(), (on) => TaskPin.setOn(on)) }] : []),
         { id: 'lang', label: 'Language', desc: 'Menus, task statements and the grader’s feedback', svg: ICONS.lang, words: 'suomi finnish english kieli language translate',
           // ⌘K shows the two written by hand (and the one of now); its commands and the menu have them all
@@ -9771,6 +9896,9 @@ function shortcutList() {
     [`${m}+P`, 'Print the task or set, or save it as PDF'],
     ['Space Space', 'While writing: open a formula. In the formula: close it and carry on writing'],
     ['Ctrl+E', 'New formula in the editor, or close the open one'],
+    [`${m}+F`, 'On a task: draw a figure where the cursor is'],
+    [`${m}+G`, 'On a task: draw a graph where the cursor is'],
+    [`${m}+Enter`, 'In the editor: open the calculator, with the formula you are writing'],
     ['Tab', 'In the editor: center the line for a key result, or put it back to the left'],
     [`${m}+S`, 'Save now (Desq also saves by itself)'],
     ['J / Ctrl+→', 'Next task in the set'],
@@ -9803,6 +9931,8 @@ const palette = createPalette({ commands: paletteCommands, shortcuts: shortcutLi
 function bindPalette() {
   $('#palette-kbd').textContent = `${modKey()} K`
   $('#palette-btn').title = `Search tasks, lobbies and commands (${modKey()}+K)`
+  $('[data-rb="figure"]').title = `Draw a figure where the cursor is: forces, a circuit, rays (${modKey()}+F)`
+  $('[data-rb="graph"]').title = `Draw a graph where the cursor is: functions, points, axes with units (${modKey()}+G)`
   $('#palette-btn').onclick = () => palette.open()
   // capture: works inside the editors too
   document.addEventListener(
@@ -10055,11 +10185,6 @@ function bindShell() {
     if (e.target.open && e.target.classList.contains('locked')) e.target.open = false
     else if (e.target.open) markGuidelinesSeen()
     Arrange.refresh()
-  })
-  $('#task-details').addEventListener('toggle', (e) => {
-    try {
-      localStorage.setItem('desq-details', e.target.open ? '1' : '0')
-    } catch {}
   })
   // the head follows its fields
   for (const id of ['max-points', 'source', 'subject']) $('#' + id).addEventListener('input', () => renderTaskHead())
@@ -11020,6 +11145,7 @@ function setRoute(id, { replace = false } = {}) {
   const url = urlOf(id)
   if (location.pathname + location.search + location.hash === url) return
   history[replace || legacyHash() != null ? 'replaceState' : 'pushState'](null, '', url)
+  if (!replace) LIntro.leave()
 }
 // go somewhere: the address, then the place
 function navTo(id) {

@@ -3,6 +3,7 @@
 // builder (public/graphui.js). Plain JavaScript, no DOM and no eval: shared by the page, the Worker and the grader.
 //
 //   read('v = 2t', 't')  -> { name: 'v', at(t), tex, vertical: null }, or throws a RealError that says what is wrong
+//   read('v_0 + a t', 't', 'v', { v_0: 2, a: 1.2 })  letters with a value (the graph builder's sliders)
 //
 // The letter that varies is the quantity of the horizontal axis (varOf); x works too, unless x is what the vertical
 // axis shows. ln is the natural logarithm, lg and log the one in base 10; angles are in radians, or degrees with °.
@@ -31,9 +32,15 @@ const GREEK = { alpha: 'α', beta: 'β', gamma: 'γ', theta: 'θ', lambda: 'λ',
 // the letter of the horizontal axis: its quantity when that is one letter, else x
 export const varOf = (label) => (/^[A-Za-zΑ-Ωα-ω]$/.test(label || '') && !/^[eπ]$/.test(label) ? label : 'x')
 
+// a letter that stands for a number: a, v_0, v0, F_{net}. Its key is written without braces: v_0
+const PARAM = /^([A-Za-zΑ-Ωα-ω])(?:_\{([0-9A-Za-zΑ-Ωα-ω]{1,6})\}|_([0-9]{1,3}|[A-Za-zΑ-Ωα-ω])|([0-9]{1,3}))?/
+export const isParam = (key) => /^[A-Za-zΑ-Ωα-ω](_[0-9A-Za-zΑ-Ωα-ω]{1,6})?$/.test(key) && key !== 'e' && key !== 'π'
+export const paramTex = (key) => key.replace(/_(.+)$/, '_{$1}')
+
 // ---------------------------------------------------------------- the text as tokens: { k, v, at }
-//   k: num | var | const | fn | op | ( | ) | bar | frac | root | deg
-function tokens(s, letters) {
+//   k: num | var | par | const | fn | op | ( | ) | bar | frac | root | deg
+// has(key): is this letter one with a value? Without it only the letter that varies is known.
+function tokens(s, letters, has = null) {
   const out = []
   let i = 0
   const push = (k, v, at) => out.push({ k, v, at })
@@ -49,10 +56,14 @@ function tokens(s, letters) {
       const rest = s.slice(i)
       const low = rest.toLowerCase()
       const name = NAMES.find((n) => low.startsWith(n))
-      if (name) push('fn', name, at), (i += name.length)
+      const m = has && PARAM.exec(rest)
+      const key = m ? m[1] + ((m[2] ?? m[3] ?? m[4]) != null ? '_' + (m[2] ?? m[3] ?? m[4]) : '') : ''
+      if (m && rest[1] === '_' && key.length > 1 && has(key)) push('par', key, at), (i += m[0].length)
+      else if (name) push('fn', name, at), (i += name.length)
       else if (low.startsWith('pi') || ch === 'π') push('const', 'π', at), (i += ch === 'π' ? 1 : 2)
       else if (letters.includes(ch)) push('var', ch, at), i++
       else if (ch === 'e') push('const', 'e', at), i++
+      else if (m && has(key)) push('par', key, at), (i += m[0].length)
       else throw new RealError(`The letter that varies here is “${letters[0]}”. Write “${ch}” as a number, without its unit.`, at)
     } else if (ch === '\\') {
       const cmd = /^\\([A-Za-z]+|.)?/.exec(s.slice(i))[1] || ''
@@ -65,6 +76,7 @@ function tokens(s, letters) {
       else if (cmd === 'circ') push('deg', null, at)
       else if (FUNCS[cmd]) push('fn', cmd, at)
       else if (GREEK[cmd] && letters.includes(GREEK[cmd])) push('var', GREEK[cmd], at)
+      else if (GREEK[cmd] && has?.(GREEK[cmd])) push('par', GREEK[cmd], at)
       else throw new RealError(`I can't read “\\${cmd}” here.`, at)
     } else if ('+-*/^'.includes(ch)) push('op', ch, at), i++
     else if (ch === '−' || ch === '–') push('op', '-', at), i++
@@ -92,14 +104,14 @@ function tokens(s, letters) {
 }
 
 // ---------------------------------------------------------------- the tokens as a tree
-//   { t: 'num', v } | { t: 'var' } | { t: 'const', v } | { t: 'neg' | 'deg', a } | { t: 'fn', name, a }
+//   { t: 'num', v } | { t: 'var' } | { t: 'par', v } | { t: 'const', v } | { t: 'neg' | 'deg', a } | { t: 'fn', name, a }
 //   { t: '+' | '-' | '*' | '/' | '^', a, b }
 function tree(toks, len) {
   let p = 0
   let bars = 0
   const missing = () => new RealError('Something is missing at the end.', len)
   const isOp = (v) => toks[p]?.k === 'op' && v.includes(toks[p].v)
-  const starts = (t) => t && (['num', 'var', 'const', 'fn', '(', 'frac', 'root'].includes(t.k) || (t.k === 'bar' && !bars))
+  const starts = (t) => t && (['num', 'var', 'par', 'const', 'fn', '(', 'frac', 'root'].includes(t.k) || (t.k === 'bar' && !bars))
   const sum = () => {
     let a = product()
     while (isOp('+-')) a = { t: toks[p++].v, a, b: product() }
@@ -154,6 +166,7 @@ function tree(toks, len) {
     let a
     if (tok.k === 'num') p++, (a = { t: 'num', v: tok.v })
     else if (tok.k === 'var') p++, (a = { t: 'var' })
+    else if (tok.k === 'par') p++, (a = { t: 'par', v: tok.v })
     else if (tok.k === 'const') p++, (a = { t: 'const', v: tok.v })
     else if (tok.k === '(') a = group()
     else if (tok.k === 'bar') {
@@ -194,18 +207,22 @@ function tree(toks, len) {
 }
 
 // ---------------------------------------------------------------- the tree as a function, and as LaTeX
-function compile(n) {
+function compile(n, values = {}) {
   if (n.t === 'num') return () => n.v
+  if (n.t === 'par') {
+    const v = Number(values[n.v])
+    return () => v
+  }
   if (n.t === 'var') return (x) => x
   if (n.t === 'const') return n.v === 'e' ? () => Math.E : () => Math.PI
-  const a = compile(n.a)
+  const a = compile(n.a, values)
   if (n.t === 'neg') return (x) => -a(x)
   if (n.t === 'deg') return (x) => (a(x) * Math.PI) / 180
   if (n.t === 'fn') {
     const f = FUNCS[n.name]
     return (x) => f(a(x))
   }
-  const b = compile(n.b)
+  const b = compile(n.b, values)
   if (n.t === '+') return (x) => a(x) + b(x)
   if (n.t === '-') return (x) => a(x) - b(x)
   if (n.t === '*') return (x) => a(x) * b(x)
@@ -220,6 +237,7 @@ function tex(n, v) {
   switch (n.t) {
     case 'num': return String(n.v).replace(/e\+?(-?\d+)$/, '\\cdot 10^{$1}')
     case 'var': return v
+    case 'par': return paramTex(n.v)
     case 'const': return n.v === 'e' ? '\\operatorname{e}' : '\\pi'
     case 'neg': return `-${wrap(n.a, 2)}`
     case 'deg': return `${wrap(n.a, 5)}°`
@@ -240,12 +258,36 @@ function tex(n, v) {
       return `\\operatorname{${TEX_NAME[n.name] || n.name}}(${go(n.a)})`
   }
 }
+// the tree as plain text for the parser of complex functions (public/cplx.js), the letters as their numbers and the
+// variable as z; null when that parser has no such function
+const PLAIN = new Set(['sinh', 'cosh', 'tanh', 'sin', 'cos', 'tan', 'sqrt', 'exp', 'abs', 'ln', 'lg'])
+function plain(n, values) {
+  const go = (m) => plain(m, values)
+  const num = (v) => {
+    const [m, e] = String(v).split('e')
+    return e ? `(${m}*10^(${Number(e)}))` : `(${m})`
+  }
+  if (n.t === 'num') return num(n.v)
+  if (n.t === 'par') return num(Number(values[n.v]))
+  if (n.t === 'var') return 'z'
+  if (n.t === 'const') return n.v === 'e' ? 'exp(1)' : 'pi'
+  const a = go(n.a)
+  if (a == null) return null
+  if (n.t === 'neg') return `(-${a})`
+  if (n.t === 'deg') return `(${a}*pi/180)`
+  if (n.t === 'fn') {
+    const name = n.name === 'log' ? 'lg' : n.name
+    return PLAIN.has(name) ? `${name}(${a})` : null
+  }
+  const b = go(n.b)
+  return b == null ? null : `(${a}${n.t}${b})`
+}
 const varies = (n) => n.t === 'var' || Boolean(n.a && varies(n.a)) || Boolean(n.b && varies(n.b))
 
 // ---------------------------------------------------------------- a whole line
 const lettersFor = (x, y) => (x === 'x' || varOf(y) === 'x' && y === 'x' ? [x] : [x, 'x'])
 const LHS = /^\s*([A-Za-zΑ-Ωα-ω](?:_\{[^{}]{1,8}\}|_?[0-9A-Za-zΑ-Ωα-ω₀-₉]{1,8})?'?)\s*(?:\(\s*([A-Za-zΑ-Ωα-ω])\s*\))?\s*=/
-export function read(src, x = 'x', y = 'y') {
+export function read(src, x = 'x', y = 'y', values = null) {
   const text = String(src ?? '')
   if (text.length > MAX_FORMULA) throw new RealError(`The formula is too long (at most ${MAX_FORMULA} characters).`, 0)
   const letters = lettersFor(x, y)
@@ -253,10 +295,10 @@ export function read(src, x = 'x', y = 'y') {
   // the left side is blanked, so that places in the text stay true
   const body = m ? ' '.repeat(m[0].length) + text.slice(m[0].length) : text
   if (m?.[2] && !letters.includes(m[2])) throw new RealError(`The letter that varies here is “${x}”, not “${m[2]}”.`, m[0].indexOf('('))
-  const toks = tokens(body, letters)
+  const toks = tokens(body, letters, values && ((key) => Object.hasOwn(values, key)))
   if (!toks.length) throw new RealError(m ? 'Something is missing at the end.' : 'Type a function, for example “2x + 1”.', text.length)
   const n = tree(toks, text.length)
-  const f = compile(n)
+  const f = compile(n, values || {})
   // "x = 3": a vertical line
   if (m && !m[2] && letters.includes(m[1])) {
     if (varies(n) || !Number.isFinite(f(0))) throw new RealError(`After “${m[1]} =” comes a number: that is a vertical line.`, m[0].length)
@@ -264,14 +306,24 @@ export function read(src, x = 'x', y = 'y') {
   }
   const name = m ? m[1] : ''
   const shown = name.replace(/^([^_])_?\{?([^{}']+)\}?('?)$/, '$1_{$2}$3')
-  return { name, vertical: null, at: f, tex: `${shown || y}${m?.[2] ? `(${x})` : ''} = ${tex(n, x)}` }
+  return { name, vertical: null, at: f, plain: () => plain(n, values || {}), tex: `${shown || y}${m?.[2] ? `(${x})` : ''} = ${tex(n, x)}` }
 }
 // the same, or null when it can't be read
-export function tryRead(src, x, y) {
+export function tryRead(src, x, y, values) {
   try {
-    return read(src, x, y)
+    return read(src, x, y, values)
   } catch {
     return null
+  }
+}
+// the letters of a formula that need a value, in their order: v_0 + a t -> ['v_0', 'a']
+export function lettersOf(src, x = 'x', y = 'y') {
+  const text = String(src ?? '')
+  const m = text.match(LHS)
+  try {
+    return [...new Set(tokens(m ? text.slice(m[0].length) : text, lettersFor(x, y), () => true).filter((q) => q.k === 'par').map((q) => q.v))]
+  } catch {
+    return []
   }
 }
 // the formula with its letter changed (the horizontal axis got another quantity); left alone when it can't be read
@@ -283,7 +335,7 @@ export function withLetter(src, from, to, y = 'y') {
   const body = text.slice(head.length)
   let toks
   try {
-    toks = tokens(body, lettersFor(from, y))
+    toks = tokens(body, lettersFor(from, y), () => true)
   } catch {
     return src
   }

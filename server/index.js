@@ -34,6 +34,7 @@ const titlesLib = import('../public/titles.js')
 const figureLib = import('../public/figure.js')
 const topicsLib = import('./topics.mjs')
 const leanLib = import('./leanflow.mjs')
+const calcLib = import('../public/calc.js')
 const typesetLib = import('../public/typeset.js')
 const typesetAi = import('./typeset.mjs')
 const { compileLatex, compiledJson, texAvailable, picturesFromJson } = require('./texcompile')
@@ -759,6 +760,7 @@ app.post('/api/tasks/:id/check', async (req, res) => {
     const fresh = readTask(req.params.id)
     const check = { at: new Date().toISOString(), items, results: out.results || [] }
     const target = part ? (fresh.parts || []).find((p) => p.id === part.id) : fresh
+    ;(await learningLib).settleHelp(fresh)
     if (target) target.lastCheck = check
     // Check steps before the first try is help, the check that Grade makes is not
     if (req.body.auto !== true) (await learningLib).markHelp(fresh, 'steps', check.at)
@@ -766,6 +768,17 @@ app.post('/api/tasks/:id/check', async (req, res) => {
     res.json(check)
   } catch (e) {
     res.status(500).json({ error: String(e.message || e) })
+  }
+})
+
+// the calculator in an answer (public/calcui.js): the browser's own route here, and the container's for the Worker
+app.post(['/api/calc', '/internal/calc'], async (req, res) => {
+  try {
+    const out = await checker.calc((await calcLib).cleanWork(req.body), whoOf(req))
+    if (out.error) throw new Error('This could not be worked out.')
+    res.json({ results: out.results || [] })
+  } catch (e) {
+    res.status(e.status || 500).json({ error: String(e.message || e) })
   }
 })
 

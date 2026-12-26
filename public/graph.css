@@ -1,87 +1,153 @@
-/* The graph builder (public/graphui.js): what is drawn on the left, the paper on the right. The overlay behind it is
-   the figure editor's (figure.css). */
-.gr-dialog { display: grid; grid-template-rows: auto 1fr; width: min(1240px, 100%); height: min(800px, 100%); background: var(--panel); color: var(--ink); border-radius: var(--r-pop); box-shadow: 0 18px 60px var(--shadow); overflow: hidden; }
-.gr-head { display: flex; align-items: center; gap: 8px; padding: 12px 16px 12px 24px; }
-.gr-head h2 { margin: 0; font-size: 16px; font-weight: var(--fw-head); }
-.gr-head .grow { flex: 1; }
-.gr-body { display: grid; grid-template-columns: 336px 1fr; min-height: 0; }
-.gr-panel { overflow: auto; padding: 4px 24px 24px; overscroll-behavior: contain; }
-.gr-panel section + section { margin-top: 24px; }
-.gr-panel h3 { margin: 0 0 8px; font-size: 13px; font-weight: var(--fw-head); }
-.gr-panel h4 { grid-column: 1 / -1; margin: 0; font-size: 12.5px; font-weight: 500; color: var(--muted); }
-.gr-panel input:not([type='checkbox']) { width: 100%; min-width: 0; height: 32px; padding: 0 8px; border: 0; border-radius: var(--r-ctl); background: var(--hover); color: var(--ink); font: inherit; font-size: 14px; }
-.gr-panel input::placeholder { color: var(--muted); opacity: 0.75; }
-.gr-panel input:focus-visible { outline: none; box-shadow: var(--ring); }
-.gr-panel input[aria-invalid] { background: var(--err-soft); }
+/* The graph builder (public/graphui.js): the paper fills the window, the controls float over it, a second picture
+   slides open below. The overlay behind it is the figure editor's (figure.css). */
+.gr-modal {
+  --gr-white: #ffffff; --gr-g1: #eef1f4; --gr-g2: #d9dfe5; --gr-axis: #2a3036; --gr-num: #5b6168; --gr-ink: #1d2126; --gr-lead: #0b5f9e;
+  --gr-glass: rgb(255 255 255 / 0.9); --gr-field: #f1f3f2; --gr-sh: 0 1px 2px rgb(30 45 60 / 0.08), 0 10px 30px -10px rgb(30 45 60 / 0.22);
+}
+/* the paper is dark while one works in the dark theme; the picture in the answer stays white */
+:root[data-theme='dark'] .gr-modal {
+  --gr-white: #16191d; --gr-g1: #1f2429; --gr-g2: #2d343b; --gr-axis: #c9ced4; --gr-num: #9ba3ab; --gr-ink: #e7e9ec; --gr-lead: #7dbdf0;
+  --gr-glass: rgb(32 36 42 / 0.92); --gr-field: #2a2f35; --gr-sh: 0 1px 2px rgb(0 0 0 / 0.3), 0 12px 32px -10px rgb(0 0 0 / 0.6);
+  --gr-c0: #7fb0ff; --gr-c1: #f789b1; --gr-c2: #6dd18f; --gr-c3: #b79bf5; --gr-c4: #ffa26b; --gr-c5: #5fd0d8;
+}
+.gr-dialog { position: relative; display: grid; grid-template-rows: minmax(0, 1fr) 0fr; width: 100%; height: 100%; overflow: hidden; border-radius: var(--r-pop); background: var(--gr-white); color: var(--ink); box-shadow: 0 30px 80px -20px var(--shadow); transform-origin: 0 0; transition: grid-template-rows 0.42s var(--ease); }
+.gr-dialog.two { grid-template-rows: minmax(0, 1fr) 0.62fr; }
+.gr-modal svg[viewBox='0 0 16 16'] { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.gr-u { margin-left: 0.3em; }
 
-.gr-curve { display: grid; grid-template-columns: 12px 1fr 28px; align-items: center; gap: 0 8px; }
-.gr-curve + .gr-curve { margin-top: 12px; }
-.gr-dot { width: 10px; height: 10px; border-radius: 50%; corner-shape: round; background: var(--c); }
-.gr-curve.empty .gr-dot { opacity: 0.35; }
-.gr-panel .gr-curve .gr-f { height: 36px; font-size: 15px; }
-.gr-read, .gr-span { grid-column: 2 / 3; }
-.gr-read { font-size: 15px; line-height: 1.5; }
-.gr-tex:not(:empty) { display: block; padding: 6px 8px 0; overflow-x: auto; }
-.gr-err:not(:empty) { display: block; padding: 6px 8px 0; font-size: 12.5px; color: var(--err); }
-.gr-span { display: flex; align-items: center; gap: 6px; padding: 6px 0 0 8px; font-size: 12.5px; color: var(--muted); }
-.gr-curve.empty .gr-span { display: none; }
-.gr-panel .gr-span input { width: 56px; height: 26px; font-size: 13px; }
+.gr-stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+.gr-paper { position: absolute; inset: 0; touch-action: none; user-select: none; -webkit-user-select: none; cursor: crosshair; outline: none; }
+.gr-paper canvas { display: block; width: 100%; height: 100%; }
+.gr-axl { position: absolute; left: 0; top: 0; min-height: 32px; padding: 2px 10px; border: 0; border-radius: var(--r-ctl); background: color-mix(in srgb, var(--gr-white) 84%, transparent); color: var(--gr-ink); font: inherit; font-size: 16px; white-space: nowrap; cursor: pointer; }
+.gr-axl .gr-u { font-size: 14px; }
+.gr-axl[aria-expanded='true'] { background: var(--accent-soft); color: var(--accent-text); }
+.gr-tip { position: absolute; left: 0; top: 0; display: flex; gap: 14px; padding: 7px 12px; border-radius: var(--r-ctl); background: var(--gr-glass); box-shadow: var(--gr-sh); color: var(--gr-ink); font-size: 14.5px; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity 0.14s var(--ease); }
+.gr-tip.on { opacity: 1; }
+.gr-sl { color: var(--muted); }
 
-.gr-pt { display: grid; grid-template-columns: auto 1fr auto 1fr auto 72px 28px; align-items: center; gap: 4px; padding: 3px 0 3px 4px; color: var(--muted); }
-.gr-pt.on > span { color: var(--accent-text); font-weight: 700; }
-.gr-panel .gr-pt .gr-name { margin-left: 4px; width: 68px; }
-.gr-x, .gr-zoom button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--muted); cursor: pointer; }
-.gr-modal svg[viewBox='0 0 16 16'] { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
-.gr-add { display: inline-flex; align-items: center; gap: 6px; height: 32px; margin: 6px 0 0 12px; padding: 0 10px 0 6px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--accent-text); font: inherit; font-size: 13.5px; cursor: pointer; }
-.gr-add[hidden] { display: none; }
-.gr-through:not(:empty) { margin-top: 12px; }
-.gr-l { display: block; margin-bottom: 6px; font-size: 12.5px; color: var(--muted); }
-.gr-seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; padding: 3px; border-radius: var(--r-ctl); background: var(--track); }
-.gr-seg button { height: 28px; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink-2); font: inherit; font-size: 13px; cursor: pointer; }
-.gr-seg button[aria-pressed='true'] { background: var(--panel); color: var(--ink); box-shadow: var(--sh-1); }
-.gr-check { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13.5px; color: var(--ink-2); cursor: pointer; }
-.gr-check input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent-fill); }
-.gr-axis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px 8px; }
-.gr-axis + .gr-axis { margin-top: 16px; }
-.gr-axis label { grid-column: span 2; }
-.gr-axis h4 + label, .gr-axis h4 + label + label { grid-column: span 3; }
-.gr-axis label > span { display: block; margin-bottom: 3px; font-size: 12px; color: var(--muted); }
-:is(.gr-x, .gr-add, .gr-seg button, .gr-zoom button):focus-visible { outline: none; box-shadow: var(--ring); }
-
-.gr-stage { position: relative; display: grid; grid-template-rows: 1fr auto; min-width: 0; min-height: 0; padding: 4px 16px 0 0; }
-/* the paper stays white in the dark theme too: it is what the answer gets */
-.gr-paper { min-height: 0; border-radius: var(--r-card); background: #fff; overflow: hidden; touch-action: none; user-select: none; cursor: crosshair; outline: none; }
-.gr-paper:focus-visible { box-shadow: var(--ring); }
-.gr-paper.panning { cursor: grabbing; }
-.gr-paper svg { display: block; width: 100%; height: 100%; }
-.gr-paper circle[data-pt] { cursor: grab; }
-.gr-ring { fill: none; stroke: #0b5f9e; stroke-width: 1.6; pointer-events: none; }
-.gr-ghost { fill: #0b5f9e; opacity: 0.45; pointer-events: none; }
-.gr-at { font: 10.5px system-ui, sans-serif; fill: #0b5f9e; stroke: #fff; stroke-width: 3; paint-order: stroke; pointer-events: none; }
-.gr-zoom { position: absolute; right: 28px; top: 16px; display: flex; gap: 2px; padding: 3px; border-radius: var(--r-ctl); background: rgb(255 255 255 / 0.9); box-shadow: var(--sh-2); }
-.gr-zoom button { color: #3c4248; }
-.gr-hint { margin: 0; padding: 10px 4px 14px; min-height: 42px; font-size: 12.5px; color: var(--muted); }
+.gr-bar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 2px; max-width: calc(100% - 28px); padding: 5px; overflow-x: auto; scrollbar-width: none; border-radius: var(--r-card); background: var(--gr-glass); box-shadow: var(--gr-sh); }
+.gr-bar button { display: inline-flex; flex: none; align-items: center; gap: 7px; min-height: 38px; padding: 0 12px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--ink-2); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; transition: background-color 0.16s var(--ease), color 0.16s var(--ease); }
+.gr-bar button[aria-label] { padding: 0 11px; }
+.gr-bar button[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-text); }
+.gr-bar button:disabled { opacity: 0.4; cursor: default; }
+.gr-bar i { flex: none; width: 1px; height: 20px; margin: 0 5px; background: var(--gr-g2); }
+.gr-hint { position: absolute; left: 334px; right: 260px; top: 20px; width: fit-content; max-width: 520px; margin: 0 0 0 auto; pointer-events: none; padding: 6px 12px; border-radius: var(--r-ctl); background: var(--gr-glass); box-shadow: var(--gr-sh); color: var(--muted); font-size: 13px; line-height: 1.4; opacity: 0; transform: translateY(4px); transition: opacity 0.3s var(--ease), transform 0.3s var(--ease); }
+/* the task button (public/taskpin.js) stands in the head too */
+:where(.gr-dialog:has(.tp-show)) .gr-hint { right: 385px; }
+.gr-hint.on { opacity: 1; transform: none; }
 .gr-hint.bad { color: var(--err); }
+
+/* top right: what closes the window. The other threads' buttons stand beside the spacer. */
+.gr-head { position: absolute; z-index: 3; right: 14px; top: 14px; display: flex; align-items: center; gap: 6px; }
+.gr-head h2 { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.gr-head .btn { min-height: 38px; padding: 0 14px; font-size: 13.5px; font-weight: 600; }
+.gr-head .btn:not(.primary) { background: var(--gr-glass); box-shadow: var(--gr-sh); color: var(--ink-2); }
+
+/* the panel over the paper: functions, letters, points */
+.gr-side { position: absolute; z-index: 2; left: 14px; top: 14px; width: 306px; max-height: calc(100% - 28px); padding: 8px; overflow: auto; overscroll-behavior: contain; border-radius: var(--r-card); background: var(--gr-glass); box-shadow: var(--gr-sh); }
+.gr-side input:not([type='checkbox'], [type='range']), .gr-ask input:not([type='checkbox']) { width: 100%; min-width: 0; height: 32px; padding: 0 8px; border: 0; border-radius: var(--r-ctl); background: var(--gr-field); color: var(--ink); font: inherit; font-size: 14px; }
+.gr-side input::placeholder, .gr-ask input::placeholder { color: var(--muted); opacity: 0.8; }
+.gr-side input:not([type='range']):focus-visible, .gr-ask input:focus-visible { outline: none; box-shadow: var(--ring); }
+.gr-side input[aria-invalid], .gr-ask input[aria-invalid] { background: var(--err-soft); }
+
+.gr-curve { --c: var(--ink); display: grid; grid-template-columns: 34px minmax(0, 1fr) 32px; align-items: center; }
+.gr-dot { display: grid; place-items: center; width: 34px; height: 44px; padding: 0; border: 0; border-radius: var(--r-ctl); background: transparent; cursor: pointer; }
+.gr-dot::before { content: ''; width: 12px; height: 12px; border-radius: 50%; corner-shape: round; background: var(--c); transition: transform 0.25s var(--ease), opacity 0.2s; }
+:root[data-theme='dark'] .gr-dot::before { background: var(--c-night); }
+.gr-curve.blank .gr-dot::before { opacity: 0.4; }
+.gr-curve.off .gr-dot::before { transform: scale(0.55); opacity: 0.5; }
+.gr-curve.off .gr-line { opacity: 0.5; }
+.gr-line { position: relative; }
+.gr-side .gr-line .gr-f { height: 40px; font-size: 16px; }
+/* at rest the formula is typeset; the field under it opens where it is pressed */
+.gr-tex { position: absolute; inset: 0; display: flex; align-items: center; padding: 0 8px; overflow: hidden; font-size: 17px; white-space: nowrap; pointer-events: none; opacity: 0; }
+.gr-curve:not(.blank, .bad, :focus-within) .gr-f { color: transparent; background: transparent; }
+.gr-curve:not(.blank, .bad, :focus-within) .gr-tex { opacity: 1; }
+.gr-curve:focus-within .gr-tex:not(:empty) { position: static; min-height: 34px; opacity: 1; }
+.gr-curve.bad .gr-tex { display: none; }
+.gr-err { grid-column: 2 / 4; padding: 5px 8px 4px; font-size: 12.5px; line-height: 1.35; color: var(--err); }
+.gr-err:empty { display: none; }
+.gr-curve:focus-within .gr-err { animation: gr-late 0.9s both; }
+@keyframes gr-late { 0%, 75% { opacity: 0; } }
+.gr-span { grid-column: 2 / 4; display: none; align-items: center; gap: 6px; padding: 4px 0 6px 8px; font-size: 12.5px; color: var(--muted); }
+.gr-curve:is(.cut, :focus-within):not(.blank) .gr-span { display: flex; }
+.gr-side .gr-span input { width: 58px; height: 28px; font-size: 13px; }
+.gr-x { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--muted); opacity: 0.7; cursor: pointer; }
+
+.gr-letters:not(:empty) { --bg: var(--gr-field); display: grid; gap: 2px; margin: 6px 0; padding: 6px 4px 6px 10px; border-radius: var(--r-ctl); background: var(--gr-field); }
+.gr-letter { display: grid; grid-template-columns: 104px minmax(0, 1fr) 32px; align-items: center; gap: 4px; }
+.gr-letter label { display: flex; align-items: center; gap: 4px; }
+.gr-n { flex: none; font-size: 16px; }
+.gr-side .gr-letter label input { height: 30px; padding: 0 6px; background: transparent; font-size: 15px; }
+.gr-letter .gr-x[aria-pressed='true'] { color: var(--accent-text); opacity: 1; }
+.gr-letter .gr-x svg { width: 14px; height: 14px; }
+.gr-area:not(:empty) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; font-size: 13px; color: var(--muted); }
+.gr-side .gr-area input { width: 52px; height: 28px; font-size: 13px; }
+.gr-size { font-weight: 400; font-size: 15px; color: var(--ink); }
+
+.gr-pts:not(:empty) { max-height: 232px; margin-top: 6px; overflow: auto; overscroll-behavior: contain; }
+.gr-pt { display: grid; grid-template-columns: 8px 1fr 6px 1fr 8px 58px 32px; align-items: center; gap: 3px; padding: 2px 0 2px 8px; font-size: 14px; color: var(--muted); }
+.gr-pt.on > span { color: var(--accent-text); font-weight: 700; }
+.gr-through:not(:empty) { padding: 8px; }
+.gr-fit { padding-top: 10px; font-size: 16px; }
+.gr-fit .gr-u { margin-left: 14px; font-size: 13px; color: var(--muted); }
+.gr-seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; padding: 3px; border-radius: var(--r-ctl); background: var(--track); }
+.gr-seg[hidden] { display: none; }
+.gr-seg button { min-height: 30px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink-2); font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer; transition: background-color 0.2s var(--ease); }
+.gr-seg button[aria-pressed='true'] { background: var(--panel); color: var(--ink); box-shadow: var(--sh-1); }
+.gr-check { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13.5px; color: var(--ink-2); cursor: pointer; }
+.gr-check input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent-fill); }
+.gr-adds { display: flex; gap: 2px; }
+.gr-add { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; padding: 0 12px 0 9px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--accent-text); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.gr-add[hidden] { display: none; }
+
+/* an axis: its quantity, unit and scale */
+.gr-ask { position: absolute; z-index: 4; display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px 8px; width: 282px; padding: 14px; border-radius: var(--r-card); background: var(--panel); box-shadow: var(--sh-pop); animation: gr-pop 0.2s var(--ease); }
+@keyframes gr-pop { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
+.gr-ask label:not(.gr-check) { grid-column: span 2; font-size: 12px; color: var(--muted); }
+.gr-ask label:nth-child(-n + 2) { grid-column: span 3; }
+.gr-ask label > span { display: block; margin-bottom: 3px; }
+.gr-ask .gr-check { grid-column: 1 / -1; margin: 0; }
+.gr-ask .gr-check span { margin: 0; }
+
+/* the second picture */
+.gr-more { position: relative; min-height: 0; overflow: hidden; background: var(--bg); }
+.gr-more canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.gr-cap { position: absolute; left: 334px; right: 14px; bottom: 12px; display: flex; align-items: end; justify-content: space-between; gap: 12px; pointer-events: none; }
+.gr-cap > * { pointer-events: auto; }
+.gr-say { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0; padding: 7px 12px; border-radius: var(--r-ctl); background: var(--gr-glass); font-size: 14px; line-height: 1.45; }
+.gr-q { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gr-cap .gr-seg { flex: none; }
+
+:is(.gr-x, .gr-add, .gr-dot, .gr-axl, .gr-seg button, .gr-bar button):focus-visible { outline: none; box-shadow: var(--ring); }
+.gr-bar button:focus-visible { box-shadow: inset var(--ring); }
 @media (hover: hover) {
-  .gr-x:hover { background: var(--hover); color: var(--ink); }
+  .gr-x:hover { background: var(--hover); color: var(--ink); opacity: 1; }
+  .gr-dot:hover, .gr-axl:not([aria-expanded='true']):hover, .gr-bar button:not(:disabled, [aria-pressed='true']):hover { background: var(--hover); }
   .gr-add:hover { background: var(--accent-soft); }
-  .gr-zoom button:hover { background: #f0f0ec; }
   .gr-seg button:hover { color: var(--ink); }
+  .gr-curve:not(.blank, .bad, :focus-within) .gr-f:hover { background: var(--gr-field); }
 }
 
-@media (max-width: 860px) {
+@media (max-width: 1080px) { .gr-hint:not(.bad) { display: none; } }
+
+/* a phone: the paper on top, the panel below it */
+@media (max-width: 760px) {
   .gr-modal { padding: 0; }
-  .gr-dialog { width: 100%; height: 100%; border-radius: 0; }
-  .gr-head { padding: 8px 12px 8px 16px; }
-  .gr-body { grid-template-columns: 1fr; grid-template-rows: minmax(200px, 42%) 1fr; }
-  .gr-stage { order: -1; padding: 0 8px; }
-  .gr-zoom { right: 16px; top: 8px; }
-  .gr-hint { min-height: 0; padding: 6px 8px; }
-  .gr-panel { padding: 8px 16px 32px; }
-  .gr-panel input:not([type='checkbox']) { height: 40px; font-size: 16px; }
-  .gr-panel .gr-span input { height: 34px; font-size: 16px; }
-  .gr-x, .gr-zoom button { width: 36px; height: 36px; }
-  .gr-curve { grid-template-columns: 12px 1fr 36px; }
-  .gr-pt { grid-template-columns: auto 1fr auto 1fr auto 72px 36px; }
-  .gr-seg button { height: 36px; }
+  .gr-dialog { grid-template-rows: minmax(0, 1fr) 0fr auto; border-radius: 0; }
+  .gr-dialog.two { grid-template-rows: minmax(0, 1fr) 0.8fr auto; }
+  .gr-side { position: relative; left: 0; top: 0; grid-row: 3; width: 100%; max-height: 40vh; padding-bottom: calc(8px + env(safe-area-inset-bottom)); border-radius: var(--r-card) var(--r-card) 0 0; background: var(--panel); }
+  .gr-side input:not([type='checkbox'], [type='range']), .gr-ask input:not([type='checkbox']) { height: 40px; font-size: 16px; }
+  .gr-side :is(.gr-span, .gr-area) input { height: 36px; font-size: 16px; }
+  .gr-head { right: 8px; top: 8px; }
+  .gr-hint { left: 8px; right: 8px; top: 60px; }
+  .gr-bar { bottom: 8px; max-width: calc(100% - 16px); }
+  .gr-bar button { min-height: 44px; }
+  .gr-x { width: 40px; height: 40px; }
+  .gr-curve { grid-template-columns: 34px minmax(0, 1fr) 40px; }
+  .gr-letter { grid-template-columns: 116px minmax(0, 1fr) 40px; }
+  .gr-pt { grid-template-columns: 8px 1fr 6px 1fr 8px 74px 40px; }
+  .gr-seg button, .gr-add { min-height: 40px; }
+  .gr-cap { left: 8px; right: 8px; bottom: 8px; flex-direction: column; align-items: start; gap: 6px; }
 }
+@media (prefers-reduced-motion: reduce) { .gr-dialog, .gr-hint, .gr-tip { transition: none; } .gr-ask { animation: none; } }

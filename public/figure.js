@@ -9,16 +9,17 @@
 // Coordinates are grid units with y up (one unit = 24 px when drawn); directions are degrees counter-clockwise from
 // the right: 0 right, 90 up, 180 left, 270 down. Plain JavaScript, no DOM.
 
-import { tryRead, trace, varOf, MAX_FORMULA } from './realfn.js'
+import { tryRead, trace, varOf, lettersOf, isParam, MAX_FORMULA } from './realfn.js'
 
 export const UNIT = 24
 const PAD = 14
 export const MAX_JSON = 6000
+export const MAX_LETTERS = 8
 export const MAX_ITEMS = 160
 export const TOLERANCE = 10 // degrees: a direction further off than this is wrong
 export const COMPONENTS = ['battery', 'source', 'resistor', 'lamp', 'capacitor', 'diode', 'switch', 'ammeter', 'voltmeter']
 export const COMPONENT_NAME = { battery: 'battery', source: 'voltage source', resistor: 'resistor', lamp: 'lamp', capacitor: 'capacitor', diode: 'diode', switch: 'switch', ammeter: 'ammeter', voltmeter: 'voltmeter' }
-const TYPES = ['body', 'point', 'arrow', 'line', 'incline', 'angle', 'axes', 'data', 'fit', 'curve', 'circle', 'arc', 'text', 'comp', 'wire', 'ray', 'mirror', 'interface', 'lens', 'wave']
+const TYPES = ['body', 'point', 'arrow', 'line', 'incline', 'angle', 'axes', 'data', 'fit', 'curve', 'area', 'circle', 'arc', 'text', 'comp', 'wire', 'ray', 'mirror', 'interface', 'lens', 'wave']
 const ARROW_KINDS = ['force', 'velocity', 'acceleration', 'other']
 
 // ---------------------------------------------------------------- numbers and angles
@@ -136,19 +137,38 @@ export function clean(input) {
             const n = (it[hi] - it[lo]) / s
             if (s > 0 && n >= 1 && n <= 50) it[step] = p6(s)
           }
+          // the letters of the formulas: [letter, its value, and from where to where its slider goes]
+          const seen = new Set()
+          const p = (Array.isArray(raw.p) ? raw.p : []).slice(0, MAX_LETTERS).filter((q) => isParam(String(q?.[0])) && !seen.has(q[0]) && seen.add(q[0]) && q.slice(1, 4).length === 3 && q.slice(1, 4).every((v) => Number.isFinite(v) && Math.abs(v) <= 1e9) && q[3] > q[2])
+          if (p.length) it.p = p.map((q) => [q[0], p6(q[1]), p6(q[2]), p6(q[3])])
         }
         break
       case 'data':
         it.axes = str(raw.axes, 12)
         it.pts = (Array.isArray(raw.pts) ? raw.pts : []).slice(0, 60).map((p) => [Number(p?.[0]), Number(p?.[1]), str(p?.[2], 12)]).filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1])).map(([a, b, name]) => [p6(a), p6(b), ...(name ? [name] : [])])
+        // "2,50" stays as it was typed: its last zero is a measured one
+        it.pts.forEach((p) => {
+          const typed = raw.pts.find((q) => q?.[0] === p[0] && q?.[1] === p[1] && (str(q?.[2], 12) || '') === (p[2] || ''))?.slice(3, 5).map((t, i) => (typedAs(t, p[i]) ? String(t) : ''))
+          if (typed?.some(Boolean)) p.push(...(p[2] ? [] : ['']), ...(typed[1] ? [typed[0], typed[1]] : [typed[0]]))
+        })
         if (raw.join) it.join = true
+        if (raw.names) it.names = true
         break
       case 'curve':
         // a function's graph: its formula as it was typed, over the whole axis or from one value to another
         it.axes = str(raw.axes, 12)
         it.f = str(raw.f, MAX_FORMULA)
         if (!it.f) continue
+        if (raw.off) it.off = true
+        if (Number.isInteger(raw.c) && raw.c >= 0 && raw.c < CURVE_COLORS.length) it.c = raw.c
         for (const k of ['from', 'to']) if (raw[k] != null && raw[k] !== '' && Number.isFinite(Number(raw[k]))) it[k] = p6(raw[k])
+        break
+      case 'area':
+        // between a curve and the horizontal axis
+        it.axes = str(raw.axes, 12)
+        it.curve = str(raw.curve, 12)
+        for (const k of ['from', 'to']) it[k] = Number.isFinite(Number(raw[k])) ? p6(raw[k]) : 0
+        if (!(it.to > it.from)) continue
         break
       case 'fit':
         it.axes = str(raw.axes, 12)
@@ -187,7 +207,7 @@ export function clean(input) {
         Object.assign(it, { x: X('x'), y: X('y'), len: num(raw.len, 1, 60, 10), amp: num(raw.amp, 0.1, 10, 1), lambda: num(raw.lambda, 0.3, 60, 4) })
         break
     }
-    if (label && !['text', 'data', 'fit', 'curve', 'wire'].includes(raw.t)) it.label = label
+    if (label && !['text', 'data', 'fit', 'curve', 'area', 'wire'].includes(raw.t)) it.label = label
     out.items.push(it)
   }
   // links that point nowhere are dropped (an arrow then starts where it is drawn)
@@ -195,7 +215,8 @@ export function clean(input) {
   for (const it of out.items) {
     if (it.t === 'arrow' && it.from && !['body', 'point'].includes(byId.get(it.from)?.t)) delete it.from
   }
-  out.items = out.items.filter((it) => !['data', 'fit', 'curve'].includes(it.t) || byId.get(it.axes)?.t === 'axes')
+  out.items = out.items.filter((it) => !['data', 'fit', 'curve', 'area'].includes(it.t) || byId.get(it.axes)?.t === 'axes')
+  out.items = out.items.filter((it) => it.t !== 'area' || (byId.get(it.curve)?.t === 'curve' && byId.get(it.curve).axes === it.axes))
   if (!out.items.length) return null
   return out
 }
@@ -303,22 +324,76 @@ export function multiples(lo, hi, step) {
   return out
 }
 const SUP = '⁰¹²³⁴⁵⁶⁷⁸⁹'
-// a number as an axis writes it: −2.5, 40000, 2·10⁻⁵
+// a number as an axis writes it, with a decimal comma as everywhere in Desq: −2,5, 40000, 2·10⁻⁵
 export function tickText(v) {
   const a = Math.abs(v)
   if (a && (a >= 1e6 || a < 1e-3)) {
     const [m, e] = p6(a).toExponential().split('e')
-    return `${v < 0 ? '−' : ''}${m}·10${e[0] === '-' ? '⁻' : ''}${[...e.slice(1)].map((d) => SUP[d]).join('')}`
+    return `${v < 0 ? '−' : ''}${m.replace('.', ',')}·10${e[0] === '-' ? '⁻' : ''}${[...e.slice(1)].map((d) => SUP[d]).join('')}`
   }
-  return `${v < 0 ? '−' : ''}${p6(a)}`
+  return `${v < 0 ? '−' : ''}${String(p6(a)).replace('.', ',')}`
+}
+// what a point is called when names are shown: its own name, or the next small letter that no point has
+export function namesOf(pts) {
+  const taken = new Set(pts.map((p) => p[2]).filter(Boolean))
+  let n = 0
+  return pts.map((p) => {
+    if (p[2]) return p[2]
+    for (;;) {
+      const name = 'abcdefghijklmnopqrstuvwxyz'[n % 26] + (n >= 26 ? `_${Math.floor(n / 26)}` : '')
+      n++
+      if (!taken.has(name)) return name
+    }
+  })
+}
+// a coordinate that was typed with zeros at its end ("2,50") still reads so, as long as the point stands there
+const typedAs = (t, v) => /^[-−]?\d{1,9},\d{0,8}0$/.test(String(t ?? '')) && Number(String(t).replace('−', '-').replace(',', '.')) === v
+const typedOr = (p, i) => (typedAs(p[3 + i], p[i]) ? p[3 + i] : String(p[i]))
+export const coordText = (p, i) => (typedAs(p[3 + i], p[i]) ? p[3 + i].replace('-', '−') : tickText(p[i]))
+export const coordsText = (p) => `(${coordText(p, 0)}; ${coordText(p, 1)})`
+// Where the texts beside the points go: right above, or the first corner where a text covers no other text, point or
+// line and stays inside the frame. pts: [x, y, width] in pixels, lines: functions x -> y, box: [left, top, right, bottom]
+export function placeTexts(pts, high, gap, lines, [l, t, r, b]) {
+  const put = []
+  const hit = (p, q) => p[0] < q[2] && p[2] > q[0] && p[1] < q[3] && p[3] > q[1]
+  return pts.map(([x, y, w], k) => {
+    let best = null
+    const near = gap * 0.75
+    const spots = [[near, -gap - high / 2], [-near - w, -gap - high / 2], [near, gap + high / 2], [-near - w, gap + high / 2], [gap * 1.3, 0], [-gap * 1.3 - w, 0], [-w / 2, -gap * 1.3 - high / 2], [-w / 2, gap * 1.3 + high / 2]]
+    spots.forEach(([dx, dy], i) => {
+      const q = [x + dx, y + dy - high / 2, x + dx + w, y + dy + high / 2]
+      let bad = i * 0.1
+      if (q[0] < l || q[1] < t || q[2] > r || q[3] > b) bad += 40
+      for (const o of put) if (hit(q, o)) bad += 20
+      pts.forEach((o, j) => j !== k && hit(q, [o[0] - 5, o[1] - 5, o[0] + 5, o[1] + 5]) && (bad += 8))
+      for (const line of lines) {
+        const side = [0, 0.25, 0.5, 0.75, 1].map((m) => line(q[0] + m * w)).filter(Number.isFinite).map((v) => (v < q[1] - 1 ? -1 : v > q[3] + 1 ? 1 : 0))
+        if (side.some((v, m) => !v || (m && v !== side[m - 1]))) bad += 4
+      }
+      if (!best || bad < best.bad) best = { bad, q }
+    })
+    put.push(best.q)
+    return [best.q[0], (best.q[1] + best.q[3]) / 2]
+  })
+}
+// the straight lines through points in their order from the left, as a function
+export const joined = (pts) => {
+  const q = [...pts].sort((a, b) => a[0] - b[0])
+  return (x) => {
+    const k = q.findIndex((p) => p[0] >= x)
+    if (k < 0 || (!k && q[0][0] > x)) return NaN
+    if (!k) return q[0][1]
+    return q[k - 1][1] + ((q[k][1] - q[k - 1][1]) * (x - q[k - 1][0])) / (q[k][0] - q[k - 1][0] || 1)
+  }
 }
 // the function a curve shows, read against its axes; null when its formula can't be read
-export const curveOf = (c, a) => tryRead(c.f, varLetter(a), a.yl)
+export const curveOf = (c, a) => tryRead(c.f, varLetter(a), a.yl, a.p && Object.fromEntries(a.p))
 const varLetter = (a) => varOf(a.xl)
 // the colours of a graph's functions, in their order (what goes through its points is ink)
 export const CURVE_COLORS = ['#2f6bd8', '#c42671', '#1c8248', '#7a4fd0', '#d4621c', '#0c8494']
+const colorOf = (it, f) => CURVE_COLORS[it.c ?? f.items.filter((i) => i.t === 'curve').indexOf(it) % CURVE_COLORS.length]
 // a graph the graph builder can open: one pair of graph-paper axes and only what belongs to them
-export const isGraph = (f) => Boolean(f?.items?.length) && f.items.filter((i) => i.t === 'axes').length === 1 && f.items.every((i) => (i.t === 'axes' ? i.graph : ['data', 'fit', 'curve'].includes(i.t))) && f.items.filter((i) => i.t === 'data').length <= 1
+export const isGraph = (f) => Boolean(f?.items?.length) && f.items.filter((i) => i.t === 'axes').length === 1 && f.items.every((i) => (i.t === 'axes' ? i.graph : ['data', 'fit', 'curve', 'area'].includes(i.t))) && ['data', 'area'].every((t) => f.items.filter((i) => i.t === t).length <= 1)
 // a curve that is a straight line: { slope, intercept }, else null
 function lineOfCurve(c, a) {
   const r = curveOf(c, a)
@@ -332,7 +407,30 @@ function lineOfCurve(c, a) {
   for (const t of [0.17, 0.39, 0.5, 0.71, 0.93]) if (!(Math.abs(r.at(lo + (hi - lo) * t) - (p + (q - p) * t)) <= 1e-6 * size)) return null
   return { slope: p6(slope), intercept: p6(p - slope * lo) }
 }
-const slopeUnit = (a) => (a.yu && a.xu ? `${a.yu}/${a.xu}` : a.yu || (a.xu ? `1/${a.xu}` : ''))
+// the units of a slope and of an area under a graph
+const PER = { 'm/s|s': 'm/s²', 'km/h|h': 'km/h²' }
+const TIMES = { 'm/s|s': 'm', 'm/s²|s': 'm/s', 'km/h|h': 'km', 'N|m': 'J', 'W|s': 'J', 'kW|h': 'kWh', 'A|s': 'C', 'V|A': 'W', 'Pa|m³': 'J', 'C|V': 'J', 'V|C': 'J' }
+export const slopeUnit = (a) => (a.yu && a.xu ? PER[`${a.yu}|${a.xu}`] || `${a.yu}/${a.xu}` : a.yu || (a.xu ? `1/${a.xu}` : ''))
+export const areaUnit = (a) => (a.yu && a.xu ? TIMES[`${a.yu}|${a.xu}`] || `${a.yu}·${a.xu}` : a.yu || a.xu || '')
+// the integral of f from a to b (Simpson's rule), below the axis counted as negative; NaN when f has no value there
+export function integral(f, a, b, n = 400) {
+  const h = (b - a) / n
+  let s = 0
+  for (let i = 0; i <= n; i++) s += f(a + i * h) * (i === 0 || i === n ? 1 : i % 2 ? 4 : 2)
+  const v = (s * h) / 3
+  return Math.abs(v) < 1e-12 ? 0 : v
+}
+// an area item -> { r: its curve as a function, from, to, value }, cut where the curve begins and ends; or null
+export function areaOf(it, f) {
+  const byId = byIdOf(f)
+  const [c, a] = [byId.get(it.curve), byId.get(it.axes)]
+  const r = c && !c.off && a ? curveOf(c, a) : null
+  if (!r || r.vertical != null) return null
+  const [from, to] = [Math.max(it.from, c.from ?? -Infinity), Math.min(it.to, c.to ?? Infinity)]
+  const value = to > from ? integral(r.at, from, to) : NaN
+  return Number.isFinite(value) ? { r, c, a, from, to, value: Number(value.toPrecision(4)) } : null
+}
+const areaText = (v, a) => `${tickText(v)}${areaUnit(a) ? ' ' + areaUnit(a) : ''}`
 
 // ---------------------------------------------------------------- circuits
 // nodes: grid points joined by wires (a wire end touching another wire joins it); every component joins two nodes
@@ -472,12 +570,15 @@ export function describe(input) {
         lines.push(`axes: horizontal ${it.xl}${it.xu ? ` (${it.xu})` : ''} from ${fmt(it.xmin, 4)} to ${fmt(it.xmax, 4)}, vertical ${it.yl}${it.yu ? ` (${it.yu})` : ''} from ${fmt(it.ymin, 4)} to ${fmt(it.ymax, 4)}`)
         break
       case 'data':
-        lines.push(`data points on the (${byId.get(it.axes).xl}, ${byId.get(it.axes).yl}) axes: ${it.pts.map((p) => `${p[2] ? p[2] + ' ' : ''}(${p[0]}, ${p[1]})`).join(', ') || 'none'}${it.join ? '; joined from left to right with straight lines' : ''}`)
+        lines.push(`data points on the (${byId.get(it.axes).xl}, ${byId.get(it.axes).yl}) axes: ${it.pts.map((p, k, all) => `${it.names ? namesOf(all)[k] + ' ' : p[2] ? p[2] + ' ' : ''}(${typedOr(p, 0).replace(',', '.')}, ${typedOr(p, 1).replace(',', '.')})`).join(', ') || 'none'}${it.join ? '; joined from left to right with straight lines' : ''}`)
         break
       case 'curve': {
         const a = byId.get(it.axes)
+        if (it.off) break
         const r = curveOf(it, a)
         const v = varLetter(a)
+        const letters = a.p ? lettersOf(it.f, v, a.yl).map((k) => a.p.find((q) => q[0] === k)).filter(Boolean) : []
+        const withLetters = letters.length ? ` with ${letters.map((q) => `${q[0]} = ${q[1]}`).join(', ')}` : ''
         if (!r) lines.push(`graph of a formula that can't be read: "${it.f}"`)
         else if (r.vertical != null) lines.push(`vertical line ${v} = ${p6(r.vertical)}`)
         else {
@@ -486,8 +587,13 @@ export function describe(input) {
           const at = hi > lo ? Array.from({ length: n + 1 }, (_, k) => p6(lo + ((hi - lo) * k) / n)) : []
           const values = at.map((x) => [x, r.at(x)]).filter((p) => Number.isFinite(p[1]))
           const L = lineOfCurve(it, a)
-          lines.push(`graph of the function ${it.f.includes('=') ? it.f : `${a.yl} = ${it.f}`}, drawn from ${v} = ${p6(lo)} to ${v} = ${p6(hi)}${L ? `; a straight line with slope ${L.slope}${slopeUnit(a) ? ' ' + slopeUnit(a) : ''}` : ''}; passes through ${values.map((p) => `(${p[0]}, ${p6(p[1])})`).join(', ') || 'nothing here'}`)
+          lines.push(`graph of the function ${it.f.includes('=') ? it.f : `${a.yl} = ${it.f}`}${withLetters}, drawn from ${v} = ${p6(lo)} to ${v} = ${p6(hi)}${L ? `; a straight line with slope ${L.slope}${slopeUnit(a) ? ' ' + slopeUnit(a) : ''}` : ''}; passes through ${values.map((p) => `(${p[0]}, ${p6(p[1])})`).join(', ') || 'nothing here'}`)
         }
+        break
+      }
+      case 'area': {
+        const A = areaOf(it, f)
+        if (A) lines.push(`shaded area between the graph of ${A.c.f} and the horizontal axis from ${varLetter(A.a)} = ${p6(A.from)} to ${varLetter(A.a)} = ${p6(A.to)}: ${A.value}${areaUnit(A.a) ? ' ' + areaUnit(A.a) : ''}${A.value < 0 ? ' (below the axis counts as negative)' : ''}`)
         break
       }
       case 'fit': {
@@ -702,7 +808,7 @@ export function render(input, opts = {}) {
     return s
   }
   // draw order: surfaces and frames first, then bodies, then arrows and labels on top
-  const order = ['incline', 'line', 'interface', 'mirror', 'axes', 'wave', 'circle', 'arc', 'angle', 'wire', 'comp', 'lens', 'ray', 'curve', 'fit', 'data', 'body', 'point', 'arrow', 'text']
+  const order = ['incline', 'line', 'interface', 'mirror', 'axes', 'wave', 'circle', 'arc', 'angle', 'wire', 'comp', 'lens', 'ray', 'area', 'curve', 'fit', 'data', 'body', 'point', 'arrow', 'text']
   const items = [...f.items].sort((a, b) => order.indexOf(a.t) - order.indexOf(b.t))
   const nodeDots = new Set()
   if (f.items.some((i) => i.t === 'comp' || i.t === 'wire')) {
@@ -808,20 +914,64 @@ export function render(input, opts = {}) {
           const pts = [...it.pts].sort((p, q) => p[0] - q[0]).map(([dx, dy]) => toFig(a, dx, dy)).map(([fx, fy]) => [X(fx), Y(fy)])
           s += pts.slice(1).map((q, k) => clipped(pts[k], q, X(a.x), Y(a.y + a.h), X(a.x + a.w), Y(a.y))).filter(Boolean).map(([p, q]) => `<path d="M${fmt(p[0])} ${fmt(p[1])}L${fmt(q[0])} ${fmt(q[1])}" stroke="${INK}" stroke-width="1.6" stroke-linecap="round" fill="none"/>`).join('')
         }
+        // names with coordinates, a (2; 12), each where it covers nothing
+        const said = new Map()
+        if (it.names) {
+          const names = namesOf(it.pts)
+          const at = (v) => a.xmin + ((v - X(a.x)) / (X(a.x + a.w) - X(a.x))) * (a.xmax - a.xmin)
+          const py = (v) => Y(toFig(a, 0, v)[1])
+          const others = f.items.filter((i) => i.axes === it.axes)
+          const lines = others.filter((i) => i.t === 'curve' && !i.off).map((c) => [c, curveOf(c, a)]).filter(([, r]) => r && r.vertical == null).map(([c, r]) => (v) => {
+            const x = at(v)
+            return x < (c.from ?? -Infinity) || x > (c.to ?? Infinity) ? NaN : py(r.at(x))
+          })
+          const fit = others.find((i) => i.t === 'fit')
+          if (fit) lines.push((v) => py(fit.slope * at(v) + fit.intercept))
+          const seen = it.pts.map((p, k) => [p, k]).filter(([p]) => inside(p)).map(([p, k]) => {
+            const { main, sub } = labelParts(names[k])
+            const first = main.length * 7 + sub.length * 5 + 2
+            const [fx, fy] = toFig(a, p[0], p[1])
+            return { k, name: names[k], text: coordsText(p), first, x: X(fx), y: Y(fy), w: first + coordsText(p).length * 5.9 }
+          })
+          if (it.join) lines.push(joined(it.pts.map((p) => toFig(a, p[0], p[1])).map(([fx, fy]) => [X(fx), Y(fy)])))
+          placeTexts(seen.map((q) => [q.x, q.y, q.w]), 14, 8, lines, [X(a.x), Y(a.y + a.h), X(a.x + a.w) + 24, Y(a.y)]).forEach(([x, y], i) => said.set(seen[i].k, labelSvg(seen[i].name, x, y, { size: 14, anchor: 'start', halo: true }) + plainText(seen[i].text, x + seen[i].first, y, { size: 11.5, anchor: 'start', color: INK, halo: true })))
+        }
         s += it.pts.map((p, k) => {
           if (!inside(p)) return ''
           const [fx, fy] = toFig(a, p[0], p[1])
-          return `<circle${opts.ids ? ` data-pt="${k}"` : ''} cx="${fmt(X(fx))}" cy="${fmt(Y(fy))}" r="3.2" fill="${INK}"/>${p[2] ? labelSvg(p[2], X(fx) + 7, Y(fy) - 10, { size: 13, anchor: 'start', halo: true }) : ''}`
+          return `<circle${opts.ids ? ` data-pt="${k}"` : ''} cx="${fmt(X(fx))}" cy="${fmt(Y(fy))}" r="3.2" fill="${INK}"/>${it.names ? said.get(k) : p[2] ? labelSvg(p[2], X(fx) + 7, Y(fy) - 10, { size: 13, anchor: 'start', halo: true }) : ''}`
         }).join('')
+        g(it, s)
+        break
+      }
+      case 'area': {
+        const A = areaOf(it, f)
+        if (!A) break
+        const a = A.a
+        const color = colorOf(A.c, f)
+        const [lo, hi] = [Math.max(A.from, a.xmin), Math.min(A.to, a.xmax)]
+        if (!(hi > lo)) break
+        const px = (v) => X(a.x + ((v - a.xmin) / (a.xmax - a.xmin)) * a.w)
+        const py = (v) => Y(a.y + ((Math.max(a.ymin, Math.min(a.ymax, v)) - a.ymin) / (a.ymax - a.ymin)) * a.h)
+        const at = Array.from({ length: 121 }, (_, k) => lo + ((hi - lo) * k) / 120)
+        let s = `<path d="M${fmt(px(lo))} ${fmt(py(0))}${at.map((v) => `L${fmt(px(v), 1)} ${fmt(py(A.r.at(v)), 1)}`).join('')}L${fmt(px(hi))} ${fmt(py(0))}Z" fill="${color}" fill-opacity="0.14"/>`
+        for (const v of [lo, hi]) s += `<path d="M${fmt(px(v))} ${fmt(py(0))}V${fmt(py(A.r.at(v)))}" stroke="${color}" stroke-width="1" fill="none"/>`
+        // its size, in the tallest part of it, when it fits
+        const m = at.slice(20, 101).reduce((b, v) => (Math.abs(A.r.at(v)) > Math.abs(A.r.at(b)) * 1.05 ? v : b), (lo + hi) / 2)
+        const text = areaText(A.value, a)
+        if (Math.abs(py(A.r.at(m)) - py(0)) > 24 && px(hi) - px(lo) > text.length * 6.6 + 8) {
+          const half = text.length * 3.3 + 4
+          s += plainText(text, Math.max(px(lo) + half, Math.min(px(hi) - half, px(m))), (py(A.r.at(m)) + py(0)) / 2, { size: 12, color })
+        }
         g(it, s)
         break
       }
       case 'curve': {
         const a = byId.get(it.axes)
-        const r = curveOf(it, a)
+        const r = it.off ? null : curveOf(it, a)
         if (!r) break
         const curves = f.items.filter((i) => i.t === 'curve')
-        const color = CURVE_COLORS[curves.indexOf(it) % CURVE_COLORS.length]
+        const color = colorOf(it, f)
         const px = (v) => X(a.x + ((v - a.xmin) / (a.xmax - a.xmin)) * a.w)
         const py = (v) => Y(a.y + ((v - a.ymin) / (a.ymax - a.ymin)) * a.h)
         const [top, bottom] = [Y(a.y + a.h), Y(a.y)]
@@ -835,7 +985,7 @@ export function render(input, opts = {}) {
         const d = pieces.map((ps) => ps.map((p, k) => `${k ? 'L' : 'M'}${fmt(p[0], 1)} ${fmt(p[1], 1)}`).join('')).join('')
         let s = d ? `<path d="${d}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>` : ''
         // its name (f, v_1) beside its right end, a little inside the axes; not when the axis already says it
-        if (r.name && !(sameLabel(r.name, a.yl) && curves.filter((c) => curveOf(c, a)).length === 1) && pieces.length) {
+        if (r.name && !(sameLabel(r.name, a.yl) && curves.filter((c) => !c.off && curveOf(c, a)).length === 1) && pieces.length) {
           const last = pieces.at(-1)
           const x = Math.min(last.at(-1)[0], px(a.xmax) - 14)
           const p = last.reduce((m, q) => (Math.abs(q[0] - x) < Math.abs(m[0] - x) ? q : m))
@@ -863,7 +1013,7 @@ export function render(input, opts = {}) {
         const [p2x, p2y] = toFig(a, xb, ys(xb))
         const color = a.graph ? INK : ACCENT
         let s = `<line x1="${fmt(X(p1x))}" y1="${fmt(Y(p1y))}" x2="${fmt(X(p2x))}" y2="${fmt(Y(p2y))}" stroke="${color}" stroke-width="1.6"/>`
-        if (it.show) s += plainText(`slope ${fmt(it.slope, 3)}${slopeUnit(a) ? ' ' + slopeUnit(a) : ''}`, X(p2x) - (a.graph ? 12 : 4), Y(p2y) + (a.graph && p2y > a.y + a.h - 0.8 ? 10 : -12), { size: 11, anchor: 'end', color, halo: a.graph })
+        if (it.show) s += plainText(`slope ${a.graph ? tickText(Number(fmt(it.slope, 3))) : fmt(it.slope, 3)}${slopeUnit(a) ? ' ' + slopeUnit(a) : ''}`, X(p2x) - (a.graph ? 12 : 4), Y(p2y) + (a.graph && p2y > a.y + a.h - 0.8 ? 10 : -12), { size: 11, anchor: 'end', color, halo: a.graph })
         g(it, s)
         break
       }
@@ -1181,7 +1331,7 @@ export function checkFigure(input, requirement) {
       if (!a.xu || !a.yu) problems.push('an axis has no unit')
       const data = f.items.filter((i) => i.t === 'data' && i.axes === a.id)
       // a graph drawn from its formula needs no points, unless the guidelines name them
-      const curves = f.items.filter((i) => i.t === 'curve' && i.axes === a.id)
+      const curves = f.items.filter((i) => i.t === 'curve' && !i.off && i.axes === a.id)
       const drawn = curves.some((c) => curveOf(c, a))
       if ((!drawn || /\b(points?|measured|measurements?|data)\b|pistee|mittau/i.test(req.text)) && !data.some((d) => d.pts.length >= 2)) problems.push('the measured points are not plotted')
       // the line: fitted to the points, or drawn from its formula when nothing had to be fitted

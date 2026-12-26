@@ -490,10 +490,14 @@ export function attachCaretLine(container, host) {
     if (!rect || !rect.height) return off()
     // the line is as tall as the tallest thing on it (an integral, a fraction), written or still open, so a tall
     // formula never stands out of the band when it closes
+    const caret = rect
     rect = tallestOnLine(field, rect, open)
     const fs = getComputedStyle(field)
     const lh = parseFloat(fs.lineHeight) || rect.height
-    const h = Math.max(lh, rect.height + 6)
+    // a formula that fits in the text line leaves the band as it is, and where it is
+    const fits = rect.height <= lh + 0.5
+    if (fits) rect = caret
+    const h = fits ? lh : rect.height + 6
     const top = rect.top + rect.height / 2 - h / 2 - base.top
     band.style.transform = `translateY(${Math.round(top)}px)`
     // from the text's own edges (the field's padding differs: none on Assembly's paper), with the same 10px of
@@ -586,16 +590,35 @@ function besideCaret(parent, offset, doc) {
 // formula opened, and back when it closed. The box hangs out of the line by that difference instead (margins, style
 // only): the line keeps the height the picture gave it. Once something is written, the room is what the picture of a
 // formula of this height usually takes: a short one fits in the text line, a tall one needs more.
-export function roomFor(H, em, lineHeight, was) {
+// base: how far the box's own baseline is under its top (baselineOf). It lies on the text's baseline, so a letter stays
+// where it was typed when an exponent or a fraction comes beside it. The sizes are measured on some twenty formulas.
+export function roomFor(H, em, lineHeight, was, base = H / 2 + em / 4) {
   const spare = (lineHeight - 1.211 * em) / 2
-  const line = { up: 0.969 * em + spare, down: 0.242 * em + spare }
-  const mid = was ? (was.up - was.down) / 2 : em / 4
-  let room = was && Math.abs(was.H - H) < 0.5 ? was : H < 2.5 * em ? { up: Math.min(line.up, mid + H / 2), down: Math.min(line.down, H / 2 - mid) } : { up: 0.51 * H + em / 4, down: 0.31 * H }
-  // never so far out that it lies on the line above or below
-  const over = 0.55 * em
-  const up = Math.max(room.up, mid + H / 2 - over - Math.max(0, line.up - room.up))
-  const down = Math.max(room.down, H / 2 - mid - over - Math.max(0, line.down - room.down))
-  return { top: up - mid - H / 2, bottom: down + mid - H / 2, down }
+  // a hair less than the line, so that rounding never makes the line taller
+  const line = { up: 0.969 * em + spare - 0.15, down: 0.242 * em + spare - 0.15 }
+  const depth = H - base
+  // exponents and indices fit in the text line; a fraction reaches deeper, a tower of exponents higher
+  const room = was && Math.abs(was.H - H) < 0.5 ? was : base < 1.95 * em && depth < em ? line : { up: 0.5 * base + 0.72 * em, down: 0.6 * depth + 0.27 * em }
+  // at least the text line, and never so far out that it lies on the line above or below
+  const over = 0.75 * em
+  const up = Math.max(line.up, room.up, base - over)
+  const down = Math.max(line.down, room.down, depth - over)
+  return { top: up - base, bottom: down - depth, down }
+}
+// The baseline of the open formula, from the top of its box. MathQuill's root block cuts what overflows, so the browser
+// takes its bottom edge for its baseline; an empty mark put into its first line for a moment tells the real one.
+function baselineOf(f, H, s) {
+  const root = f.querySelector('.mq-root-block')
+  if (!root) return undefined
+  const key = `${H} ${root.getElementsByTagName('*').length} ${root.textContent}`
+  if (s.key === key) return s.base // also what ends it: the mark itself wakes the observer that calls seat()
+  s.key = key
+  const mark = f.ownerDocument.createElement('span')
+  mark.style.cssText = 'display:inline-block;width:0;height:0'
+  root.prepend(mark)
+  s.base = mark.getBoundingClientRect().bottom - f.getBoundingClientRect().top
+  mark.remove()
+  return s.base
 }
 const seats = new WeakMap()
 function seat(field) {
@@ -621,7 +644,7 @@ function seat(field) {
     s = { was: h && Number.isFinite(d) ? { up: h - d, down: d, H } : null }
     seats.set(box, s)
   }
-  const r = roomFor(H, em, parseFloat(cs.lineHeight) || 1.75 * em, s.was)
+  const r = roomFor(H, em, parseFloat(cs.lineHeight) || 1.75 * em, s.was, baselineOf(f, H, s))
   const to = [r.top, r.bottom, -r.down].map((n) => n.toFixed(2) + 'px').join(' ')
   if (s.to === to && box.classList.contains('dq-seat')) return
   s.to = to
@@ -688,17 +711,19 @@ export async function settle(img) {
   const r = img.getBoundingClientRect()
   const h = host.getBoundingClientRect()
   const to = { x: r.left - h.left, y: r.top - h.top, w: r.width, h: r.height }
-  const glow = 'drop-shadow(0 0 5px var(--formula-glow))'
+  // the dark theme draws formulas light with a filter of its own: it stays on under the glow
+  const own = getComputedStyle(img).filter
+  const glow = `${own === 'none' ? '' : own + ' '}drop-shadow(0 0 5px var(--formula-glow))`
   if (!from || !to.w || !to.h) {
     ghost?.remove()
-    img.animate([{ opacity: 0.4, filter: glow }, { opacity: 1, filter: 'none' }], { duration: 240, easing: EASE })
+    img.animate([{ opacity: 0.4, filter: glow }, { opacity: 1, filter: own }], { duration: 240, easing: EASE })
     return
   }
   // the picture starts at the box's place and about its size (the box adds its padding around the formula)
   const dx = from.x + from.w / 2 - (to.x + to.w / 2)
   const dy = from.y + from.h / 2 - (to.y + to.h / 2)
   const k = Math.min(1.25, Math.max(0.8, Math.sqrt(((from.w - 14) * (from.h - 2)) / (to.w * to.h)) || 1))
-  img.animate([{ transform: `translate(${dx}px, ${dy}px) scale(${k})`, opacity: 0.5, filter: glow }, { transform: 'none', opacity: 1, filter: 'none' }], { duration: 240, easing: EASE })
+  img.animate([{ transform: `translate(${dx}px, ${dy}px) scale(${k})`, opacity: 0.5, filter: glow }, { transform: 'none', opacity: 1, filter: own }], { duration: 240, easing: EASE })
   const pad = { x: to.x - 7, y: to.y - 1, w: to.w + 14, h: to.h + 2 }
   ghost
     .animate([{}, { left: pad.x + 'px', top: pad.y + 'px', width: pad.w + 'px', height: pad.h + 'px', opacity: 0 }], { duration: 240, easing: EASE, fill: 'forwards' })

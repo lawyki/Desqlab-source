@@ -192,6 +192,10 @@ export function sectionHtml(id, esc) {
   </section>`
 }
 
+// Another place opens while it is up (⌘K works over it): it goes, so that place is not behind it.
+let closeOpen = null
+export const leave = () => closeOpen?.()
+
 // the three steps, over the lobby. `look` gives the lobby's lit band: { cls, style, art }.
 export function open(id, { title, look, esc, skip = 'Skip, show the lobby' }) {
   const x = INTROS[id]
@@ -259,6 +263,7 @@ export function open(id, { title, look, esc, skip = 'Skip, show the lobby' }) {
   const close = () => {
     if (closing) return
     closing = true
+    closeOpen = null
     clearTimeout(swap)
     markSeen(id) // once it has been closed, so a visit cut short shows it again
     window.removeEventListener('popstate', close)
@@ -286,6 +291,7 @@ export function open(id, { title, look, esc, skip = 'Skip, show the lobby' }) {
   window.addEventListener('popstate', close)
   window.addEventListener('resize', fit)
   document.body.appendChild(el)
+  closeOpen = close
   el.showModal()
   show(0)
   texReady(() => el.isConnected && !closing && fit()) // the formulas' letters are here: their own widths

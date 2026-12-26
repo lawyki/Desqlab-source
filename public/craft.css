@@ -63,6 +63,21 @@
 :root .lobby-hall .lit-table .lcell.lv-1 { --tier: #c9d2dc; background: rgb(102 112 122 / 0.32); }
 :root .lobby-hall .lit-table .lcell.lv-2 { --tier: #5fe08a; background: rgb(24 126 54 / 0.42); }
 :root .lobby-hall .lit-table .lcell.lv-pink { --tier: #ff86bd; background: rgb(196 38 113 / 0.42); }
+/* the count always keeps its place: the pips get the room that is left (--n of them, 7px wide and 4px apart, and 3px
+   more before an edge task), and only when they need more do the last ones fade out before the number */
+:root .lobby-hall .lit-table .lcell :is(.ln, .la, .sno, .tick, .lvcap) { flex: none; }
+:root .lobby-hall .lit-table .lcell .pips { --pad: 7px; --need: calc(var(--n, 0) * 11px - 1px + var(--pad)); flex: 1 1 0; flex-wrap: nowrap; min-width: 0; overflow: hidden; padding: var(--pad) 0 var(--pad) var(--pad); margin-left: calc(-1 * var(--pad));
+  --cut: clamp(0px, (var(--need) - 100%) * 3, 22px); -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - var(--cut)), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - var(--cut)), transparent); }
+:root .lobby-hall .lit-table .lcell .pips i { flex: none; }
+/* a rung too narrow for a few pips shows its count alone */
+:root .lobby-hall .lit-table .lslot { container-type: inline-size; }
+/* on narrower windows the level's mark stands inside the rung: the same small book as everywhere, its letters whole and white */
+:root .lobby-hall .lit-table .ltopic .lcell > .lvcap { height: 15px; padding: 0 0 3px; opacity: 1; }
+:root .lobby-hall .lit-table .ltopic .lcell > .lvcap:not(.lv-m) { background: none; color: #fff; }
+@container (max-width: 100px) {
+  :root .lobby-hall .lit-table .lcell { gap: 5px; }
+  :root .lobby-hall .lit-table .lcell .pips { display: none; }
+}
 :root .lobby-hall .lit-table .lcell .pips i { width: 7px; height: 7px; background: rgb(255 255 255 / 0.28); }
 :root .lobby-hall .lit-table .lcell .pips i.d { background: var(--tier); box-shadow: 0 0 6px 0 var(--tier); }
 :root .lobby-hall .lit-table .lcell.lv-m2 .pips i.d { background: #fff; box-shadow: none; }

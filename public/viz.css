@@ -59,7 +59,7 @@
 .viz-keys-tex[hidden] { display: none; }
 .viz-key { display: grid; place-items: center; flex: 1 1 0; min-width: 0; max-width: 44px; height: 32px; padding: 0 2px; font: inherit; font-size: 12px; color: var(--ink-2); background: var(--hover); border: 0; border-radius: var(--r-ctl); cursor: pointer; transition: background-color 120ms var(--ease), transform 120ms var(--ease); }
 .viz-key img { max-height: 20px; max-width: 100%; pointer-events: none; }
-:root[data-theme='dark'] .viz-key img, :root[data-theme='dark'] .viz-tex { filter: invert(0.9) hue-rotate(180deg); }
+:root[data-theme='dark'] .viz-key img, :root[data-theme='dark'] .viz-tex { filter: var(--formula-dark); }
 @media (hover: hover) { .viz-key:hover { background: var(--track); } }
 .viz-key:active { transform: translateY(1px); }
 .viz-fhint { margin-top: -2px; }
@@ -280,7 +280,7 @@
 .viz-formula.mqon:not(.bad) .viz-say { display: none; }
 .viz-formula.mqon.bad .viz-say { min-height: 0; }
 .viz-chip img { display: block; max-height: 26px; pointer-events: none; }
-:root[data-theme='dark'] :is(.viz-set, .viz-chip img) { filter: invert(0.9) hue-rotate(180deg); }
+:root[data-theme='dark'] :is(.viz-set, .viz-chip img) { filter: var(--formula-dark); }
 .lens .viz-formula.mqon .viz-field { height: auto; min-height: 48px; }
 .lens .viz-field .viz-mq { font-size: 17px; }
 .lens .viz-set { zoom: 1; }

@@ -353,7 +353,7 @@ function leanAfterEdit(lean, edited) {
 // ---------------------------------------------------------------- status, for the set view and the sidebar
 const hasText = (html) => Boolean(String(html || '').replace(/<br\s*\/?>|&nbsp;|\s/gi, '').length)
 // a summary written before this version is made again from the task (cloud/worker.js listTasks)
-export const SUMMARY_VERSION = 3
+export const SUMMARY_VERSION = 4
 const firstOf = (t) => {
   const f = firstTryOf(t)
   return f ? { points: Number(f.points), max: Number(f.max) || Number(t.maxPoints) || 12, at: f.at || '', ...(f.withHelp ? { help: true } : {}), ...(firstMajors(t) ? { major: firstMajors(t) } : {}) } : undefined

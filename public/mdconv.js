@@ -17,6 +17,7 @@ import { parseSkills } from './learning.js'
 import { cleanOrigin } from './origins.js'
 import { cleanTitles } from './titles.js'
 import { cleanDeck } from './slides.js'
+import { linesOfSrc, calcImgHtml } from './calc.js'
 import { isFigureSrc, figureOfSrc, figureImgHtml, clean as cleanFigure, toJson as figureJson } from './figure.js'
 
 export const SUBJECTS = ['Mathematics (long)', 'Mathematics (short)', 'Physics', 'Chemistry', 'Biology', 'Other']
@@ -169,7 +170,10 @@ export function htmlToMd(html) {
       const src = String(attr(tok, 'src') || '')
       const im = src.match(IMAGE_SRC_RE)
       const latex = src.includes('math.svg') ? latexOf(tok) : ''
-      if (latex) cur().push({ k: 'math', v: oneLine(latex) })
+      const lines = latex ? linesOfSrc(src) : null
+      // a calculator's window (public/calc.js) stays a tag, like a figure: its LaTeX alone would be a formula
+      if (lines?.length) cur().push({ k: 'raw', v: calcImgHtml(lines) })
+      else if (latex) cur().push({ k: 'math', v: oneLine(latex) })
       else if (isFigureSrc(src)) {
         // a figure (public/figure.js) stays a tag, written the same way whatever the page's path
         const t = figureImgHtml(figureOfSrc(src))

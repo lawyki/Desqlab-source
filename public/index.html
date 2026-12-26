@@ -50,6 +50,7 @@
   <link rel="stylesheet" href="lens.css" />
   <link rel="stylesheet" href="figure.css" />
   <link rel="stylesheet" href="graph.css" />
+  <link rel="stylesheet" href="calc.css" />
   <link rel="stylesheet" href="areas.css" />
   <link rel="stylesheet" href="calm.css" />
   <link rel="stylesheet" href="polish.css" />
@@ -439,8 +440,9 @@
           <button type="button" class="btn small ghost" data-rb="text" title="Back to text (Esc in a formula)">Text</button>
           <button type="button" class="btn small ghost" data-rb="center" title="Center this line for a key result, or put it back to the left (Tab)"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11M5 8h6M3.5 12.5h9"/></svg>Center</button>
           <button type="button" class="btn small ghost" data-rb="table" title="Add a table where the cursor is: rows, columns and lines by hand (more shapes in Ctrl+K)"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v9h-11zM2.5 8h11M6.5 3.5v9"/></svg>Table</button>
-          <button type="button" class="btn small ghost" data-rb="figure" title="Draw a figure where the cursor is: forces, a circuit, rays, a graph (Ctrl+G)"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 13.5h11l-11-7z"/><path d="M8 5.5V1.8M8 1.8 6.6 3.4M8 1.8l1.4 1.6"/></svg>Figure</button>
-          <button type="button" class="btn small ghost" data-rb="graph" title="Draw a graph where the cursor is: functions, points, axes with units (Ctrl+Shift+G)"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5v10.5h10.5"/><path d="M4.5 11C7 11 7.5 4.5 12.5 4"/></svg>Graph</button>
+          <button type="button" class="btn small ghost" data-rb="figure"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 13.5h11l-11-7z"/><path d="M8 5.5V1.8M8 1.8 6.6 3.4M8 1.8l1.4 1.6"/></svg>Figure</button>
+          <button type="button" class="btn small ghost" data-rb="graph"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5v10.5h10.5"/><path d="M4.5 11C7 11 7.5 4.5 12.5 4"/></svg>Graph</button>
+          <button type="button" class="btn small ghost" data-rb="calc" title="Calculate where the cursor is: exact values, equations, derivatives, integrals (Ctrl+Enter)"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2" width="10" height="12" rx="2"/><path d="M5.5 5h5M5.5 8.2h.01M8 8.2h.01M10.5 8.2h.01M5.5 11h.01M8 11h.01M10.5 11h.01"/></svg>Calculator</button>
           <button type="button" class="btn small ghost only-doc" data-rb="heading" title="Make this line a section heading, or put it back to text (type # and a space at the start of a line)"><span class="fm" aria-hidden="true">H</span>Heading</button>
           <button type="button" class="btn small ghost sym" data-rb="implies" aria-label="Insert implies" title="Implies">⇒</button>
           <button type="button" class="btn small ghost sym" data-rb="iff" aria-label="Insert equivalent" title="Equivalent">⇔</button>
@@ -476,36 +478,7 @@
               <span class="pill area" id="task-points"></span>
               <button type="button" class="ibtn" id="edit-task" aria-label="Edit task" title="Edit the task itself: statement, points, marking guidelines"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.800 2.900a1.500 1.500 0 0 1 2.300 2.300L5.500 12.800l-3 .700.700-3z"/><path d="m9.500 4.200 2.300 2.300"/></svg></button>
             </div>
-            <div class="head-row">
             <div class="chips-row" id="task-chips"></div>
-            <details class="task-details" id="task-details">
-              <summary><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 5h10M3 8h10M3 11h6"/></svg>Details<span class="sr-only">: subject, source, points, set, skills</span></summary>
-              <div class="meta-row">
-                <label>Subject
-                  <select id="subject">
-                    <option>Mathematics (long)</option>
-                    <option>Mathematics (short)</option>
-                    <option>Physics</option>
-                    <option>Chemistry</option>
-                    <option>Biology</option>
-                    <option>Other</option>
-                    <option hidden>Document</option>
-                  </select>
-                </label>
-                <label>Source <input id="source" placeholder="e.g. K2025 task 5" /></label>
-                <a id="origin-link" class="hint hidden" target="_blank" rel="noopener">Open file in Drive</a>
-                <label>Max points <input id="max-points" type="number" min="1" max="60" /></label>
-                <label>Set <select id="task-set"><option value="">None</option></select></label>
-                <label>Skills <input id="skills" placeholder="e.g. quadratic-formula, discriminant" title="1 to 4 skills this task practises (lower case, words joined by hyphens). Review picks new tasks by skill. Left empty, the task practises its lobby topic." /></label>
-                <div class="meta-actions">
-                  <span class="save-state" id="save-state"></span>
-                  <button class="btn ghost" id="print-task" title="Print the task or save it as PDF (Ctrl+P)"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6V2.5h7V6M4.5 11h-2V6h11v5h-2M4.5 9h7v4.5h-7z"/></svg>Print</button>
-                  <button class="btn ghost" id="duplicate-task" title="A copy of this task with its answer"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M3.5 10.5h-1v-8h8v1"/></svg>Duplicate</button>
-                  <button class="btn ghost danger" id="delete-task" title="Move to trash">Delete</button>
-                </div>
-              </div>
-            </details>
-            </div>
           </header>
 
           <div class="deck hidden" id="deck"></div>
@@ -534,6 +507,33 @@
             <summary class="stmt-head"><span class="chip-s"><svg class="ic guide-lock" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.500" y="7" width="9" height="6.500" rx="1.750"/><path d="M5.500 7V5.250a2.500 2.500 0 0 1 5 0V7"/></svg><svg class="ic guide-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.500 10.500 8 6 12.500"/></svg><span id="guidelines-name">Marking guidelines</span></span><span class="hint" id="guidelines-hint"></span></summary>
             <div id="guidelines-view" class="stmt-view"></div>
             <textarea id="guidelines" rows="3" aria-label="Marking guidelines" placeholder="e.g. 2 p: derivative correct. 2 p: zeros of the derivative. 2 p: sign table and justification ..."></textarea>
+          </details>
+          <details class="guide stmt task-details" id="task-details">
+            <summary class="stmt-head"><span class="chip-s"><svg class="ic guide-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.500 10.500 8 6 12.500"/></svg><span>Details</span></span><span class="hint" id="details-hint">Subject, source, points, set and skills</span></summary>
+            <div class="meta-row">
+              <label>Subject
+                <select id="subject">
+                  <option>Mathematics (long)</option>
+                  <option>Mathematics (short)</option>
+                  <option>Physics</option>
+                  <option>Chemistry</option>
+                  <option>Biology</option>
+                  <option>Other</option>
+                  <option hidden>Document</option>
+                </select>
+              </label>
+              <label>Source <input id="source" placeholder="e.g. K2025 task 5" /></label>
+              <a id="origin-link" class="hint hidden" target="_blank" rel="noopener">Open file in Drive</a>
+              <label>Max points <input id="max-points" type="number" min="1" max="60" /></label>
+              <label>Set <select id="task-set"><option value="">None</option></select></label>
+              <label>Skills <input id="skills" placeholder="e.g. quadratic-formula, discriminant" title="1 to 4 skills this task practises (lower case, words joined by hyphens). Review picks new tasks by skill. Left empty, the task practises its lobby topic." /></label>
+              <div class="meta-actions">
+                <span class="save-state" id="save-state"></span>
+                <button class="btn ghost" id="print-task" title="Print the task or save it as PDF (Ctrl+P)"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6V2.5h7V6M4.5 11h-2V6h11v5h-2M4.5 9h7v4.5h-7z"/></svg>Print</button>
+                <button class="btn ghost" id="duplicate-task" title="A copy of this task with its answer"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M3.5 10.5h-1v-8h8v1"/></svg>Duplicate</button>
+                <button class="btn ghost danger" id="delete-task" title="Move to trash">Delete</button>
+              </div>
+            </div>
           </details>
         </div>
       </div>

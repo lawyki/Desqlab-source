@@ -6,6 +6,8 @@ Request:  {"id": "...", "items": [{"kind": "math"|"text", "value": "<latex or te
 Response: {"id": "...", "results": [ {index, latex, status, message, parsed} ... ]}
 
 status: ok | warn | error | info | unknown
+
+A request with "calc" instead of "items" is the calculator's (calc.py).
 """
 import json
 import re
@@ -602,6 +604,8 @@ def check(items):
             elif re.search(r"⇒|=>|\bjoten\b|\bsiis\b|\bhence\b|\bso\b|\bthus\b", txt, re.I):
                 pending_connective = "IMP"
             continue
+        if item.get("calc"):
+            continue  # a calculator's window (public/calc.js): SymPy's own words
         raw = item.get("value", "")
         tex = normalise(raw)
         # line continuing previous chain: "= ..."
@@ -649,6 +653,14 @@ def _short(e):
     return s[:90]
 
 
+def calculator():
+    """calc.py, which uses this module: the one that runs, not a second copy with a clock of its own"""
+    sys.modules.setdefault("stepcheck", sys.modules[__name__])
+    import calc
+
+    return calc
+
+
 def main():
     for line in sys.stdin:
         line = line.strip()
@@ -656,7 +668,10 @@ def main():
             continue
         try:
             req = json.loads(line)
-            res = check(req.get("items", []))
+            if "calc" in req:
+                res = calculator().calculate(req["calc"])
+            else:
+                res = check(req.get("items", []))
             out = {"id": req.get("id"), "results": res}
         except Exception as e:  # noqa
             out = {"id": None, "error": str(e)}

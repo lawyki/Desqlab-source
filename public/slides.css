@@ -35,11 +35,6 @@ body.deck-open :is(#ribbon, #answer-block, #doc-rail, #phone-tabs, #lens-btn, #t
 body.deck-open .editor-view .page { max-width: 860px; }
 @media (min-width: 901px) {
   body.deck-open .editor-view { padding-top: 24px; }
-  /* Details stands at the end of the title's row */
-  body.deck-open .task-head { position: relative; }
-  body.deck-open .task-head .phead { padding-right: 96px; }
-  body.deck-open .head-row { position: static; }
-  body.deck-open .head-row .task-details > summary { top: 14px; }
 }
 .deck, .deck-rail { --ratio: 1.778; }
 #task-tile:has(> svg) svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }

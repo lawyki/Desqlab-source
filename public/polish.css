@@ -118,7 +118,7 @@
 .rich-text-editor-toolbar-root [data-testid='toggle-all-special-characters'] svg { transition: transform 0.24s var(--out); }
 /* in the dark: the bar is drawn dark (it used to be the light bar turned upside down by a filter) */
 :root[data-theme='dark'] .rich-text-editor-toolbar-root [data-testid='toolbar'] { background: color-mix(in srgb, var(--panel) 95%, transparent) !important; box-shadow: 0 1px 1px rgb(0 0 0 / 0.3), 0 16px 30px -20px rgb(0 0 0 / 0.9) !important; }
-:root[data-theme='dark'] .rich-text-editor-toolbar-root [data-testid^='math-command'] img { filter: invert(0.9) hue-rotate(180deg); }
+:root[data-theme='dark'] .rich-text-editor-toolbar-root [data-testid^='math-command'] img { filter: var(--formula-dark); }
 :root[data-theme='dark'] .rich-text-editor-toolbar-root [data-testid='math-toolbar'] > div:first-child { background: rgb(255 255 255 / 0.04); }
 
 /* ---------------------------------------------------------------- highlighting

@@ -14,7 +14,7 @@ import {
   SUMMARY_VERSION, lobbySetKey, newId, isReadyMade,
   taskLeanSummary, leanState, plainValues, tutorHeld,
 } from '../public/sets.js'
-import { markHelp, migrateTask, isMechanical, levelOf } from '../public/learning.js'
+import { markHelp, migrateTask, settleHelp, isMechanical, levelOf } from '../public/learning.js'
 import { dedupeKey, originSetKey, cleanOrigin } from '../public/origins.js'
 import * as DriveToken from './drivetoken.mjs'
 import * as Session from './session.mjs'
@@ -40,6 +40,7 @@ import * as Another from '../server/another.mjs'
 import { WAYS as WAY_RECORDS, publicWay } from '../public/methods.js'
 import { tutorReply, readRequest as readTutorRequest, TutorError, EXAM_CLOSED as TUTOR_EXAM, BODY_MAX as TUTOR_BODY_MAX } from '../server/tutor.mjs'
 import { render as renderFigure } from '../public/figure.js'
+import { cleanWork } from '../public/calc.js'
 import * as Typeset from '../public/typeset.js'
 import { cleanDeck } from '../public/slides.js'
 import { clientKey, crossSiteWrite, staticCacheControl, gradeTooLarge, withoutTestSettings, plainPath, limitedBody, TooLarge } from './guard.mjs'
@@ -832,7 +833,7 @@ async function tutorApi(request, env, later) {
 // The notebook itself then lives in the visitor's browser; the Worker only checks steps and grades
 // (FREE_GRADES_PER_DAY a day per visitor, counted by IP address, default 6).
 // what a visitor may send at once: a step check or a Lean request is text, a grading can carry pasted pictures
-const PUBLIC_MAX = { '/api/public/typeset': 16 * 1024 * 1024, '/api/public/compile': 16 * 1024 * 1024, '/api/public/slides': 1024 * 1024, '/api/public/check': 512 * 1024, '/api/public/lean': 1024 * 1024, '/api/public/grade': 12 * 1024 * 1024, '/api/public/human': 16 * 1024 }
+const PUBLIC_MAX = { '/api/public/typeset': 16 * 1024 * 1024, '/api/public/compile': 16 * 1024 * 1024, '/api/public/slides': 1024 * 1024, '/api/public/check': 512 * 1024, '/api/public/calc': 64 * 1024, '/api/public/lean': 1024 * 1024, '/api/public/grade': 12 * 1024 * 1024, '/api/public/human': 16 * 1024 }
 const TOO_MANY = 'Too many requests at once. Wait a minute and try again.'
 const shortItems = (list, n) => (Array.isArray(list) ? list.slice(0, n) : []).filter((i) => i && typeof i === 'object').map((i) => (i.kind === 'math' || i.kind === 'text' ? { ...i, value: String(i.value ?? '').slice(0, 4000) } : i))
 
@@ -868,6 +869,7 @@ async function handlePublic(path, request, env) {
     const { items = [] } = body
     return json(await callCompute(env, '/internal/check', { items: shortItems(items, 400) }))
   }
+  if (path === '/api/public/calc') return json(await callCompute(env, '/internal/calc', cleanWork(body)))
   if (path === '/api/public/grade') {
     const src = body.task || {}
     const str = (v, n) => String(v ?? '').slice(0, n)
@@ -1333,6 +1335,13 @@ async function handleData(path, request, env, ctx) {
     return json({ ok: true, driveConflict: t.driveConflict || null, updatedAt: t.updatedAt })
   }
 
+  // the calculator in an answer (public/calcui.js): bounded like a step check, and like it counted for the account
+  if (path === '/api/calc' && method === 'POST') {
+    if (!env.isOwner && !(await underRateLimit(env, request, 1, 'user:' + env.userPrefix))) return json({ error: TOO_MANY }, 429)
+    const body = await (await limitedBody(request, 64 * 1024)).json().catch(() => ({}))
+    return json(await callCompute(env, '/internal/calc', cleanWork(body)))
+  }
+
   if ((m = path.match(/^\/api\/tasks\/([^/]+)\/check$/)) && method === 'POST') {
     const t = await readTask(env, m[1])
     if (!t) return json({ error: 'not found' }, 404)
@@ -1351,6 +1360,7 @@ async function handleData(path, request, env, ctx) {
     const saved = await saveTask(env, m[1], (fresh) => {
       const p = partId ? (fresh.parts || []).find((x) => x.id === partId) : null
       if (partId && !p) return json({ error: 'not found' }, 404)
+      settleHelp(fresh)
       if (p) p.lastCheck = check
       else fresh.lastCheck = check
       if (auto !== true) markHelp(fresh, 'steps', check.at) // Check steps before the first try is help, the check that Grade makes is not

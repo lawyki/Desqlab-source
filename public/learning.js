@@ -96,12 +96,37 @@ export function shapeOf(task) {
 export function markHelp(task, kind, now = new Date().toISOString()) {
   if (!['guidelines', 'steps'].includes(kind) || firstTryOf(task)) return false
   if (task.help?.[kind]) return false
-  task.help = { ...(task.help || {}), [kind]: now }
+  // pressed: Check steps by the student's own hand (before 26 Dec 2026 the check that Grade makes was noted too)
+  task.help = { ...(task.help || {}), [kind]: now, ...(kind === 'steps' ? { pressed: true } : {}) }
+  return true
+}
+// Until 26 Dec 2026 the step check that Grade makes by itself marked a first try as "with help". True when the mark
+// surely came from it: nothing was pressed or opened, and the check that made the mark is still the latest one and
+// stands right before the first grading. (After a press on Check steps, Grade checked again: then the latest check is
+// a later one.) A mark that can't be told apart stays.
+const GRADE_TAKES = 5 * 60e3
+export function markedByGrade(task) {
+  const { firstTry: f, help } = task || {}
+  if (!f?.withHelp || !help?.steps || help.guidelines || help.pressed) return false
+  const g = (task.gradings || []).find((x) => x.id && x.id === f.gradingId)
+  const wait = Date.parse(f.at) - Date.parse(help.steps)
+  if (!g || !(wait >= 0 && wait <= GRADE_TAKES)) return false
+  // Grade checks an answer only when it has formulas
+  const formulas = (html) => /<img\b/i.test(html || '')
+  if (task.lastCheck?.at === help.steps) return formulas(g.answerSnapshot)
+  const p = (task.parts || []).find((x) => x.lastCheck?.at === help.steps)
+  return Boolean(p) && formulas((g.partSnapshots || []).find((x) => x.id === p.id)?.answerHtml)
+}
+// Takes such a mark off the first try and keeps it as markWas, so that it can be put back. Called before a new check
+// takes the place of the one that proves it. True when something changed.
+export function settleHelp(task) {
+  if (!markedByGrade(task)) return false
+  task.firstTry = { ...task.firstTry, withHelp: false, markWas: 'with help' }
   return true
 }
 // the first try: stored, or (older tasks) the official grading, or the first grading
 export function firstTryOf(task) {
-  if (task?.firstTry && Number.isFinite(Number(task.firstTry.points))) return task.firstTry
+  if (task?.firstTry && Number.isFinite(Number(task.firstTry.points))) return markedByGrade(task) ? { ...task.firstTry, withHelp: false } : task.firstTry
   const og = task?.officialGrade
   if (og && Number.isFinite(Number(og.points))) return { points: Number(og.points), max: Number(og.max_points) || Number(task.maxPoints) || 12, at: og.at || '', gradingId: og.gradingId || '', withHelp: false }
   const g = (task?.gradings || [])[0]
@@ -127,9 +152,10 @@ export function recordFirstTry(task, entry) {
   }
   return task.firstTry
 }
-// an older task: its first try written down (official grades become first tries). True when something changed.
+// an older task: its first try written down (official grades become first tries), and a wrong "with help" taken off.
+// True when something changed.
 export function migrateTask(task) {
-  if (task.firstTry) return false
+  if (task.firstTry) return settleHelp(task)
   const ft = firstTryOf(task)
   if (!ft) return false
   task.firstTry = ft

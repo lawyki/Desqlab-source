@@ -48,6 +48,11 @@ class StepChecker {
     return this.queue.run(who, () => this.ask(JSON.stringify({ id: Date.now(), items })))
   }
 
+  // the calculator of the answers (checker/calc.py): { rows: [{ tex, op }], from, lang }
+  calc(work, who = '') {
+    return this.queue.run(who, () => this.ask(JSON.stringify({ id: Date.now(), calc: work })))
+  }
+
   ask(line) {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {

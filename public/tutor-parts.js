@@ -29,6 +29,7 @@
 //   next     one or two short things the student may want to say next, as buttons under the reply; always last
 import { COURSES } from './courses.js'
 import { TOUR_IDS } from './tutor-tour.js'
+import { wholeQuote } from './quotes.js'
 
 const str = { type: 'string' }
 const num = { type: 'number' }
@@ -93,6 +94,10 @@ export const MAX_LINES = 5 // on one "look" card
 const cut = (v, n) => String(v ?? '').replace(/\u0000/g, '').trim().slice(0, n)
 const list = (v, n, len) => (Array.isArray(v) ? v : []).map((x) => cut(x, len)).filter(Boolean).slice(0, n)
 
+// The button of a grading that a reply may name in its text: there it can be pressed (public/tutor.js). Its name in both languages
+export const FULL_GRADING = /(see (?:the )?full grading|näytä koko arvio)(?![\p{L}\p{N}])/iu
+const isId = (v) => typeof v === 'string' && /^[A-Za-z0-9._-]{1,80}$/.test(v)
+
 // One part as it may be shown, or null. taskIds: the tasks a card may name (the server's and the page's own list)
 export function cleanPart(p, { taskIds = null } = {}) {
   if (!p || typeof p !== 'object') return null
@@ -111,7 +116,7 @@ export function cleanPart(p, { taskIds = null } = {}) {
   }
   if (k === 'look') {
     // conversations kept from before a card could hold several lines have the one line on the card itself
-    const lines = (Array.isArray(p.lines) ? p.lines : [p]).map((x) => ({ quote: cut(x?.quote, 500), note: cut(x?.note, 400) })).filter((x) => x.quote).slice(0, MAX_LINES)
+    const lines = (Array.isArray(p.lines) ? p.lines : [p]).map((x) => ({ quote: wholeQuote(cut(x?.quote, 500)), note: cut(x?.note, 400) })).filter((x) => x.quote).slice(0, MAX_LINES)
     return lines.length ? { kind: k, tone: p.tone === 'good' ? 'good' : 'recheck', lines } : null
   }
   if (k === 'area') {
@@ -137,7 +142,7 @@ export function cleanPart(p, { taskIds = null } = {}) {
   }
   if (k === 'spot') {
     const label = cut(p.label, 12).replace(/[^\p{L}\p{N}]/gu, '').toLowerCase().slice(0, 4)
-    const on = /^[A-Za-z0-9._-]{1,80}$/.test(p.on) ? { on: p.on } : {} // the task it was said about, put there by the page
+    const on = isId(p.on) ? { on: p.on } : {} // the task it was said about, put there by the page
     return { kind: k, label, ...on }
   }
   if (k === 'typo') {
@@ -190,6 +195,7 @@ export function cleanParts(parts, opts) {
   const all = []
   for (const raw of (Array.isArray(parts) ? parts : []).slice(0, 12)) {
     const p = cleanPart(raw, opts)
+    if (p && isId(raw.grading)) p.grading = raw.grading // the task whose grading the words open, put there by the page
     // the same heading is never there twice: a second "look" card goes into the first
     const same = p?.kind === 'look' && all.find((x) => x.kind === 'look' && x.tone === p.tone)
     if (same) same.lines = [...same.lines, ...p.lines].slice(0, MAX_LINES)

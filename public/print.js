@@ -2,7 +2,8 @@
 // the answers (and optionally the grading), or as an exam paper with the statements only. Formulas stay the
 // editor's SVG images, so they print (and save as PDF) as vector graphics.
 //
-// Pure: the app passes the full tasks and two helpers, safe(html) (sanitises stored HTML) and rich(text) (plain
+// Pure: the app passes the full tasks and the helpers safe(html) (sanitises stored HTML),
+// statement(html) (the same for a statement, with its tables drawn: statement.js) and rich(text) (plain
 // text with $latex$ to HTML), so this module also runs in Node for the tests.
 
 import { modelName } from './modelname.js'
@@ -51,11 +52,11 @@ function answerHtml(html, safe) {
   return `<div class="pr-answer"><h3>Answer</h3>${blank(html) ? '<p class="pr-muted">No answer yet.</p>' : safe(html)}</div>`
 }
 
-function taskHtml(task, { number, paper, withGrading, gradingHidden, lang, safe, rich }) {
+function taskHtml(task, { number, paper, withGrading, gradingHidden, lang, safe, statement: lay, rich }) {
   const parts = Array.isArray(task.parts) && task.parts.length ? task.parts : null
   const max = parts ? parts.reduce((a, p) => a + (Number(p.maxPoints) || 0), 0) : task.maxPoints
   const head = `<h2>${number ? `<span class="pr-n">${number}.</span> ` : ''}${esc(titleIn(task, lang) || 'Untitled task')}<span class="pr-pts">${pts(max || 12)}</span></h2>${task.source && !paper ? `<p class="pr-muted pr-small">${esc(task.source)}</p>` : ''}`
-  const statement = (o) => (blank(statementOf(o, lang)) ? '' : `<div class="pr-statement">${safe(statementOf(o, lang))}</div>`)
+  const statement = (o) => (blank(statementOf(o, lang)) ? '' : `<div class="pr-statement">${lay(statementOf(o, lang))}</div>`)
   let body = statement(task)
   if (parts) {
     body += parts
@@ -68,7 +69,7 @@ function taskHtml(task, { number, paper, withGrading, gradingHidden, lang, safe,
 
 // what: { set?, tasks }, a set with its tasks in order, or one task. opts: { paper, withGrading, lang, safe, rich,
 // gradingHidden }. Returns the HTML of the document.
-export function printDocument({ set = null, tasks }, { paper = false, withGrading = false, lang = 'en', gradingHidden = false, safe = (h) => h, rich = esc } = {}) {
+export function printDocument({ set = null, tasks }, { paper = false, withGrading = false, lang = 'en', gradingHidden = false, safe = (h) => h, statement = safe, rich = esc } = {}) {
   const total = tasks.reduce((a, t) => a + (Array.isArray(t.parts) && t.parts.length ? t.parts.reduce((b, p) => b + (Number(p.maxPoints) || 0), 0) : Number(t.maxPoints) || 12), 0)
   const one = !set && tasks.length === 1
   const title = set ? set.title || 'Untitled set' : one ? '' : 'Tasks'
@@ -78,6 +79,6 @@ export function printDocument({ set = null, tasks }, { paper = false, withGradin
   const header = (title || paper)
     ? `<header class="pr-head">${title ? `<h1>${esc(title)}</h1>` : ''}${meta.length && title ? `<p class="pr-muted">${meta.map(esc).join(' · ')}</p>` : ''}${set?.description && !paper ? `<p>${esc(set.description)}</p>` : ''}${paper ? '<div class="pr-name"><span>Name</span><span>Date</span></div>' : ''}</header>`
     : ''
-  const body = tasks.map((t, i) => taskHtml(t, { number: one ? 0 : i + 1, paper, withGrading, gradingHidden, lang, safe, rich })).join('')
+  const body = tasks.map((t, i) => taskHtml(t, { number: one ? 0 : i + 1, paper, withGrading, gradingHidden, lang, safe, statement, rich })).join('')
   return `<article class="pr-doc${paper ? ' paper' : ''}" lang="${lang === 'fi' ? 'fi' : 'en'}">${header}${body}</article>`
 }

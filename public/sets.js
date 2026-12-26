@@ -98,15 +98,18 @@ function cleanFields(body = {}, base = {}) {
 
 // exam mode state: { startedAt, minutes, allowChecks, submittedAt }. minutes is the time limit when it started;
 // allowChecks lets step checks run during the exam (off by default: the real exam has none). A submitted exam
-// stays as it was: its gradings are the official scores.
+// stays as it was: its gradings are the official scores. partA: its first tasks, solved without the calculator
+// (public/calcrule.js).
 function cleanExam(e, old) {
   if (old?.submittedAt) return old
   if (!e || typeof e !== 'object' || !isoOrNull(e.startedAt)) return null
   const minutes = Math.round(Number(e.minutes))
+  const partA = Number.isInteger(e.partA) && e.partA >= 0 ? { partA: Math.min(e.partA, 60) } : {}
   return {
     startedAt: isoOrNull(e.startedAt),
     minutes: minutes > 0 ? Math.min(minutes, 24 * 60) : null,
     allowChecks: e.allowChecks === true,
+    ...partA,
     submittedAt: isoOrNull(e.submittedAt),
   }
 }

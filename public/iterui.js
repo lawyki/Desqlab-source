@@ -17,10 +17,14 @@ import { richTag, setRich, setMath, drawMath, complexTex } from './texmath.js'
 import { dressSlider } from './slider.js'
 import { openGpu } from './gpu.js'
 import { createPlace, createRefs } from './deepzoom.js'
+import { createWorld } from './world.js'
+import { createLog } from './gpulog.js'
 import { NIGHT, latticePicture, posterMark, pickMenu, SAVE_LOOKS, fadeIn, BAND } from './looks.js'
 
 const KEY = 'desq-viz-iter'
 const GPU_KEY = 'desq-viz-gpu' // '1': the graphics card draws
+let careful = 1 // the pieces of work are this much smaller, after a card was reset
+let falls = []
 let card = null // one for the page and Lens, opened when first asked for
 const gpuCard = () => {
   if (!card || card.lost()) card = openGpu()
@@ -216,7 +220,7 @@ export function createIterations({ host, formulaSrc, toast, colours, compact = f
         </dl>
       </div>
       <div class="viz-actions">
-        <div class="viz-btns"><button type="button" class="btn" data-a="julia" hidden>${richTag('Julia set for this $c$')}</button><button type="button" class="btn primary" data-a="copy">Copy picture</button><button type="button" class="btn" data-a="save">Save as PNG</button></div>
+        <div class="viz-btns"><button type="button" class="btn" data-a="julia" hidden>${richTag('Julia set for this $c$')}</button><button type="button" class="btn primary" data-a="copy">Copy picture</button><button type="button" class="btn" data-a="save">Save as PNG</button>${compact ? '' : '<button type="button" class="btn" data-a="log" hidden>Record timings</button>'}</div>
       </div>
     </div>`
   const r = (name) => host.querySelector(`[data-r="${name}"]`)
@@ -373,27 +377,42 @@ export function createIterations({ host, formulaSrc, toast, colours, compact = f
     const move = (v) => v && { ...v, cx: v.cx + by[0], cy: v.cy + by[1] }
     const dot = (p) => p && { x: p.x + by[0], y: p.y + by[1] }
     st.view = move(st.view)
-    for (const s of [st.snap, gp.last]) if (s) s.view = move(s.view)
+    if (st.snap) st.snap.view = move(st.snap.view)
+    world.shift(...by)
     st.probe = dot(st.probe)
     st.mark = dot(st.mark)
     zoomer.shift(...by)
   }
-  // ---- the graphics card. While the view moves every frame is a picture of its own, with fewer pixels when the card
-  // needs longer than a frame for it; at rest the full one is drawn in strips, so the page never stops for it, and
-  // then a few times more, each a part of a pixel aside, which smooths the finest threads.
-  const gp = { scale: 0.6, busy: false, last: null, look: null, steps: 0 }
-  const refs = createRefs(() => {
-    // the orbit is there: the picture that waited for it can be drawn
-    if (!st.shown || !gp.waits) return
-    gp.waits = false
-    if (!zoomer.busy()) draw()
-  })
+  // ---- the graphics card (world.js decides what it counts for each frame)
+  const gp = { look: null, steps: 0, top: 1, floorTo: 0, topTo: 1, still: false }
+  const refs = createRefs(() => st.shown && st.gpu && world.wake()) // the orbit is there: the picture goes on
   const isDeep = () => st.view.r < 1e-5
   // 'near', 'deep' or null (the processor draws)
   const way = (H) => {
-    if (!st.gpu || !st.spec || card?.lost()) return null
+    if (!st.gpu || !st.spec || st.reviving) return null
+    if (card?.lost()) return revive()
     const w = gpuCard()?.way(st.spec, place.abs(st.view), H) || null
     return w === 'deep' && refs.failed === ruleKey(st.spec) ? null : w
+  }
+  // the card was reset (a piece of work took it too long, another program, a driver): it is opened again, and gets
+  // smaller pieces from then on
+  function revive() {
+    st.reviving = true
+    log.add(null, 'the card was reset')
+    const now = performance.now()
+    falls = falls.filter((t) => now - t < 60000)
+    if (!falls.length || now - falls.at(-1) > 900) falls.push(now)
+    careful = Math.min(4096, careful * 8)
+    gp.steps = 0
+    world.forget()
+    setTimeout(() => {
+      st.reviving = false
+      if (falls.length > 3 || !gpuCard()) {
+        if (st.gpu) setGpu(false)
+        toast?.('The graphics card stopped, so the processor draws for now. Press GPU to try again.')
+      } else if (st.shown) draw()
+    }, 800)
+    return null
   }
   const lowest = () => (st.gpu && st.spec && card && !card.lost() && refs.failed !== ruleKey(st.spec) ? card.lowest(st.spec) : SHALLOW)
   const ruleKey = (spec) => JSON.stringify([spec.tree, spec.kind, spec.kind === 'c' ? spec.z0 : spec.c])
@@ -408,9 +427,8 @@ export function createIterations({ host, formulaSrc, toast, colours, compact = f
   const same = (a) => refs.current?.key === a
   const reachOf = (o, A) => Math.hypot(o[0], o[1]) + Math.hypot(1, A) + 0.1
   // the reference to draw this view with, or null while there is none. A better one is asked for in time.
-  function reference(spec, A) {
+  function reference(spec, A, v = st.view, want = true) {
     const key = ruleKey(spec)
-    const v = st.view
     const ref = refs.current
     let off = null
     let ok = false
@@ -420,141 +438,119 @@ export function createIterations({ host, formulaSrc, toast, colours, compact = f
       const far = Math.hypot(...off)
       const enough = ref.max >= spec.max || ref.lenA < ref.max + 2
       ok = far < 300 && ref.fine <= v.r * 1.001 && (spec.kind !== 'c' || reachOf(off, A) * v.r <= ref.reach * ref.r * 1.001) && (enough || zoomer.busy())
-      fresh = ok && enough && far < 6 && v.r > ref.r / 16
+      fresh = ok && enough && far < 6 && v.r > ref.r / 16 && (spec.kind !== 'c' || reachOf(off, A) * v.r <= 0.6 * ref.reach * ref.r)
     }
-    if (!fresh) {
+    if (!fresh && want) {
       // while it zooms: around the point it zooms on, and fine enough for where it is going
       const to = zoomer.target()
       const aim = to && Math.hypot(to.x - v.cx, to.y - v.cy) < 2 * v.r * (1 + A) ? to : { x: v.cx, y: v.cy, r: to?.r ?? v.r }
       const long = ok && !to ? ref.at : place.long(aim.x, aim.y)
       const o = place.from(v.cx, v.cy, long).map((d) => d / v.r)
       const out = to && to.r > v.r
-      refs.want({ key, tree: spec.tree, kind: spec.kind, own: spec.kind === 'c' ? spec.z0 : spec.c, at: long, r: v.r, fine: Math.min(v.r, aim.r) / 4, reach: reachOf(o, A) * (out ? 40 : 1.5), max: Math.ceil(spec.max * 1.25) })
+      refs.want({ key, tree: spec.tree, kind: spec.kind, own: spec.kind === 'c' ? spec.z0 : spec.c, at: long, r: v.r, fine: Math.min(v.r, aim.r) / 4, reach: reachOf(o, A) * (out ? 40 : 3), max: Math.ceil(spec.max * 1.25) })
     }
     return ok ? { ref, off } : null
   }
+  const inks = (dark) => ({ dark, ramp: ramp(dark), wheel: (phaseLuts[dark] ||= C.phaseLut(dark)), inside: INSIDE[dark ? 'dark' : 'light'] })
   const gpuJob = (spec, W, H, how) => {
-    const dark = colours().dark
-    const view = { ...st.view }
     const found = how === 'deep' ? reference(spec, W / H) : {}
     if (!found) return null
-    return { spec, W, H, dark, at: view, view: place.abs(view), ...found, floor, top: topOf(), ramp: ramp(dark), wheel: (phaseLuts[dark] ||= C.phaseLut(dark)), inside: INSIDE[dark ? 'dark' : 'light'] }
+    return { spec, W, H, view: place.abs(st.view), ...found, floor, top: topOf(floor), ...inks(colours().dark) }
   }
   // the end of the colours: the steps a point may take, or, far in, as many more as the slow points here need
   const baseMax = () => (st.spec.kind === 'newton' ? st.spec.max : deeper({ ...st.spec }).max)
-  const topOf = () => {
+  const topOf = (from) => {
     const most = gp.look && isDeep() ? Math.min(baseMax(), Math.max(st.spec.max, gp.look.most * 1.1)) : baseMax()
-    return Math.log1p(Math.max(1, most - floor))
+    return Math.log1p(Math.max(1, most - from))
   }
   // what the counts in view are like, from a few points of it: the quickest (where the colours start) and the slow ones
-  function measure(job, ease, then) {
-    const n = 40
-    const h = Math.max(8, Math.round((n * job.H) / job.W))
-    card.sample(job, n, h, (vals) => {
-      if (vals && job.spec.kind !== 'newton') {
-        const out = vals.filter((v) => v >= 0).sort()
-        const to = out.length ? Math.max(0, out[0] - 0.5) : 0
-        const most = out.length ? out[Math.floor(out.length * 0.98)] : 0
-        floor = ease ? floor + (to - floor) * 0.3 : to
-        const was = gp.look?.most ?? most
-        gp.look = { most: ease ? was + (most - was) * 0.3 : most, out: out.length / vals.length }
-        // more steps are needed where the slow points come near the end of theirs, or none has left yet
-        if (isDeep()) {
-          const max = job.spec.max
-          const slow = out.length ? out[Math.floor(out.length * 0.98)] : 0
-          if (max < cap(job.spec) && (slow > max / 2 || (!out.length && max < 64 * st.spec.max))) gp.steps = Math.min(cap(job.spec), max * (out.length ? 2 : 4))
-          else if (out.length && slow < max / 8) gp.steps = Math.round(max / 2)
-        } else gp.steps = 0
-      }
-      then?.(Boolean(vals))
-    })
+  function look(vals, spec, moving, fresh) {
+    if (spec.kind !== 'newton') {
+      const out = vals.filter((v) => v >= 0).sort()
+      gp.floorTo = out.length ? Math.max(0, out[0] - 0.5) : 0
+      const slow = out.length ? out[Math.floor(out.length * 0.98)] : 0
+      gp.look = { most: slow, out: out.length / vals.length }
+      // more steps are needed where the slow points come near the end of theirs, or none has left yet
+      if (isDeep()) {
+        const max = spec.max
+        const all = cap(spec)
+        if (max < all && (slow > max / 2 || (!moving && !out.length && max < 64 * st.spec.max))) gp.steps = Math.min(all, max * (out.length ? 2 : 4))
+        else if (moving && out.length && slow < max / 8) gp.steps = Math.round(max / 2)
+      } else gp.steps = 0
+    }
+    if (fresh) {
+      floor = gp.floorTo
+      gp.top = topOf(gp.floorTo)
+    }
   }
   function findRoots(spec) {
-    // Newton: the roots to mark
-    if (spec.kind === 'newton' && !isDeep()) I.escapeRows({ ...spec, max: 60 }, place.abs(st.view), 24, 0, 24, new Float32Array(576), buf)
+    // Newton: the roots to mark, from the first view of it
+    if (spec.kind === 'newton' && !spec.roots.length) I.escapeRows({ ...spec, max: 60 }, isDeep() ? st.home : place.abs(st.view), 24, 0, 24, new Float32Array(576), buf)
   }
-  function gpuFrame(ctx, W, H, how) {
-    if (!gp.busy) {
-      const spec = deeper(st.spec)
-      findRoots(spec)
-      const job = gpuJob(spec, W, H, how)
-      if (job) {
-        const w = Math.max(64, Math.round(W * gp.scale))
-        const h = Math.max(64, Math.round(H * gp.scale))
-        gp.busy = true
-        card.draw({ ...job, w, h })
-        gp.last = { canvas: card.canvas, view: job.at, part: [0, H - h, w, h] }
-        card.done((ms) => {
-          gp.scale = clamp(gp.scale * (ms > 30 ? 0.75 : ms < 18 ? 1.15 : 1), 0.12, 1)
-          measure(job, true, () => (gp.busy = false))
-        })
-      } else gp.waits = true
-    }
-    ctx.fillStyle = colours().dark ? '#000000' : '#f6f8fb'
-    ctx.fillRect(0, 0, W, H)
-    drawSnap(ctx, st.snap, st.view, W, H)
-    drawSnap(ctx, gp.last, st.view, W, H)
+  // Newton's counts from the card are steps + the direction of the root / 1000; iterate.js has root + steps / 1000
+  const newtonCounts = (vals) => {
+    const roots = st.spec.roots
+    const dirs = roots.map((z) => (Math.hypot(...z) < 1e-6 ? 0 : (Math.atan2(z[1], z[0]) * 180) / Math.PI))
+    return vals.map((v) => {
+      if (v < 0) return v
+      const h = Math.round((v % 1) * 1000)
+      const off = dirs.map((d) => Math.abs(((h - d + 900) % 360) - 180))
+      return Math.max(0, off.indexOf(Math.min(...off))) + Math.min(999, Math.floor(v)) / 1000
+    })
   }
-  function gpuSharp(ctx, W, H, how, job) {
-    const now = () => job === st.job
-    const start = (tries) => {
-      if (!now()) return
-      const spec = deeper(st.spec)
-      findRoots(spec)
-      const g = gpuJob(spec, W, H, how)
-      if (!g) return (gp.waits = true) // drawn when the orbit is there
-      measure(g, false, () => {
-        if (!now()) return
-        if (tries < 12 && deeper(st.spec).max > spec.max) return start(tries + 1)
-        strips({ ...g, floor, top: topOf() }, H / (gp.scale === 1 ? 2 : 16), (ms) => {
-          fadeIn(ctx, card.canvas, W, H, () => {
-            st.snap = takeSnap(base, g.at, st.snap)
-            host.classList.remove('busy')
-            host.dataset.itBy = 'gpu'
-            host.dataset.itSharp = String(job)
-            overlay()
-            if (ms < 2500) finer({ ...g, floor, top: topOf() }, 1)
-          }, now)
-        }, true)
-      })
-    }
-    // strip by strip, each as high as the card manages in about two frames
-    const strips = (g, rows, then, show = false) => {
-      const t0 = performance.now()
-      let y0 = 0
-      const next = () => {
-        if (!now()) return
-        if (y0 >= H) return then(performance.now() - t0)
-        const m = Math.min(Math.max(1, Math.round(rows)), H - y0)
-        gp.last = null
-        card.draw({ ...g, y0, rows: m })
-        y0 += m
-        card.done((ms) => {
-          // a card that needs long for it: what is done so far shows
-          if (show && now() && performance.now() - t0 > 700) ctx.drawImage(card.canvas, 0, 0, W, y0, 0, 0, W, y0)
-          rows = ms > 60 ? rows / 2 : ms < 20 ? rows * 2 : rows
-          next()
-        })
-      }
-      next()
-    }
-    const SHIFTS = [null, [0.375, -0.125], [-0.375, 0.125], [0.125, 0.375], [-0.125, -0.375]]
-    const finer = (g, k) => {
-      if (k >= SHIFTS.length || !now()) return
-      strips({ ...g, shift: SHIFTS[k] }, H / 4, () => {
-        if (!now()) return
-        ctx.globalAlpha = 1 / (k + 1)
-        ctx.drawImage(card.canvas, 0, 0)
-        ctx.globalAlpha = 1
-        host.dataset.itFine = String(k)
-        if (k === SHIFTS.length - 1) st.snap = takeSnap(base, g.at, st.snap)
-        finer(g, k + 1)
-      })
-    }
-    // the frame before this one may still be on the card
-    const wait = () => (!now() ? null : gp.busy ? requestAnimationFrame(wait) : start(0))
-    wait()
-  }
+  // how much more a step of this rule costs than one of z² + c, about
+  const heavy = (t) => (!t || typeof t !== 'object' ? 0 : (t.t === 'fn' || t.t === 'pow' ? 3 : 1) + heavy(t.a) + heavy(t.b))
+  const log = compact ? { on: () => false, add() {}, left: () => null } : createLog()
+  let panning = 0
+  let busyTimer = 0
+  const world = createWorld({
+    card: () => card,
+    size: () => {
+      if (!st.shown || !st.spec || !st.gpu) return null
+      const f = fit()
+      if (f) follow()
+      return f && { W: f.w, H: f.h }
+    },
+    way: (H = 500) => way(H),
+    view: () => st.view,
+    driven: () => zoomer.busy(),
+    moving: () => zoomer.busy() || performance.now() < panning,
+    spec: () => deeper(st.spec),
+    rule: () => `${ruleKey(st.spec)}${st.spec.max}`,
+    palette: () => ruleKey(st.spec),
+    weight: (spec) => Math.max(1, heavy(spec.tree) / 5),
+    careful: () => careful,
+    job: (spec, view, how, A) => {
+      if (how !== 'deep') return { spec, view: place.abs(view) }
+      const now = reference(spec, A) // (asks for a better one in time)
+      const found = view === st.view ? now : reference(spec, A, view, false)
+      return found && { spec: { ...spec, max: spec.max }, view: place.abs(view), ...found }
+    },
+    look,
+    shade: (dt) => {
+      const k = 1 - Math.exp(-dt / 90)
+      gp.topTo = topOf(gp.floorTo)
+      const still = Math.abs(gp.floorTo - floor) < 0.02 && Math.abs(gp.topTo - gp.top) < 0.002
+      floor = still ? gp.floorTo : floor + (gp.floorTo - floor) * k
+      gp.top = still ? gp.topTo : gp.top + (gp.topTo - gp.top) * k
+      return { ...inks(colours().dark), floor, top: gp.top, newton: st.spec.kind === 'newton', still }
+    },
+    painted: (canvas, W, H) => {
+      const ctx = base.getContext('2d')
+      ctx.globalAlpha = 1
+      ctx.drawImage(canvas, 0, 0, W, H)
+    },
+    sharp: (level) => {
+      host.dataset.itLevel = String(level)
+      if (host.dataset.itSharp === String(st.job)) return
+      clearTimeout(busyTimer)
+      host.classList.remove('busy')
+      host.dataset.itBy = 'gpu'
+      host.dataset.itSharp = String(st.job)
+      if (st.kind === 'newton') overlay()
+    },
+    note: (dt, what) => log.on() && log.add(dt, what()),
+  })
   const times = () => {
     const el = r('times')
     const t = st.home.r / st.view.r
@@ -573,9 +569,11 @@ export function createIterations({ host, formulaSrc, toast, colours, compact = f
     st.gpu = on
     if (!on) {
       setFull(false)
+      world.rest(card)
       // back to where plain numbers can follow
       if (st.view.r < SHALLOW) st.view = { ...st.view, r: SHALLOW }
-    }
+    } else careful = Math.max(1, careful / 8)
+    paintLog()
     try {
       localStorage.setItem(GPU_KEY, on ? '1' : '0')
     } catch (e) {}
@@ -618,7 +616,8 @@ export function createIterations({ host, formulaSrc, toast, colours, compact = f
     follow()
     host.dataset.itJob = String(++st.job)
     const how = way(f.h)
-    if (how) gpuFrame(base.getContext('2d'), f.w, f.h, how)
+    if (st.reviving) return
+    if (how) zoomer.busy() ? world.step() : world.wake()
     else backdrop(base.getContext('2d'), f.w, f.h)
     overlay()
   }
@@ -636,10 +635,15 @@ export function createIterations({ host, formulaSrc, toast, colours, compact = f
     const how = way(H)
     if (how) {
       clearTimeout(sharpTimer)
-      host.classList.add('busy')
+      findRoots(st.spec)
       overlay()
-      return gpuSharp(ctx, W, H, how, job)
+      // (a line that says it is working, only when it takes long enough to be seen)
+      clearTimeout(busyTimer)
+      busyTimer = setTimeout(() => host.dataset.itSharp !== String(st.job) && host.classList.add('busy'), 300)
+      return world.wake()
     }
+    // (the picture stays until the card is back)
+    if (st.reviving) return
     host.dataset.itBy = 'cpu'
     backdrop(ctx, W, H)
     overlay()
@@ -814,7 +818,7 @@ export function createIterations({ host, formulaSrc, toast, colours, compact = f
       const more = asking === 'again'
       asking = false
       if (!st.probe) return
-      if (vals) sayFate(spec, vals[0])
+      if (vals) sayFate(spec, (st.kind === 'newton' ? newtonCounts(vals) : vals)[0])
       if (more) readout()
     })
   }
@@ -851,6 +855,7 @@ export function createIterations({ host, formulaSrc, toast, colours, compact = f
   // (a home as wide as a narrow window shows all of it)
   const goHome = () => zoomer.to(place.rel({ ...st.home, r: st.home.r * Math.max(1, 1 / st.A) }))
   let rest = 0
+  let hovering = 0
   const under = (p) => ({ x: st.view.cx + (p.x - 0.5) * 2 * st.view.r * st.A, y: st.view.cy - (p.y - 0.5) * 2 * st.view.r })
   attachPlane(over, {
     // the orbit follows the pointer, always; when it leaves, the orbit goes back to the point marked by a click
@@ -863,8 +868,13 @@ export function createIterations({ host, formulaSrc, toast, colours, compact = f
     },
     hover: (p) => {
       st.probe = under(p)
-      overlay()
-      readout()
+      // (a quick mouse moves more often than the screen shows)
+      hovering ||= requestAnimationFrame(() => {
+        hovering = 0
+        if (!st.reading || !st.shown) return
+        overlay()
+        readout()
+      })
     },
     click: (p) => {
       st.probe = under(p)
@@ -876,6 +886,7 @@ export function createIterations({ host, formulaSrc, toast, colours, compact = f
       zoomer.stop()
       st.view = { ...st.view, cx: st.view.cx - dx * 2 * st.view.r * st.A, cy: st.view.cy + dy * 2 * st.view.r }
       if (st.reading) st.probe = under(p)
+      panning = performance.now() + 130
       frame()
       clearTimeout(rest)
       rest = setTimeout(() => {
@@ -967,7 +978,7 @@ export function createIterations({ host, formulaSrc, toast, colours, compact = f
     if (look === 'lattice') {
       const pitch = 16
       const n = S / pitch
-      const vals = deep ? card.read(deep, n) : new Float32Array(n * n)
+      const vals = deep ? (spec.kind === 'newton' ? newtonCounts : (v) => v)(card.read(deep, n)) : new Float32Array(n * n)
       if (!deep) I.escapeRows(spec, place.abs(st.view), n, 0, n, vals, {})
       const px = new Uint8ClampedArray(n * n * 4)
       paint(vals, n * n, px, { dark: false, kind: spec.kind, roots: spec.roots, floor, max: spec.max })
@@ -995,7 +1006,7 @@ export function createIterations({ host, formulaSrc, toast, colours, compact = f
     const dark = look === 'night'
     if (deep) {
       st.job++ // what is being drawn on the card gives way
-      card.draw({ ...deep, dark, ramp: ramp(dark), wheel: (phaseLuts[dark] ||= C.phaseLut(dark)), inside: INSIDE[dark ? 'dark' : 'light'] })
+      card.draw({ ...deep, ...inks(dark) })
       ctx.drawImage(card.canvas, 0, 0)
       setTimeout(draw)
     }
@@ -1009,11 +1020,33 @@ export function createIterations({ host, formulaSrc, toast, colours, compact = f
     tag(ctx, say, 24, 24, 2, dark ? NIGHT : PAPER)
     return cv
   }
+  // the recording: started here, saved as a file by the person, never sent
+  function paintLog() {
+    const b = host.querySelector('[data-a="log"]')
+    if (!b) return
+    const left = log.on() || Boolean(log.left())
+    b.hidden = !st.gpu && !left
+    b.textContent = left ? 'Save the recording' : 'Record timings'
+  }
+  function toggleLog() {
+    if (!log.on() && !log.left()) {
+      log.start(`${card?.name || 'no card'}\nscreen ${innerWidth} × ${innerHeight}, ${devicePixelRatio} pixels a point\n${st.kind}, ${C.toText(st.spec.tree)}`)
+      toast?.('Recording. Zoom and move until it is slow, then press Save the recording. It stays on this device until you send it.')
+    } else {
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(new Blob([log.stop()], { type: 'text/plain' }))
+      a.download = 'desq-gpu-recording.txt'
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000)
+    }
+    paintLog()
+  }
   const fileName = () => `desq-iteration-${st.tpl === 'own' ? 'own' : st.tpl}.png`
   host.querySelector('.viz-btns').addEventListener('click', (e) => {
     const a = e.target.closest('[data-a]')?.dataset.a
     if (!a || !st.spec) return
-    if (a === 'copy') copyPicture(picture(), toast)
+    if (a === 'log') toggleLog()
+    else if (a === 'copy') copyPicture(picture(), toast)
     else if (a === 'save') pickMenu(e.target.closest('[data-a]'), SAVE_LOOKS, (look) => savePicture(picture(look), fileName().replace('.png', look === 'paper' ? '.png' : `-${look}.png`)))
     else if (a === 'julia') {
       // the Julia set of the c under the point (or the middle of the view)
@@ -1119,6 +1152,7 @@ export function createIterations({ host, formulaSrc, toast, colours, compact = f
 
   paintForm()
   paintGpu()
+  paintLog()
   numBox.set(st.kind === 'c' ? st.z0 : st.c)
   stepBox.set(st.step)
   if (!st.spec) setTemplate(I.TEMPLATES[0].id)
@@ -1134,6 +1168,7 @@ export function createIterations({ host, formulaSrc, toast, colours, compact = f
       setFull(false)
       st.shown = false
       st.job++
+      world.rest(card)
       zoomer.stop()
     },
     redraw() {

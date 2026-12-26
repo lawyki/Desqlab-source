@@ -74,9 +74,9 @@ function tokens(s, letters, has = null) {
       else if (cmd === 'sqrt') push('root', null, at)
       else if (cmd === 'pi') push('const', 'π', at)
       else if (cmd === 'circ') push('deg', null, at)
-      else if (FUNCS[cmd]) push('fn', cmd, at)
-      else if (GREEK[cmd] && letters.includes(GREEK[cmd])) push('var', GREEK[cmd], at)
-      else if (GREEK[cmd] && has?.(GREEK[cmd])) push('par', GREEK[cmd], at)
+      else if (Object.hasOwn(FUNCS, cmd)) push('fn', cmd, at)
+      else if (Object.hasOwn(GREEK, cmd) && letters.includes(GREEK[cmd])) push('var', GREEK[cmd], at)
+      else if (Object.hasOwn(GREEK, cmd) && has?.(GREEK[cmd])) push('par', GREEK[cmd], at)
       else throw new RealError(`I can't read “\\${cmd}” here.`, at)
     } else if ('+-*/^'.includes(ch)) push('op', ch, at), i++
     else if (ch === '−' || ch === '–') push('op', '-', at), i++

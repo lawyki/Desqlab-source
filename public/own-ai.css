@@ -1,7 +1,7 @@
 /* One's own AI, Ada or Alan (public/tutor-own.js, public/faces.js): their colours, the dark they stand on in the chat
    and in the steps after sign-up, choosing one, the first talk, the quick test and what it knows. One flat surface and
    one colour each. Loaded after tutor.css. */
-.ada { --own: #ff9a5a; --own-t: #ffb27a; --own-on: #231004; }
+.ada { --own: #ff86c4; --own-t: #ffa9d6; --own-on: #2b0619; }
 .alan { --own: #4bd3bf; --own-t: #6fe9d6; --own-on: #03211d; }
 
 /* ---- the dark: the same in both themes */
@@ -22,12 +22,14 @@
 .dusk .tu-plist, .dusk .tu-course { background: #25334a; }
 .dusk .tu-card .btn { background: #2c3b55; color: var(--ink); }
 .dusk :is(.tu-graph, .tu-visual, .tu-roots) { --k0: #6cb6ff; --k1: #f5a04e; --k2: #b79bff; }
-:root body .tutor.own { --tu-f: var(--own); --tu-on: var(--own-on); }
+/* also over the dark Physics' own purple in tutor.css */
+:root:root body .tutor.own:is(.ada, .alan) { --tu-f: var(--own); --tu-on: var(--own-on); }
 
 /* ---- a face */
 .own-face { display: block; width: 100%; aspect-ratio: 1; }
 .own-face canvas { display: block; width: 100%; height: 100%; }
 .tu-face.own { width: 40px; height: 40px; background: none; }
+.tu-wait .tu-face.own { width: 56px; height: 56px; }
 .tu-face.own.big { width: 96px; height: 96px; }
 .tu-slot { position: absolute; inset: 0; filter: drop-shadow(0 4px 8px rgb(6 12 24 / 0.35)); }
 .tu-slot:empty { display: none; }

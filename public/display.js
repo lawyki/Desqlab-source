@@ -22,10 +22,13 @@ export const CLASS = 'dq-display'
 export const HEAD = '\u2062'
 export const PART = '\u2061'
 export const CAP = '\u2064'
-export const KINDS = { [MARK]: CLASS, [HEAD]: 'dq-heading', [PART]: 'dq-part', [CAP]: 'dq-cap' }
+// A line that holds a figure can stand at the right edge, with the lines after it beside it. The mark means that only
+// on a line with a figure (sideHolds): anywhere else it is taken out.
+export const SIDE = '\u2060'
+export const KINDS = { [SIDE]: 'dq-side', [MARK]: CLASS, [HEAD]: 'dq-heading', [PART]: 'dq-part', [CAP]: 'dq-cap' }
 const CLASSES = Object.values(KINDS)
-const ANY = /[\u2061-\u2064]/
-const ANY_G = /[\u2061-\u2064]/g
+const ANY = /[\u2060-\u2064]/
+const ANY_G = /[\u2060-\u2064]/g
 const isMark = (ch) => ch !== undefined && ch in KINDS
 // the marks a text starts with (each kind once, in the order they stand)
 export function runOf(text) {
@@ -47,6 +50,8 @@ export const stripMarks = (s) => String(s ?? '').replace(ANY_G, '')
 const TAG = /<\/?([a-zA-Z][a-zA-Z0-9]*)(?:"[^"]*"|'[^']*'|[^'">])*>/g
 const BREAKS = new Set(['br', 'div', 'p', 'li', 'ul', 'ol', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th', 'blockquote', 'pre', 'hr'])
 
+const FIGURE_TAG = /<img\b[^>]*\bsrc="[^"]*figure\.svg\?f=/i
+
 // Stored (and already sanitised) HTML -> the same HTML with every marked line in a <div class="dq-display">.
 // Only text between whole tags is ever wrapped, so the result holds the same tags and attributes as what came in.
 export function displayBlocks(html) {
@@ -55,7 +60,7 @@ export function displayBlocks(html) {
   let out = ''
   let last = 0
   const line = (text, brk) => {
-    const run = runOf(text)
+    const run = FIGURE_TAG.test(text) ? runOf(text) : runOf(text).replace(SIDE, '')
     if (run) {
       out += `<div class="${classesOf(run).join(' ')}">${run}${stripMarks(text)}</div>`
       if (!/^<br/i.test(brk)) out += brk // the block ends the line: its <br> is not shown twice
@@ -115,6 +120,9 @@ const markOf = (line) => {
 }
 // the marks a line starts with ('' when it has none)
 const runOfLine = (line) => runOf(markOf(line)?.data || '')
+const FIGURE = /(?:^|\/)figure\.svg\?f=/
+const isFigure = (n) => n?.nodeType === 1 && n.nodeName === 'IMG' && FIGURE.test(n.getAttribute('src') || '')
+const holdsFigure = (line) => line.nodes.some((n) => isFigure(n) || (n.nodeType === 1 && [...n.querySelectorAll('img')].some(isFigure)))
 const lineHoldsStub = (line) => line.nodes.some(holdsStub)
 
 // every block of an editor, innermost first, and never one inside an open formula
@@ -233,11 +241,22 @@ function tidyRoot(root, saved) {
 // a mark anywhere but at the start of its line means nothing: it is taken out (lines that were joined, a paste)
 function stripStrays(root) {
   const leads = new Set()
-  for (const b of [root, ...blocksOf(root)]) for (const s of segments(b)) if (s.nodes) leads.add(markOf(s))
+  let changed = false
+  for (const b of [root, ...blocksOf(root)])
+    for (const s of segments(b)) {
+      const mark = s.nodes && markOf(s)
+      if (!mark) continue
+      leads.add(mark)
+      const at = runOf(mark.data).indexOf(SIDE)
+      if (at < 0 || holdsFigure(s)) continue
+      // the figure that stood at the right is gone: an ordinary line again
+      mark.deleteData(at, 1)
+      changed = true
+      if (!lead(s.nodes) && !s.br) mark.after(root.ownerDocument.createElement('br'))
+    }
   const walker = root.ownerDocument.createTreeWalker(root, 4) // text nodes
   const texts = []
   for (let n = walker.nextNode(); n; n = walker.nextNode()) if (ANY.test(n.data) && !n.parentElement.closest('.' + STUB)) texts.push(n)
-  let changed = false
   for (const t of texts) {
     const from = leads.has(t) ? runOf(t.data).length : 0
     for (let i = t.data.length - 1; i >= from; i--) {
@@ -380,8 +399,6 @@ export function toggleKind(root, selection, ch) {
 // A figure or a graph is a picture on a line of its own to the eye, whatever stands before or after it in the text.
 // So Tab takes it alone: when the caret is right beside a figure, or in words that share its line, that line is
 // divided with <br>s until the figure (or the words) is a line of its own.
-const FIGURE = /(?:^|\/)figure\.svg\?f=/
-const isFigure = (n) => n?.nodeType === 1 && n.nodeName === 'IMG' && FIGURE.test(n.getAttribute('src') || '')
 const says = (n) => (n.nodeType === 3 ? stripMarks(n.data).trim() !== '' : true)
 function figureAlone(root, selection) {
   if (!selection?.rangeCount) return
@@ -420,10 +437,61 @@ function figureAlone(root, selection) {
   if (isFigure(nodes[at])) selection.collapse(nodes[at].parentNode, indexOf(nodes[at]) + 1)
 }
 
-// Tab: the line the caret is on becomes centered, or goes back to the left when it is.
+// Tab: the line the caret is on becomes centered, or goes back to the left when it is. A figure has one more place:
+// from the middle it goes to the right edge, with the lines after it beside it, and from there back to the left.
 export function toggleLine(root, selection) {
   figureAlone(root, selection)
-  return toggleKind(root, selection, MARK)
+  const line = caretLine(root, selection)
+  const run = line && holdsFigure(line) ? runOfLine(line) : ''
+  if (run.includes(SIDE)) return toggleKind(root, selection, SIDE)
+  if (!run.includes(MARK)) return toggleKind(root, selection, MARK)
+  markOf(line).replaceData(run.indexOf(MARK), 1, SIDE)
+  normalize(root, selection)
+  keepCaretAfterMark(root, selection)
+  return true
+}
+function caretLine(root, selection) {
+  if (!selection?.rangeCount) return null
+  const r = selection.getRangeAt(0)
+  const at = r.startContainer
+  if (!root.contains(at) || (at.nodeType === 1 ? at : at.parentElement).closest('.' + STUB)) return null
+  return lineAt(root, at, r.startOffset)
+}
+
+// Writing goes on beside a figure at the right, never under it in its narrow column: when the caret stands at the
+// figure, it moves to a new line after it first. Returns whether it moved.
+export function writeBeside(root, selection) {
+  if (!selection?.isCollapsed) return false
+  const line = caretLine(root, selection)
+  const side = line?.block
+  if (!line || !runOfLine(line).includes(SIDE) || !holdsFigure(line) || side === root) return false
+  const doc = root.ownerDocument
+  const next = side.nextSibling
+  let br = next && isBr(next) ? next : null // an empty line waits there already
+  if (next && isBlock(next) && !next.classList.length && next.childNodes.length === 1 && isBr(next.firstChild)) br = next.firstChild
+  if (!br) side.after((br = doc.createElement('br')))
+  selection.collapse(br.parentNode, indexOf(br))
+  return true
+}
+// Backspace at the start of the line under such a figure would pull that line in under the figure: the caret goes to
+// the figure instead (one more press takes the figure). Returns whether it did.
+export function backToFigure(root, selection) {
+  if (!selection?.isCollapsed) return false
+  const line = caretLine(root, selection)
+  if (!line || runOfLine(line)) return false
+  const r = selection.getRangeAt(0)
+  const before = root.ownerDocument.createRange()
+  if (line.before) before.setStartBefore(line.before)
+  else before.setStart(line.block, line.block.childNodes.length)
+  before.setEnd(r.startContainer, r.startOffset)
+  if (before.toString() || before.cloneContents().querySelector('img')) return false
+  const first = line.before
+  const prev = first?.previousSibling || (line.block !== root && (!first || !first.previousSibling) ? line.block.previousSibling : null)
+  if (prev?.nodeType !== 1 || !prev.classList.contains(KINDS[SIDE])) return false
+  const img = [...prev.querySelectorAll('img')].filter(isFigure).at(-1)
+  if (!img) return false
+  selection.collapse(img.parentNode, indexOf(img) + 1)
+  return true
 }
 
 // ---------------------------------------------------------------- wiring an editor
@@ -471,8 +539,14 @@ export function attach(container) {
     'keydown',
     (e) => {
       const el = field()
-      if (!el || e.target !== el || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return
+      if (!el || e.target !== el || e.isComposing) return
       const sel = doc.getSelection()
+      const mod = e.ctrlKey || e.metaKey
+      // a letter (also one that is put together: a dead key, a phone's keyboard), or Ctrl+E for a formula. AltGr types too
+      const writes = e.getModifierState?.('AltGraph') || !mod ? e.key.length === 1 || ['Dead', 'Process', 'Unidentified'].includes(e.key) : e.key.toLowerCase() === 'e'
+      if (writes) writeBeside(el, sel)
+      if (mod || e.altKey) return
+      if (e.key === 'Backspace' && backToFigure(el, sel)) return e.preventDefault()
       if (e.key === 'Tab' && !e.shiftKey) {
         if (el.querySelector('.' + STUB)) return // a formula is open: the key is the formula's
         if (!toggleLine(el, sel)) return
@@ -497,6 +571,7 @@ export function attach(container) {
     },
     true,
   )
+  container.addEventListener('paste', (e) => field()?.contains(e.target) && writeBeside(field(), doc.getSelection()), true)
   container.addEventListener(
     'beforeinput',
     (e) => {

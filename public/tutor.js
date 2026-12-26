@@ -8,7 +8,7 @@
 // name, a face and what it knows about them (public/tutor-own.js). The conversations live in this browser only (public/tutor-history.js).
 //
 // Everything written by a person or the model goes in through textContent, KaTeX or esc().
-import { cleanParts } from './tutor-parts.js'
+import { cleanParts, FULL_GRADING } from './tutor-parts.js'
 import { COURSES, courseOf } from './courses.js'
 import * as C from './cplx.js'
 import { grouped, historyIn, placeOf } from './tutor-history.js'
@@ -19,7 +19,8 @@ import { bars, pieces } from './tutor-area.js'
 import { drawSolid } from './tutor-solid.js'
 import { startTour, TOURS } from './tutor-tour.js'
 import { createOwn, flyFace } from './tutor-own.js'
-import { faceHtml } from './faces.js'
+import { cheer, faceHtml } from './faces.js'
+import { RECAP, saysCourse } from './own-ai.js'
 import { t } from './i18n.js'
 
 const KEY = 'desq-tutor-chat' // the conversation open in this tab (sessionStorage)
@@ -69,6 +70,7 @@ export function promptsFor(where, turn = 0) {
   if (where.task) return [t('Where do I start?'), t('Is my last line right?'), t('Show me what this looks like'), t('Which rule do I need here?'), t('I’m stuck on this')]
   const some = where.courses?.length ? where.courses : ['MAA2', 'MAA5', 'MAA6', 'FY4', 'MAA3', 'MAA7'].filter(where.shown || (() => true))
   const pick = (i) => some[(turn + i) % some.length]
+  if (where.recap) return [t('What should I recap first?'), t('Plan me a session'), t('Quiz me across the courses'), t('Which topic is hardest for me?'), t('Continue where I left off')]
   if (c) return [t('What should I do next in {0}?').replace('{0}', c.id), t('Plan me a session'), t('Continue where I left off'), t('Quiz me on {0}').replace('{0}', c.id), t('How far am I in {0}?').replace('{0}', c.id), t('Which topic is hardest for me?')]
   if (!some.length) return [t('Which topic should I work on?'), t('Plan me a session'), t('Continue where I left off'), t('Quiz me on quadratic equations'), t('Show me around Desq'), t('Draw the graph of sin 2x')]
   return [t('I’m on {0}').replace('{0}', pick(0)), t('Plan me a session'), t('Continue where I left off'), t('Help me with {0}').replace('{0}', pick(1)), t('Show me around Desq'), t('Draw the graph of sin 2x')]
@@ -304,11 +306,13 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
       else if (what === 'past') look(!looking())
       else if (what === 'size') size(!el.classList.contains('big'))
       else if (what === 'say') {
+        if (b.dataset.course) act.course(b.dataset.course)
         send(b.dataset.say || b.textContent, b)
         // the button goes away, so the keys go to the field (Esc still closes the chat)
         if (!touch()) pen.focus()
       }
       else if (what === 'courses') pickCourse()
+      else if (what === 'recap') act.course(RECAP), renderLog(), rotate()
       else if (what === 'again') retry()
     })
     wear()
@@ -607,8 +611,8 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
     const d = document.createElement('div')
     d.className = 'tu-reply live'
     const mine = COURSES.filter((c) => where().shown?.(c.id) !== false)
-    const group = (name, list) => (!list.length ? '' : `<div class="tu-cgroup"><h3>${name}</h3><div>${list.map((c) => `<button type="button" class="tu-course" data-tu="say" data-say="${esc(t('I’m on {0}').replace('{0}', c.id))}" translate="no"><b>${c.id}</b><small>${esc(lang() === 'fi' ? c.fi : c.en)}</small></button>`).join('')}</div></div>`)
-    d.innerHTML = `<div class="tu-card tu-courses">${group('Mathematics', mine.filter((c) => c.id.startsWith('M')))}${group('Physics', mine.filter((c) => c.id.startsWith('F')))}</div>`
+    const group = (name, list) => (!list.length ? '' : `<div class="tu-cgroup"><h3>${name}</h3><div>${list.map((c) => `<button type="button" class="tu-course" data-tu="say" data-course="${c.id}" data-say="${esc(t('I’m on {0}').replace('{0}', c.id))}" translate="no"><b>${c.id}</b><small>${esc(lang() === 'fi' ? c.fi : c.en)}</small></button>`).join('')}</div></div>`)
+    d.innerHTML = `<div class="tu-card tu-courses"><button type="button" class="tu-chip" data-tu="recap"><span>${t('I’ve done them all, recapping for the finals')}</span></button>${group('Mathematics', mine.filter((c) => c.id.startsWith('M')))}${group('Physics', mine.filter((c) => c.id.startsWith('F')))}</div>`
     log().replaceChildren(d)
     log().scrollTop = 0
   }
@@ -663,10 +667,12 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
       await Promise.race([katex().catch(() => {}), new Promise((r) => setTimeout(r, 2500))])
       if (busy !== mine) return
       if (body.taskId) for (const p of parts) if (p.kind === 'spot') p.on = body.taskId
+      if (body.taskId && act.hasGrading(body.taskId)) for (const p of parts) if (FULL_GRADING.test(JSON.stringify(p))) p.grading = body.taskId
       chat.push({ role: 'assistant', parts })
       keep()
       wait.remove()
       addReply(parts, { live: true })
+      if (parts.some((p) => p.kind === 'look' && p.tone === 'good') && !parts.some((p) => p.kind === 'look' && p.tone !== 'good')) cheer()
       // the places it asks to look at again are lit in the answer itself
       lookAt(parts.filter((p) => p.kind === 'look' && p.tone !== 'good').flatMap((p) => p.lines.map((l) => l.quote)))
     } catch (e) {
@@ -703,6 +709,23 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
       node.classList.add('raw')
     }
   }
+  // "See the full grading" in a reply: pressing it puts the chat away and opens the grading. A span, so that it breaks
+  // over two lines like the words around it
+  let grading = '' // the task whose grading the part being drawn may open
+  function placeLink(name, id) {
+    const a = document.createElement('span')
+    a.className = 'tu-link'
+    a.setAttribute('role', 'button')
+    a.tabIndex = 0
+    a.textContent = name
+    const run = () => {
+      close()
+      setTimeout(() => act.grading(id), still() ? 0 : 200) // it rises while the chat is still on its way out
+    }
+    a.addEventListener('click', run)
+    a.addEventListener('keydown', (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), run()))
+    return a
+  }
   function writeText(node, text) {
     String(text).split(/(\$\$[^$]+\$\$|\$[^$\n]+\$)/).forEach((piece, i) => {
       if (i % 2) {
@@ -712,7 +735,7 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
         s.textContent = tex
         node.append(s)
         window.katex ? math(s, tex) : katex().then(() => math(s, tex)).catch(() => {})
-      } else node.append(piece)
+      } else node.append(...(grading ? piece.split(FULL_GRADING) : [piece]).map((s, j) => (j % 2 ? placeLink(s, grading) : s)))
     })
     return node
   }
@@ -749,7 +772,9 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
     log().append(box)
     let at = 0
     for (const p of parts) {
+      grading = p.grading || ''
       const card = draw(p, live)
+      grading = ''
       if (!card) continue
       box.append(card)
       if (live && !still()) {
@@ -1024,7 +1049,8 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
 
   function courseCard(p, live) {
     const c = courseOf(p.id)
-    if (live) act.course(c.id)
+    // one who recaps every course and asks about one of them is still recapping, unless they say that they are on it
+    if (live && (!where().recap || saysCourse(chat.findLast((m) => m.role === 'user')?.text || ''))) act.course(c.id)
     const pr = act.progress(c.id)
     const R = 15.5
     const len = 2 * Math.PI * R
@@ -1427,7 +1453,7 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
     for (const c of log().querySelectorAll('.tu-plan')) c.paint()
     if (shown && !chat.length && !busy && !own.talking() && !el.querySelector('.tu-courses')) {
       // the suggestions belong to where you are now
-      const key = JSON.stringify([where().view, where().task, where().doc, where().course])
+      const key = JSON.stringify([where().view, where().task, where().doc, where().course, where().recap])
       if (el.dataset.at !== key) (el.dataset.at = key), renderLog(), rotate()
     }
   }
@@ -1442,5 +1468,5 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
       own.begin()
     }, still() ? 0 : 1000)
   }
-  return { sync, open, close, isOpen, meet, choose: () => (open(), own.choose()), about: () => (open(), own.about()), send: (text) => (open(), send(text)) }
+  return { sync, open, close, isOpen, meet, cheer, choose: () => (open(), own.choose()), about: () => (open(), own.about()), send: (text) => (open(), send(text)) }
 }

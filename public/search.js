@@ -35,7 +35,7 @@ export function htmlText(html) {
     return ` $${latex}$ `
   })
   s = s.replace(/<br\s*\/?>|<\/(div|p|li|h\d|tr)>/gi, '\n').replace(/<[^>]*>/g, '')
-  return decode(s).replace(/\u2063/g, '').replace(/[ \t ]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim()
+  return decode(s).replace(/[\u2060\u2063]/g, '').replace(/[ \t ]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim()
 }
 
 const titleOther = (t) => {

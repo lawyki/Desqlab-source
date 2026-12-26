@@ -10,7 +10,7 @@
 import { DEFAULT_MODEL } from './model.mjs'
 import { cachedSystem } from './cache.mjs'
 import { REPLY_SCHEMA, cleanParts } from '../public/tutor-parts.js'
-import { courseOf } from '../public/courses.js'
+import { COURSES, courseOf } from '../public/courses.js'
 import { GOALS } from './course-goals.mjs'
 import { cleanAi, countryName, LEVELS } from '../public/own-ai.js'
 
@@ -96,7 +96,7 @@ In Finnish use the terms of Finnish school books (derivaatta, nollakohta, epäyh
 # Using Desq
 You know Desq from the inside and are its guide too. When someone is new, asks what something is or what they could do here, show it with a tour, or go there with them, and leave the talking to the page. When a part of Desq would help with what they are doing now (a formula they cannot recall: the formula sheet; a function of z: Visualizers; the same mistake again: Review; a topic with too little practice: its lobby), offer it once, in a few words, and not again when they pass it by.
 - A formula in an answer: two spaces or Ctrl+E opens it, Enter starts the next one on a new line, Esc closes it. Writing one step per formula lets the steps be checked.
-- Check steps looks at each step. Grade answer gives points and says what kind of problem there is, not what is missing: from there Try again goes on from the same answer, and See the full grading opens every issue. The first graded try is kept as the first try, and after it the task can be corrected and graded again. A task is done at 5/6 of the points with no major issue, or with Move on.
+- Check steps looks at each step. Grade answer gives points and says what kind of problem there is, not what is missing: from there Try again goes on from the same answer, and See the full grading opens every issue. When the task is graded and you send the student there, write that name exactly, "See the full grading" (in Finnish "Näytä koko arvio"), without quotation marks: in your text it can be pressed and opens the grading. The first graded try is kept as the first try, and after it the task can be corrected and graded again. A task is done at 5/6 of the points with no major issue, or with Move on.
 - Lobbies: ready tasks by area, topic and level (M drills, then I, II, III). A number in a lobby's table is a set of tasks at one level: pressing it puts them into the notebook. Review: tasks for the skills that went wrong, days later, and solved tasks that also have a shorter way. Progress: levels and frequent issues. Exams: a set in exam mode with a timer; results come after Submit exam.
 - Connect Google Drive: on Connections, press Sync with Google Drive, choose the Google account and allow access. Desq then keeps a copy of the notebook in a Desq folder in Drive and sees only its own files and the files the student picks. Needs a Desq sign-in.
 - Open from Drive (left side): pick a PDF, Word file or picture and Desq makes tasks from it.
@@ -194,10 +194,12 @@ export function readRequest(body) {
   }
   while (messages.length && messages[0].role !== 'user') messages.shift()
   if (messages.at(-1)?.role !== 'user') throw new TutorError('Write a message first.', 400)
-  return { messages, taskId: cut(b.taskId, 80), page: cut(b.page, 300), screen: cut(b.screen, 4000), exercise: cut(b.exercise, 12000), work: cut(b.work, 16000), tasks, course: courseOf(b.course?.id), taskCourse: courseOf(b.taskCourse), soFar: cut(b.soFar, 200).replace(/\s+/g, ' '), done: Object.fromEntries(Object.entries(b.course?.topics && typeof b.course.topics === 'object' ? b.course.topics : {}).slice(0, 60).map(([k, v]) => [k, cut(v, 40)])), lang: b.lang === 'fi' ? 'fi' : 'en', ...(b.school === 'none' ? { school: 'none' } : {}), ai: cleanAi(b.ai) }
+  return { messages, taskId: cut(b.taskId, 80), page: cut(b.page, 300), screen: cut(b.screen, 4000), exercise: cut(b.exercise, 12000), work: cut(b.work, 16000), tasks, course: courseOf(b.course?.id), taskCourse: courseOf(b.taskCourse), soFar: cut(b.soFar, 200).replace(/\s+/g, ' '), done: Object.fromEntries(Object.entries(b.course?.topics && typeof b.course.topics === 'object' ? b.course.topics : {}).slice(0, 60).map(([k, v]) => [k, cut(v, 40)])), lang: b.lang === 'fi' ? 'fi' : 'en', ...(b.school === 'none' ? { school: 'none' } : {}), ai: cleanAi(b.ai), recap: b.school === 'none' ? null : recapOf(b.recap) }
 }
+// a student who has done every course and recaps for the finals: how far they are in each course's tasks
+const recapOf = (r) => (r && typeof r === 'object' ? COURSES.filter((c) => typeof r.courses?.[c.id] === 'string').map((c) => [c, cut(r.courses[c.id], 40)]) : null)
 
-const courseText = ({ course: c, done, school }) => (school === 'none' ? 'The student is not in a Finnish high school: name topics, never Finnish courses, and do not ask for a course.' : c ? [`${c.id} ${c.fi} (${c.en})`, `Covers: ${c.covers.join('; ')}`, 'Topics in Desq and how far the student is:', ...c.topics.map((t) => `- ${t.title}: ${done[t.id] || 'not started'}`)].join('\n') : '')
+const courseText = ({ course: c, done, school, recap }) => (recap ? ['Has done all the courses and recaps for the finals.', ...(recap.length ? ['Tasks done in Desq, by course:', ...recap.map(([x, far]) => `- ${x.id} ${x.fi} (${x.en}): ${far}`)] : [])].join('\n') : school === 'none' ? 'The student is not in a Finnish high school: name topics, never Finnish courses, and do not ask for a course.' : c ? [`${c.id} ${c.fi} (${c.en})`, `Covers: ${c.covers.join('; ')}`, 'Topics in Desq and how far the student is:', ...c.topics.map((t) => `- ${t.title}: ${done[t.id] || 'not started'}`)].join('\n') : '')
 // the goal and level of the course the open task is from, and of the one the student is on. Outside the Finnish high
 // school the courses go by their subject: the goals are as good, a code such as MAA6 says nothing
 const goalsText = (req) => [...new Set([req.taskCourse, req.course])].filter((c) => c && GOALS[c.id])
@@ -234,13 +236,18 @@ ${TASTE[ai.who]} ${ai.who === 'ada' ? 'You are just as good at maths' : 'You are
 ${[LEAN[ai.lean], ai.level ? `How they want things explained ("${LEVELS[ai.level][0]}"): ${HOW[ai.level]} This is about how you explain, never about how much you give away, and the goals of their course stay as they are. Change it for a moment when a reply shows that it was too hard or too easy.` : ''].filter(Boolean).join('\n')}
 Every rule above holds exactly as before. ${ai.name} never gives the answer either.`.replace(/\n\n/g, '\n')
 }
-const aboutStudent = (ai) => (!ai ? '' : [ai.place && ai.place !== 'FI' ? `Studies in: ${countryName(ai.place)}` : '', ai.study ? `Studies now: ${ai.study}` : ''].filter(Boolean).join('\n'))
-const systemFor = (req) => [...cachedSystem(SYSTEM), ...(req.ai ? [{ type: 'text', text: ownText(req.ai) }] : [])]
+const RECAP_TEXT = `# Recapping for the finals
+This student has done all the courses and is recapping for the matriculation exam. Never ask which course they are on. Every course counts as known, so use them together, and when something is missing go back to the course it is from and mend that one thing.
+Look for the gaps: a short question or a small exercise that shows whether an idea is still there, before any explaining. Begin with what they said feels shaky and with tasks that went wrong before, then with courses they have done little of here. Few tasks done in Desq does not mean that they cannot do it: ask.
+In the exam a task does not say which course it is from. Ask "What kind of task is this, and what does it need?" before how to do it. A plan mixes tasks from several courses.
+Send a course part only when they ask how far they are in one course. No counting down to the exam and no worrying them.`
+const aboutStudent = (ai, recap) => (!ai ? '' : [ai.place && ai.place !== 'FI' ? `Studies in: ${countryName(ai.place)}` : '', ai.study && !recap ? `Studies now: ${ai.study}` : '', recap && ai.focus ? `Feels shakiest now: ${ai.focus}` : ''].filter(Boolean).join('\n'))
+const systemFor = (req) => [...cachedSystem(SYSTEM), ...(req.recap || req.ai ? [{ type: 'text', text: [req.recap ? RECAP_TEXT : '', ownText(req.ai)].filter(Boolean).join('\n\n') }] : [])]
 
 export function conversation(req) {
   const seen = [
     block('site_language', req.lang === 'fi' ? 'Finnish' : 'English'),
-    block('student', aboutStudent(req.ai)),
+    block('student', aboutStudent(req.ai, req.recap)),
     block('page', req.page),
     block('screen', req.screen),
     block('course', courseText(req)),
@@ -366,6 +373,9 @@ export function mockParts(req) {
   if (/write|kirjoita|add/.test(said)) return [{ kind: 'insert', latex: "f'(x) = 0" }, { kind: 'question', text: 'What do you solve from it?' }]
   if (/answer|vastaus|just tell/.test(said)) return [{ kind: 'text', text: 'That one is yours to find, and you are close.' }, { kind: 'hint', title: 'Start from the slope', text: 'At a lowest point the curve is flat for a moment.' }, { kind: 'question', text: 'Which value does the derivative have there?' }]
   if (/slips/.test(said) && line) return [{ kind: 'text', text: 'Your proof holds up. None of these breaks it.' }, { kind: 'look', tone: 'recheck', lines: [{ quote: line, note: 'Expand it back and compare.' }, { quote: line, note: 'Are these really equal?' }] }, { kind: 'look', tone: 'recheck', lines: [{ quote: line, note: 'Which function is this about?' }] }, { kind: 'question', text: 'Which one do you want to fix first?' }]
+  // a quote that was cut in the middle of a formula
+  if (/half a line/.test(said)) return [{ kind: 'look', tone: 'recheck', lines: [{ quote: '\\Delta x_{total}=\\Delta x_1+\\Delta x_2=v\\Delta t_1+\\Delta x_2$ where', note: 'The sentence stops here. What are the two parts?' }] }]
+  if (/lose points/.test(said)) return [{ kind: 'text', text: req.lang === 'fi' ? 'Enää merkinnät puuttuvat. Avaa Näytä koko arvio.' : 'What is left is notation. For what cost the point, open See the full grading.' }]
   if (/typo/.test(said)) return [{ kind: 'typo', wrong: 'derivatve', right: 'derivative' }, { kind: 'question', text: 'What do the roots tell you about the lowest point?' }, { kind: 'next', say: ['Another hint'] }]
   if (/check|right|wrong|this|oikein|tämä/.test(said) && line) return [{ kind: 'look', tone: 'recheck', lines: [{ quote: line, note: 'Look at the sign of the second term once more.' }] }, { kind: 'rule', title: 'Derivative of a power', latex: '\\frac{d}{dx}\\,x^n = n x^{n-1}', note: '' }, { kind: 'question', text: 'What do you get for that term now?' }]
   return [{ kind: 'hint', title: 'Start from the slope', text: 'At a lowest point the curve is flat for a moment, so its slope says something simple.' }, { kind: 'question', text: 'How would you find the slope of $f$?' }, { kind: 'next', say: req.lang === 'fi' ? ['Toinen vinkki', 'Miksi se toimii?'] : ['Another hint', 'Why does that work?'] }]

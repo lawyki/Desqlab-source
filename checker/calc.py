@@ -12,6 +12,7 @@ The reader is strict on purpose. A calculator that guesses what a line means and
 one that says it does not understand, so what is not known, or can be read in two ways, is an error that says why. And a
 result is compared with the line it came from, with numbers, before it is given.
 """
+import cmath
 import random
 import re
 
@@ -25,10 +26,19 @@ ROW_TIMEOUT = 6
 MAX_TEX = 600
 MAX_ROWS = 30
 MAX_BITS = 6000  # a power with more digits than fit on a page
+BUDGET = 15  # seconds for a whole window (server/stepchecker.js ends the process a little later)
 
 
 class CalcError(Exception):
     """What is wrong with a line, in words for the person who wrote it (Finnish in public/i18n-fi.js)."""
+
+
+def bounded(e):
+    """e, unless a number in it has grown far past what can be shown. Not only for the reader's sake: writing such a
+    number out is one long step inside Python that no time limit can end, and everybody's calculator waits for it."""
+    if any(max(int(n.p).bit_length(), int(n.q).bit_length()) > 4 * MAX_BITS for n in e.atoms(sp.Rational)):
+        raise CalcError("This number is too long to write out.")
+    return e
 
 
 # ---------------------------------------------------------------- the LaTeX as tokens
@@ -187,12 +197,14 @@ class Env:
     def __init__(self):
         self.values = {}
         self.funcs = {}
+        self.decimals = set()  # the names above that were given with decimals: what is worked out with them has decimals too
 
     def bound(self, *names):
         """the same without these letters: they are the variable of an integral, a limit or a sum"""
         env = Env()
         env.values = {k: v for k, v in self.values.items() if k not in names}
         env.funcs = self.funcs
+        env.decimals = self.decimals
         env.taken = getattr(self, "taken", frozenset()) | set(names)
         return env
 
@@ -204,6 +216,10 @@ class Reader:
 
     def __init__(self, toks, env, facts):
         self.t, self.k, self.env, self.f = toks, 0, env, facts
+
+    def noted(self, name):
+        if name in self.env.decimals:
+            self.f["decimal"] = True
 
     # ---- small steps
     def peek(self, ahead=0):
@@ -290,7 +306,7 @@ class Reader:
             total = total + sign * v
         if self.at("cmd", "pm") or self.at("cmd", "mp"):
             raise CalcError(PLUS_MINUS)
-        return total
+        return bounded(total)
 
     def starts(self):
         k, v = self.peek()
@@ -464,6 +480,7 @@ class Reader:
         call = self.at("op", "(")
         if name in env.funcs and name not in env.taken:
             var, body = env.funcs[name]
+            self.noted(name)
             if not call:
                 raise CalcError("Write %s with its variable, as in %s(%s)." % (plain(name), plain(name), plain(var)))
             self.take()
@@ -488,6 +505,7 @@ class Reader:
             raise CalcError("%s is not known yet. Write it on a line above: %s(x) = …" % (plain(name), plain(name)))
         if name in env.values:
             self.f["worked"] = True
+            self.noted(name)
             return env.values[name]
         if name not in env.taken:
             if name == "e":
@@ -751,7 +769,11 @@ def value(e):
 
 def close(a, b, eps=1e-7, least=1.0):
     """least: the size under which a difference is taken for rounding (0: only the numbers themselves count)"""
-    return a is not None and b is not None and a == a and b == b and abs(a - b) <= eps * max(least, abs(a), abs(b))
+    # (a number past 1e308 is "infinite" here: nothing can be said of it, and Python 3.11, which the server runs, stops at
+    # the difference of two such)
+    if a is None or b is None or not (cmath.isfinite(a) and cmath.isfinite(b)):
+        return False
+    return abs(a - b) <= eps * max(least, abs(a), abs(b))
 
 
 def same_value(a, b, positive=False):
@@ -849,6 +871,7 @@ def terminating(q, most=8):
 
 
 def decimal_text(q):
+    bounded(q)
     from decimal import Decimal, localcontext
     with localcontext() as c:
         c.prec = 60
@@ -1459,8 +1482,10 @@ def definition(toks, env):
             var, more = letter_of(rest[1:-1])
         except CalcError:
             return None
-        # x(y) = … is a product, f(x) = … is a function: a capital or one of the letters that name functions
-        if not more and (sure or re.match(r"[f-hF-HP-WA-CKLMNs-vpqr]", name)) and not (name in ("x", "y", "z")):
+        # x(y) = … is a product, f(x) = … is a function: a capital or one of the letters that name functions, and
+        # y(x) and a place as time goes on, x(t)
+        place = name in ("x", "y", "z")
+        if not more and (sure or re.match(r"[f-hF-HP-WA-CKLMNs-vpqr]", name) or place) and not (place and var != "t" and name + var != "yx"):
             return name, var, right
     return None
 
@@ -1479,11 +1504,15 @@ def define(toks, env):
         if v.free_symbols or not v.is_finite:
             return None  # y = 2x + 1 is an equation
         env.values = {**env.values, name: v}
+        env.decimals = env.decimals - {name}
     else:
         r = Reader(right, env.bound(var), facts)
         v = r.expr()
         r.end()
         env.funcs = {**env.funcs, name: (var, v)}
+        env.decimals = env.decimals - {name}
+    if facts.get("decimal"):
+        env.decimals = env.decimals | {name}
     return name, var, v, facts
 
 
@@ -1579,7 +1608,7 @@ def calculate(req):
     lang = "fi" if req.get("lang") == "fi" else "en"
     env = Env()
     out = []
-    deadline = sc.time.monotonic() + sc.REQUEST_BUDGET
+    deadline = sc.time.monotonic() + BUDGET
     for k, r in enumerate(rows):
         tex, op = str(r.get("tex") or ""), str(r.get("op") or "")[:40]
         if not tex.strip():

@@ -16,6 +16,7 @@ const PAD = 14
 export const MAX_JSON = 6000
 export const MAX_LETTERS = 8
 export const MAX_ITEMS = 160
+export const MAX_CURVES = 12 // twice what the graph builder draws: each one costs hundreds of values, and anyone can ask for a picture
 export const TOLERANCE = 10 // degrees: a direction further off than this is wrong
 export const COMPONENTS = ['battery', 'source', 'resistor', 'lamp', 'capacitor', 'diode', 'switch', 'ammeter', 'voltmeter']
 export const COMPONENT_NAME = { battery: 'battery', source: 'voltage source', resistor: 'resistor', lamp: 'lamp', capacitor: 'capacitor', diode: 'diode', switch: 'switch', ammeter: 'ammeter', voltmeter: 'voltmeter' }
@@ -75,6 +76,8 @@ export function clean(input) {
   }
   if (!f || typeof f !== 'object' || !Array.isArray(f.items)) return null
   const out = { v: 1, w: num(f.w, 4, 60, 16), h: num(f.h, 3, 40, 10), items: [] }
+  // what is shown of the page, in its pixels [x, y, w, h]: the builders cut the empty edges off (cropOf in figureui.js)
+  if (Array.isArray(f.crop) && f.crop.length === 4 && f.crop.every((v) => Number.isFinite(Number(v))) && f.crop[2] >= 24 && f.crop[3] >= 24) out.crop = f.crop.map((v) => Math.round(num(v, -4800, 4800, 0)))
   const title = str(f.title, 60)
   if (title) out.title = title
   const ids = new Set()
@@ -158,7 +161,7 @@ export function clean(input) {
         // a function's graph: its formula as it was typed, over the whole axis or from one value to another
         it.axes = str(raw.axes, 12)
         it.f = str(raw.f, MAX_FORMULA)
-        if (!it.f) continue
+        if (!it.f || out.items.filter((i) => i.t === 'curve').length >= MAX_CURVES) continue
         if (raw.off) it.off = true
         if (Number.isInteger(raw.c) && raw.c >= 0 && raw.c < CURVE_COLORS.length) it.c = raw.c
         for (const k of ['from', 'to']) if (raw[k] != null && raw[k] !== '' && Number.isFinite(Number(raw[k]))) it[k] = p6(raw[k])
@@ -1113,8 +1116,10 @@ export function render(input, opts = {}) {
     const [x, y] = k.split(',').map(Number)
     out.push(`<circle cx="${fmt(X(x))}" cy="${fmt(Y(y))}" r="3" fill="${INK}"/>`)
   }
-  const bg = opts.transparent ? '' : `<rect width="${W}" height="${H}" fill="#ffffff"/>`
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img"><title>${escText(summary(f))}</title>${bg}${out.join('')}</svg>`
+  // the builders (ids) and a measurement (whole) see the page as it is
+  const [x, y, w, h] = f.crop && !opts.ids && !opts.whole ? f.crop : [0, 0, W, H]
+  const bg = opts.transparent ? '' : `<rect${x || y ? ` x="${x}" y="${y}"` : ''} width="${w}" height="${h}" fill="#ffffff"/>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${x} ${y} ${w} ${h}" role="img"><title>${escText(summary(f))}</title>${bg}${out.join('')}</svg>`
 }
 
 // one circuit component between its two terminals: leads, then the symbol in the middle

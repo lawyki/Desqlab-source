@@ -15,6 +15,7 @@ import { mathHtml } from './texmath.js'
 import { dressSlider } from './slider.js'
 import { Paper, tween, stop, still, out as easeOut } from './graphpaper.js'
 import { More } from './graphmore.js'
+import { cropped } from './figureui.js'
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 const p6 = (v) => Number(Number(v).toPrecision(6))
@@ -1341,7 +1342,8 @@ function mount(start, physics, opener, done) {
       warned = true
       return say('This closes the graph without your changes. Press Cancel again to close it.', true)
     }
-    const out = save ? figure() : null
+    const drawn = save ? figure() : null
+    const out = drawn && cropped(drawn)
     endCycle()
     pause(true)
     halt()

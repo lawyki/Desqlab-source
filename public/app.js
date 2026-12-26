@@ -14,11 +14,13 @@ import { ic, ICONS, areaOf, glyphOf, glyphHtml, areaGlyphHtml, areaIconHtml, lob
 import { sanitizeHtml } from './sanitize.js'
 import * as Answer from './answer.js'
 import * as Display from './display.js'
+import * as Statement from './statement.js'
 import * as DoubleSpace from './doublespace.js'
 import * as TexKeys from './texkeys.js'
 import * as EditHistory from './edithistory.js'
 import * as Writing from './writing.js'
 import * as Learning from './learning.js'
+import { wholeQuote } from './quotes.js'
 import * as Ways from './ways.js'
 import { gradeView, gradingView, workingView, STAGES, newWayView, waysNav, tryNote } from './gradeview.js'
 import * as Spot from './spot.js'
@@ -42,6 +44,8 @@ import * as FigureUi from './figureui.js'
 import * as GraphUi from './graphui.js'
 import * as Calc from './calc.js'
 import * as CalcUi from './calcui.js'
+import * as CalcRule from './calcrule.js'
+import * as Sheet from './sheet.js'
 import * as TaskPin from './taskpin.js'
 import * as Human from './human.js'
 import { initFinder } from './finder.js'
@@ -69,7 +73,7 @@ import { createPen } from './tutor-pen.js'
 import { COURSES, courseOf } from './courses.js'
 import * as Profile from './profile.js'
 import * as Account from './account.js'
-import { cleanAi } from './own-ai.js'
+import { cleanAi, RECAP } from './own-ai.js'
 
 const $ = (sel) => document.querySelector(sel)
 
@@ -1816,7 +1820,9 @@ function lobbyCard(l, refs, begun) {
   const rows = tps.slice(firstOpen, firstOpen + 3).map(({ tp, pr }) => `<a class="lit-row" href="#lobby=${esc(l.id)}/${esc(tp.id)}" data-lobby-topic="${esc(l.id)}/${esc(tp.id)}"><span class="dot${pr.total && pr.done === pr.total ? ' full' : pr.done ? ' part' : ''}" aria-hidden="true"></span><span class="t">${lobbyTex(tp.title)}</span><span class="n${pr.total ? '' : ' none'}">${pr.total ? `${pr.done} / ${pr.total}` : 'No tasks'}</span>${Lit.CHEV}</a>`).join('')
   // (phones show the first half only: phone.css)
   const eyeA = [uni ? 'University' : '', ...lobbyCourses(l)].filter(Boolean).map((x, i) => `<span${uni && i ? ' class="lc-size"' : ''}>${i ? ' · ' : ''}${esc(x)}</span>`).join('')
-  const eye = `${eyeA ? `<span>${eyeA}</span>` : ''}<span class="lc-size">${eyeA ? ' · ' : ''}${plural(l.topics.length, 'topic', 'topics')} · ${plural(l.taskCount, 'task', 'tasks')}</span>`
+  // a lobby in the making has no ready tasks: its size is the notebook's own tasks, as its rows count them
+  const size = l.planned ? tps.reduce((a, x) => a + x.pr.total, 0) : l.taskCount
+  const eye = `${eyeA ? `<span>${eyeA}</span>` : ''}<span class="lc-size">${eyeA ? ' · ' : ''}${plural(l.topics.length, 'topic', 'topics')} · ${plural(size, 'task', 'tasks')}</span>`
   const go = startWord(begun.has(l.id))
   const pill = next
     ? `<a class="lit-pill lc-next" href="#set=${esc(next.set.id)}" data-set="${esc(next.set.id)}" title="${esc(`${go}: ${next.tp.title}`)}">${go}${Lit.CHEV}</a>`
@@ -3681,7 +3687,10 @@ function renderSetView() {
 
 // ---- a question that is answered No or Yes: the same card as the one before edit mode (blue No, red Yes)
 let confirmDone = null
-function askConfirm({ title, text, no = 'No', yes = 'Yes' }) {
+function askConfirm({ title, text, no = 'No', yes = 'Yes', calm = false }) {
+  // calm: Yes changes nothing that matters, so it is the blue one
+  $('#confirm-yes').className = calm ? 'btn primary' : 'btn danger-fill'
+  $('#confirm-no').className = calm ? 'btn' : 'btn primary'
   $('#confirm-title').textContent = title
   $('#confirm-text').textContent = text
   $('#confirm-no').textContent = no
@@ -3789,18 +3798,22 @@ function renderExamPanel(set) {
   const n = (set.taskIds || []).length
   if (phase === 'ready') {
     const max = tasksOf(set).reduce((a, t) => a + (Number(t.maxPoints) || 0), 0)
+    // physics has no part A
+    const partA = tasksOf(set).every((t) => t.subject === 'Physics') ? null : CalcRule.partAOf(tasksOf(set))
     host.innerHTML = `<div class="exam-box">
       <p><strong>Exam mode.</strong> ${n} ${n === 1 ? 'task' : 'tasks'}, ${max} points, ${fmtMinutes(Sets.examMinutes(set))}. The results stay hidden until you submit the exam; then every task is graded, and those gradings are the official scores.</p>
       <div class="exam-actions">
         <button class="btn primary" id="exam-start"${n ? '' : ' disabled'}>Start exam</button>
         <label class="hint"><input type="checkbox" id="exam-allow-checks" /> Allow step checks during the exam (the real exam has none)</label>
+        ${partA == null ? '' : `<label class="hint exam-parta"><span>Part A, no calculator: the first</span> <input type="number" id="exam-parta" min="0" max="${n}" step="1" value="${partA}" inputmode="numeric" /> <span>tasks</span></label>`}
       </div>
     </div>`
     return
   }
   if (on) {
     host.innerHTML = `<div class="exam-box running">
-      <p><strong>Exam in progress.</strong> Started ${fmtClock(set.exam.startedAt)}, ends ${fmtClock(Sets.examEndsAt(set))}. Step checks are ${set.exam.allowChecks ? 'on' : 'off'}.</p>
+      <p><strong>Exam in progress.</strong> Started ${fmtClock(set.exam.startedAt)}, ends ${fmtClock(Sets.examEndsAt(set))}. Step checks are ${set.exam.allowChecks ? 'on' : 'off'}.</p>${set.exam.partA ? `
+      <p class="hint">${set.exam.partA === 1 ? 'The first task is' : `The first ${set.exam.partA} tasks are`} part A: the calculator is locked there.</p>` : ''}
       <div class="exam-actions">
         <span class="exam-left" data-exam-left></span>
         <button class="btn primary" id="exam-submit">Submit exam</button>
@@ -3903,9 +3916,10 @@ async function startExam() {
   if (setSaveTimer) await saveSet()
   const s = state.sets.find((x) => x.id === set.id)
   const allowChecks = $('#exam-allow-checks')?.checked === true
+  const partA = $('#exam-parta') ? Math.max(0, Math.min(s.taskIds.length, Math.round(Number($('#exam-parta').value)) || 0)) : 0
   if (!confirm(`Start the exam? The timer runs for ${fmtMinutes(Sets.examMinutes(s))}.`)) return
   try {
-    const next = await store.updateSet(s.id, { exam: { startedAt: new Date().toISOString(), minutes: Sets.examMinutes(s), allowChecks } })
+    const next = await store.updateSet(s.id, { exam: { startedAt: new Date().toISOString(), minutes: Sets.examMinutes(s), allowChecks, partA } })
     replaceSet(next)
     exam.warned = null
     renderList()
@@ -4376,20 +4390,46 @@ const statementHtml = (en, fi) => (state.lang === 'fi' ? fi || en : en || fi) ||
 function renderStatementViews() {
   const html = statementHtml(state.promptHtml, state.promptHtmlFi)
   const has = Boolean(Search.htmlText(html).trim()) || /<img/i.test(html)
-  $('#prompt-view').innerHTML = has ? safeHtml(html) : ''
+  $('#prompt-view').innerHTML = has ? stmtHtml(html) : ''
   // an introduction with nothing in it takes no room while solving
   $('#prompt-block').classList.toggle('hidden', !has && !state.edit && Boolean(state.parts?.length))
   $('#prompt-copy').hidden = !has
   for (const p of state.parts || []) {
     const view = document.getElementById(`part-${p.id}-view`)
-    if (view) view.innerHTML = safeHtml(statementHtml(p.promptHtml, p.promptHtmlFi))
+    if (view) view.innerHTML = stmtHtml(statementHtml(p.promptHtml, p.promptHtmlFi))
   }
 }
+// the Copy button of a table in a statement, wherever the statement is shown
+document.addEventListener('click', async (e) => {
+  const table = e.target.closest?.('[data-copy-table]')?.closest('.dq-data')?.querySelector('table')
+  if (!table) return
+  try {
+    await navigator.clipboard.writeText(Statement.tableText(table))
+    toast('Table copied. Paste it into a spreadsheet.')
+  } catch {
+    toast('Copying is not allowed here. Select the text and copy it.')
+  }
+})
+// a table of the task into the calculator's spreadsheet: the window that already has it, or a new one
+document.addEventListener('click', (e) => {
+  const table = e.target.closest?.('[data-sheet-table]')?.closest('.dq-data')?.querySelector('table')
+  const sheet = table && Sheet.fromTable(table)
+  if (!sheet || !state.current) return
+  CalcUi.close({ focus: true })
+  const el = ribbonEditor()
+  const has = el && calcIn(el).find((img) => {
+    const was = Calc.sheetOfSrc(img.getAttribute('src'))
+    return was && sheet.c.every((col, c) => String(col) === String(was.c[c]))
+  })
+  if (tabsLayout()) setPhoneTab('answer')
+  if (has && calcRule() === 'on') openCalc(has, { tab: 'sheet' })
+  else insertCalc({ tab: 'sheet', take: sheet })
+})
 async function copyStatement() {
   const html = statementHtml(state.promptHtml, state.promptHtmlFi)
   const text = Search.htmlText(html).trim().replace(/\$ ([.,;:!?)])/g, '$$$1')
   try {
-    if (window.ClipboardItem && navigator.clipboard?.write) await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([text], { type: 'text/plain' }), 'text/html': new Blob([safeHtml(html)], { type: 'text/html' }) })])
+    if (window.ClipboardItem && navigator.clipboard?.write) await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([text], { type: 'text/plain' }), 'text/html': new Blob([stmtHtml(html, { tools: false })], { type: 'text/html' }) })])
     else await navigator.clipboard.writeText(text)
     toast('Statement copied')
   } catch {
@@ -4591,7 +4631,7 @@ async function saveAsImage() {
     const title = $('#title').value.trim() || 'Untitled task'
     const stmt = (state.lang === 'fi' ? state.promptHtmlFi || state.promptHtml : state.promptHtml || state.promptHtmlFi) || ''
     const parts = state.parts?.length
-      ? state.parts.map((p) => `<h3>${esc(p.label)})</h3><div>${safeHtml(state.lang === 'fi' ? p.promptHtmlFi || p.promptHtml : p.promptHtml)}</div><div class="ans">${safeHtml(p.answerHtml || '')}</div>`).join('')
+      ? state.parts.map((p) => `<h3>${esc(p.label)})</h3><div>${stmtHtml(state.lang === 'fi' ? p.promptHtmlFi || p.promptHtml : p.promptHtml, { tools: false })}</div><div class="ans">${safeHtml(p.answerHtml || '')}</div>`).join('')
       : ''
     const W = 820
     const doc = document.createElement('div')
@@ -4600,9 +4640,10 @@ async function saveAsImage() {
       .d{box-sizing:border-box;width:${W}px;padding:32px 36px 28px;background:#fff;color:#1d2126;font:16px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif}
       .d h1{font-size:22px;line-height:1.25;margin:0 0 16px;font-weight:650}.d h3{font-size:14px;margin:16px 0 4px}
       .d .l{font-size:11.5px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:#5f656c;margin:18px 0 6px}
-      .d .ans{border-left:3px solid #0b5f9e;padding:2px 0 2px 14px}.d .dq-display{text-align:center;margin:14px 0}.d img{vertical-align:middle;max-width:100%}
+      .d .ans{border-left:3px solid #0b5f9e;padding:2px 0 2px 14px}.d .dq-display{text-align:center;margin:14px 0}.d .dq-side{float:right;clear:right;max-width:50%;margin:6px 0 10px 24px}.d .ans{display:flow-root}.d img{vertical-align:middle;max-width:100%}
+      .d figure{margin:12px 0}.d figcaption{font-size:14px;font-weight:650}.d table{border-collapse:collapse;font-size:14px;line-height:1.35;font-variant-numeric:tabular-nums}.d :is(td,th){padding:3px 10px;text-align:left}.d :is(td,th).n{text-align:right}.d :is(td,th).g{padding-left:28px}.d tbody tr:nth-child(odd)>*{background:#f3f4f5}.d [data-room]::after{content:attr(data-room);visibility:hidden}.d .dq-open svg{display:none}.d .dq-open small{margin-left:8px}.d .dq-data.sideways :is(td,th){padding:3px 6px}
       .d .f{margin-top:22px;padding-top:10px;border-top:1px solid #e3e3de;font-size:12px;color:#5f656c}
-    </style><div class="d"><h1>${esc(title)}</h1><div class="l">Task</div><div>${safeHtml(stmt)}</div>${parts || `<div class="l">Answer</div><div class="ans">${safeHtml(state.answerHtml || '') || '<span style="color:#5f656c">No answer yet.</span>'}</div>`}<div class="f">Written in Desq · desqlab.com</div></div>`
+    </style><div class="d"><h1>${esc(title)}</h1><div class="l">Task</div><div>${stmtHtml(stmt, { tools: false })}</div>${parts || `<div class="l">Answer</div><div class="ans">${safeHtml(state.answerHtml || '') || '<span style="color:#5f656c">No answer yet.</span>'}</div>`}<div class="f">Written in Desq · desqlab.com</div></div>`
     for (const img of doc.querySelectorAll('img')) {
       try {
         img.setAttribute('src', await asDataUrl(await (await fetch(img.src)).blob()))
@@ -4932,7 +4973,7 @@ function pinTask() {
   TaskPin.setTask({
     id: t.id,
     title: () => (blind ? 'Review' : nameOf(rowOf(t.id) || t) || 'Task'),
-    html: () => said.map((p) => (p.label === null ? '' : `<h3>${esc(p.label)})</h3>`) + safeHtml(statementHtml(p.en, p.fi))).join(''),
+    html: () => said.map((p) => (p.label === null ? '' : `<h3>${esc(p.label)})</h3>`) + stmtHtml(statementHtml(p.en, p.fi))).join(''),
   })
   showTaskPin()
 }
@@ -4967,7 +5008,10 @@ async function insertFigure(starter = null, tool = FigureUi) {
     sel.addRange(range)
   }
   if (!fig) return
-  // the editor takes it like pasted HTML: a figure is one picture on its own line
+  pasteFigure(target, fig)
+}
+// the editor takes it like pasted HTML: a figure is one picture on its own line
+function pasteFigure(target, fig) {
   try {
     const data = new DataTransfer()
     data.setData('text/html', `${Figure.figureImgHtml(fig, BASE)}`)
@@ -5002,21 +5046,51 @@ async function editFigure(img) {
   editor?.dispatchEvent(new InputEvent('input', { bubbles: true }))
 }
 // ---- the calculator (public/calc.js, calcui.js): a window in the answer that works out what is written in it
+// where it may be used (public/calcrule.js). calcHere: turned on for this task until the page is closed
+const CALC_KEY = 'desq-calc-maths' // '1': in every maths task
+let calcHere = null
+const calcAlways = () => {
+  try {
+    return localStorage.getItem(CALC_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+function calcRule() {
+  if (docOpen()) return 'on'
+  const t = rowOf(state.current?.id) || state.current
+  const set = setOfCurrent()
+  const html = [state, ...(state.parts || [])].map((p) => `${p.promptHtml || ''} ${p.promptHtmlFi || ''}`).join(' ')
+  return CalcRule.calcRule(t, { set, tasks: set ? tasksOf(set) : [], html, always: calcAlways(), used: calcHere === t?.id || Boolean(document.querySelector('#answer-host') && calcIn($('#answer-host')).length) })
+}
+// true when it may open now: asks where it is off, says why where it is locked
+async function mayCalc() {
+  const rule = calcRule()
+  if (rule === 'locked') return toast('Part A of the exam is solved without a calculator.'), false
+  if (rule === 'on') return true
+  const id = state.current.id
+  const yes = await askConfirm({ title: 'Use the calculator in this task?', text: 'In maths it is off except in applied tasks, so that you practise the algebra. It gives numbers faster, but its result does not prove or show anything. Settings can turn it on everywhere.', no: 'Not now', yes: 'Use it', calm: true })
+  if (yes && state.current?.id === id) calcHere = id
+  return yes && state.current?.id === id
+}
 const calcIn = (editor) => [...editor.querySelectorAll('img')].filter((i) => Calc.isCalcSrc(i.getAttribute('src')))
 const changedByDesq = (editor) => editor?.dispatchEvent(new InputEvent('input', { bubbles: true }))
-function openCalc(img, { run = false } = {}) {
+function openCalc(img, { run = false, tab = '', take = null } = {}) {
   const editor = img.closest('.rich-text-editor')
   const host = img.closest('.editor-host')
   if (!editor || !host) return
   CalcUi.open({
-    host, img, run,
+    host, img, run, tab, take,
+    sheet: Calc.sheetOfSrc(img.getAttribute('src')),
+    tables: taskTables,
+    graph: graphBeside,
     lines: Calc.linesOfSrc(img.getAttribute('src')) || [],
     ask: (work) => store.calc(work),
     src: (tex) => `${BASE}/math.svg?latex=${encodeURIComponent(tex)}`,
     lang: () => (state.lang === 'fi' ? 'fi' : 'en'),
-    put(at, lines) {
-      at.setAttribute('src', Calc.calcSrc(lines, BASE))
-      at.setAttribute('alt', Calc.texOf(Calc.cleanLines(lines)))
+    put(at, lines, sheet) {
+      at.setAttribute('src', Calc.calcSrc(lines, BASE, sheet))
+      at.setAttribute('alt', Calc.texOf(Calc.cleanLines(lines), sheet))
       changedByDesq(editor)
     },
     gone(at) {
@@ -5026,6 +5100,28 @@ function openCalc(img, { run = false } = {}) {
     },
     left: (at) => at.isConnected ? caretBeside(at, editor) : editor.focus({ preventScroll: true }),
   })
+}
+// the tables of the task as sheets (public/sheet.js), from the statement and the questions as they are stored
+function taskTables() {
+  const said = [statementHtml(state.promptHtml, state.promptHtmlFi), ...(state.parts || []).map((p) => statementHtml(p.promptHtml, p.promptHtmlFi))]
+  return said.flatMap((html) => Sheet.tablesInHtml(html)).slice(0, 4)
+}
+// the graph of a calculator's spreadsheet: after its window, or in place of the graph of the same quantities there
+function graphBeside(img, fig) {
+  const editor = img.closest('.rich-text-editor')
+  if (!editor) return
+  let next = img.nextSibling
+  while (next && (next.nodeName === 'BR' || (next.nodeType === 3 && !next.data.trim()))) next = next.nextSibling
+  const was = next?.nodeName === 'IMG' ? Figure.figureOfSrc(next.getAttribute('src')) : null
+  const axes = (f) => JSON.stringify(f?.items.filter((i) => i.t === 'axes').map((a) => [a.xl, a.yl]))
+  if (was && Figure.isGraph(was) && axes(was) === axes(fig)) {
+    next.setAttribute('src', Figure.figureSrc(fig, BASE))
+    next.setAttribute('alt', Figure.summary(fig))
+    changedByDesq(editor)
+    return caretBeside(next, editor)
+  }
+  caretBeside(img, editor)
+  pasteFigure(editor, fig)
 }
 // the caret right after a picture in the text
 function caretBeside(img, editor) {
@@ -5038,7 +5134,7 @@ function caretBeside(img, editor) {
 }
 // a new one where the caret is (the ribbon's Calculator button, Ctrl+Enter, ⌘K). From a formula that is being written
 // it starts with that formula, which stays in the text as it is.
-async function insertCalc() {
+async function insertCalc({ tab = '', take = null } = {}) {
   if (!state.current || FigureUi.isOpen() || GraphUi.isOpen()) return
   if (CalcUi.isOpen()) return CalcUi.close()
   if (tabsLayout()) setPhoneTab('answer')
@@ -5054,6 +5150,17 @@ async function insertCalc() {
     const img = n?.nodeType === 1 ? n.childNodes[at - 1] : at === 0 ? n?.previousSibling : null
     if (img?.nodeName === 'IMG' && !Calc.isCalcSrc(img.getAttribute('src'))) tex = img.getAttribute('alt') || ''
   }
+  if (calcRule() !== 'on') {
+    // the question takes the focus: the caret comes back to where it was
+    const sel = getSelection()
+    const range = sel.rangeCount && el.contains(sel.getRangeAt(0).startContainer) ? sel.getRangeAt(0).cloneRange() : null
+    if (!(await mayCalc()) || !document.body.contains(el)) return
+    if (range) {
+      el.focus({ preventScroll: true })
+      sel.removeAllRanges()
+      sel.addRange(range)
+    }
+  }
   if (!caretInEditor()) focusEditorEnd(el)
   const editor = document.activeElement?.closest?.('.rich-text-editor') || el
   const before = new Set(calcIn(editor))
@@ -5068,7 +5175,13 @@ async function insertCalc() {
   }
   for (let i = 0; i < 20; i++) {
     const img = calcIn(editor).find((x) => !before.has(x))
-    if (img) return openCalc(img, { run: Boolean(tex) })
+    if (img) {
+      // the editor swaps a new formula's picture for one of its own a moment later. Closed before that, the window lost
+      // its result and the caret stood in front of it, so the picture is made the editor's own here
+      for (const [k, v] of [['data-math-image', ''], ['initialized', ''], ['data-latex', '']]) if (!img.hasAttribute(k)) img.setAttribute(k, v)
+      img.classList.add('equation')
+      return openCalc(img, { run: Boolean(tex), tab, take })
+    }
     await new Promise((r) => setTimeout(r, 15))
   }
 }
@@ -5077,6 +5190,7 @@ document.addEventListener('click', (e) => {
   if (!img || !Calc.isCalcSrc(img.getAttribute('src')) || img.closest('.math-editor-wrapper')) return
   e.preventDefault()
   e.stopPropagation()
+  if (calcRule() === 'locked') return void mayCalc()
   openCalc(img)
 }, true)
 document.addEventListener('keydown', (e) => {
@@ -5510,7 +5624,7 @@ const touchOnly = () => matchMedia('(hover: none) and (pointer: coarse)').matche
 const formulaKeyHint = () => (touchOnly() ? 'Formulas: Σ Formula in the bar at the top.' : doubleSpaceOn() ? 'Formulas: two spaces, or Ctrl+E' : 'Formulas: Ctrl+E')
 const answerHint = () =>
   touchOnly() ? 'To add a formula, tap Σ Formula in the bar that opens at the top. Write one step per formula so each step can be checked.'
-  : `${doubleSpaceOn() ? 'Two spaces open a formula and close it again (Ctrl+E works too).' : 'Ctrl+E opens a formula and closes it again.'} Tab centers a line. Write one step per formula so each step can be checked.`
+  : `${doubleSpaceOn() ? 'Two spaces open a formula and close it again (Ctrl+E works too).' : 'Ctrl+E opens a formula and closes it again.'} Tab centers a line, and moves a figure to the middle, then beside your steps. Write one step per formula so each step can be checked.`
 // the same as a quiet line of keys (the sentence stays as its tooltip and for screen readers)
 const answerKeys = () =>
   touchOnly() ? esc(answerHint())
@@ -6919,6 +7033,8 @@ async function translateIfNeeded() {
 // model output is shown as HTML: keep only harmless markup
 // stored HTML as it is shown: only Desq's own tags, and centered lines in their blocks (display.js)
 const safeHtml = (html) => Display.displayBlocks(sanitizeHtml(html))
+// a task's statement: its tables, links and lists drawn as such (statement.js)
+const stmtHtml = (html, opts) => Statement.layOut(safeHtml(html), opts)
 
 function renderLang() {
   const fi = state.lang === 'fi'
@@ -7378,7 +7494,7 @@ function fullGradingHtml(entry, g, official) {
       ${g.issues
         .map(
           (i) => `<div class="issue ${i.severity === 'major' ? 'major' : 'minor'}"><div class="i-head">${esc(i.severity)} · ${esc(String(i.type).replace('_', ' '))}</div>
-          <div>${richText(i.step)}</div><div>${richText(i.explanation)}</div>
+          <div>${richText(wholeQuote(i.step))}</div><div>${richText(i.explanation)}</div>
           <div class="i-fix"><strong>Fix:</strong> ${richText(i.fix)}</div></div>`,
         )
         .join('')}</div>` : ''}
@@ -7789,6 +7905,8 @@ async function runGrade() {
       renderHistory()
       renderWays()
     }
+    // Ada or Alan is glad with the student at full points, which the page shows at the same moment
+    if (taskShown(id) && Number(entry.result.max_points) > 0 && Number(entry.result.points) >= Number(entry.result.max_points)) tutor?.cheer()
     if (!taskShown(id)) toast(`Grading ready: ${title} ${entry.result.points}/${entry.result.max_points}`, null, { open: () => openTaskAnywhere(id) })
   } catch (e) {
     if (run.stopped) return
@@ -8102,7 +8220,7 @@ async function renderWay(id) {
     const t = await store.get(id)
     if (state.wayView !== id) return
     const part = (p) => `<p><b>${esc(p.label)})</b></p>${statementHtml(p.promptHtml, p.promptHtmlFi)}`
-    const statement = safeHtml(statementHtml(t.promptHtml, t.promptHtmlFi) + (t.parts || []).map(part).join(''))
+    const statement = stmtHtml(statementHtml(t.promptHtml, t.promptHtmlFi) + (t.parts || []).map(part).join(''))
     host.innerHTML = another.askPage({ way, task: row, statement, tries: secondWays(id).length, tutor: Boolean(state.config?.tutor) })
   } catch (e) {
     if (state.wayView === id) host.innerHTML = `<div class="error-box">${esc(e.message)}</div>`
@@ -9494,7 +9612,7 @@ async function runPrint() {
   const tasks = (await Promise.all(ids.map((id) => store.get(id).catch(() => null)))).filter(Boolean)
   if (!tasks.length) return toast(set ? 'This set has no tasks to print.' : 'Could not load the task to print.')
   const gradingHidden = Sets.gradingWaits(set || setOf(rowOf(tasks[0].id) || tasks[0]))
-  const html = Print.printDocument({ set, tasks }, { paper, withGrading, gradingHidden, lang, safe: safeHtml, rich: richText })
+  const html = Print.printDocument({ set, tasks }, { paper, withGrading, gradingHidden, lang, safe: safeHtml, statement: stmtHtml, rich: richText })
   const name = set ? set.title || 'Untitled set' : titleIn(tasks[0], lang) || 'Untitled task'
   await printNow(html, paper ? `${name} (exam paper)` : name)
 }
@@ -9529,7 +9647,7 @@ function endPrint() {
 function printFallback() {
   if (document.body.classList.contains('printing') || !state.current || state.setView) return
   const t = { ...state.current, title: $('#title').value.trim() || 'Untitled task', source: $('#source').value.trim(), promptHtml: state.promptHtml, promptHtmlFi: state.promptHtmlFi, answerHtml: state.answerHtml, parts: state.parts || undefined }
-  $('#print-root').innerHTML = Print.printDocument({ tasks: [t] }, { lang: contentLang(state.lang), safe: safeHtml, rich: richText })
+  $('#print-root').innerHTML = Print.printDocument({ tasks: [t] }, { lang: contentLang(state.lang), safe: safeHtml, statement: stmtHtml, rich: richText })
   document.body.classList.add('printing')
 }
 
@@ -9667,6 +9785,7 @@ function paletteCommands() {
   })
   if (t) for (const shape of TableGrid.SHAPES) act(`Insert a table: ${shape.name}`, () => insertTable(shape.id), { words: 'table array grid rows columns lines taulukko synthetic division horner sign chart merkkikaavio values matrix' })
   if (t) act('Draw a graph', () => insertFigure(null, GraphUi), { keys: `${modKey()}+G`, words: 'graph function plot points coordinate axes units grid line fit curve kuvaaja funktio piste koordinaatisto akselit yksikkö suora' })
+  if (t) act('Open the spreadsheet', () => insertCalc({ tab: 'sheet' }), { words: 'spreadsheet excel table data measurement cells columns fit line parabola taulukko taulukkolaskenta mittaus sovite suora paraabeli' })
   if (t) act('Open the calculator', () => insertCalc(), { words: 'calculator cas calculate compute solve equation derivative integral simplify expand factor limit exact value laskin laske ratkaise yhtälö derivaatta integraali sievennä' })
   if (t) act('Insert a figure', () => insertFigure(), { keys: `${modKey()}+F`, words: 'figure drawing diagram force free-body circuit ray graph wave kuvio piirros voimakuvio kytkentä' })
   act(latexSourceOn() ? 'Hide the LaTeX source of formulas' : 'Show the LaTeX source of formulas', () => setFormulaPart(LATEX_SOURCE_KEY, !latexSourceOn()), {
@@ -9788,6 +9907,8 @@ function paletteSettings(scope = 'palette') {
         { id: 'tex', label: 'TeX beside the answer', desc: 'The answer and its LaTeX side by side', svg: ICONS.code, words: 'latex side by side split mirror', control: quick('tex'), off: q.tex?.avail ? '' : inTask },
         { id: 'scroll', label: 'Free scrolling', desc: 'Scroll a task past its end, so the line you write sits mid-screen', svg: ICONS.scroll, words: 'scroll overscroll typewriter end',
           control: sw(freeScrollOn(), (on) => setFreeScroll(on)) },
+        { id: 'calcmaths', label: 'Calculator in every maths task', desc: 'Off: only in applied tasks. Physics always has it, part A of an exam never', svg: ICONS.code, words: 'calculator cas laskin spreadsheet maths algebra exam part a',
+          control: sw(calcAlways(), (on) => setPref(CALC_KEY, on ? '1' : '')) },
       ],
     },
     {
@@ -10882,7 +11003,7 @@ const ownAi = {
     if (state.sample) return
     aiSaves = aiSaves.then(() => api('PUT', '/api/account', { ai: state.config.ai })).catch(() => toast('Could not save the change. Try again.'))
   },
-  about: () => ({ national: natl(), long: state.profile.subjects.includes('math') && state.profile.maths.includes('long'), teacher: state.profile.role === 'teacher', course: tutorCourse(), shown: (id) => Profile.showsCourse(state.profile, id) }),
+  about: () => ({ national: natl(), long: state.profile.subjects.includes('math') && state.profile.maths.includes('long'), teacher: state.profile.role === 'teacher', course: tutorCourse(), recap: tutorRecap(), shown: (id) => Profile.showsCourse(state.profile, id) }),
   national: (on) => natl() !== on && void setProfile({ school: on ? 'fi' : 'none' }),
 }
 async function tutorAsk(body, onEvent, signal, retried = false) {
@@ -10910,7 +11031,9 @@ async function tutorAsk(body, onEvent, signal, retried = false) {
   }
 }
 // the course chosen in the chat, as long as its name belongs to the person (public/profile.js)
-const tutorCourse = () => ((id) => (Profile.showsCourse(state.profile, id) ? id : ''))(pref(TUTOR_COURSE_KEY) || '')
+const tutorCourse = () => ((id) => (courseOf(id) && Profile.showsCourse(state.profile, id) ? id : ''))(pref(TUTOR_COURSE_KEY) || '')
+// or that every course is done and the finals are next, which stands in the same place
+const tutorRecap = () => natl() && state.profile.role !== 'teacher' && pref(TUTOR_COURSE_KEY) === RECAP
 const tutorTask = () => (state.view === 'task' && state.current ? state.current : null)
 function tutorWhere() {
   const t = tutorTask()
@@ -10920,7 +11043,7 @@ function tutorWhere() {
   const own = courseOf(courseShown(set))
   return {
     view: inAssembly() ? '' : state.view, task: Boolean(t) && !docOpen(), id: t?.id || '', doc: docOpen(), name: t ? (reviewBlind(t) ? 'Review' : nameOf(t)) : '',
-    course: tutorCourse(), courses: own ? [own.id] : courses, shown,
+    course: tutorCourse(), recap: tutorRecap(), courses: own ? [own.id] : courses, shown,
   }
 }
 // a text of the page as Markdown with its formulas as LaTeX; pictures are only named
@@ -10937,6 +11060,7 @@ async function tutorContext(text) {
   const out = { lang: state.lang === 'fi' ? 'fi' : 'en', ...(natl() ? {} : { school: 'none' }), ...(ownAi.get() ? { ai: ownAi.get() } : {}), page: PAGE_WORDS[state.view] || state.view, tasks: tutorTasks(text) }
   const course = courseOf(tutorCourse())
   if (course) out.course = { id: course.id, topics: Object.fromEntries(courseProgress(course.id).topics.map((x) => [x.id, x.live ? `${x.done} of ${x.total} tasks done` : 'no tasks in Desq yet'])) }
+  if (tutorRecap()) out.recap = { courses: Object.fromEntries(COURSES.filter((c) => Profile.showsCourse(state.profile, c.id)).map((c) => [c.id, courseProgress(c.id)]).filter(([, p]) => p.total).map(([id, p]) => [id, `${p.done} of ${p.total} tasks done`])) }
   if (!t) return { ...out, screen: tutorScreen() }
   collectEditors()
   out.taskId = t.id
@@ -10991,8 +11115,12 @@ function tutorTasks(text) {
   // the ones after them in the same sets, so that a plan has something to go on with
   const near = new Set(begun.slice(0, 4).map((r) => setOf(r)?.id).filter(Boolean))
   const after = open.filter((r) => near.has(setOf(r)?.id))
+  // recapping: what went wrong before, and something to do from each course
+  const recap = tutorRecap()
+  const wrong = recap ? open.filter((r) => r.lastScore != null).slice(0, 6) : []
+  const each = recap ? [...new Map(open.map((r) => [tutorCourseOf(setOf(r))?.id, r]).filter(([id]) => id)).values()].slice(0, 12) : []
   const state1 = (r) => (r.lastScore != null ? `graded ${r.lastScore}/${r.maxPoints}, not done` : r.answered ? 'begun, not graded' : 'not begun')
-  return [...new Set([...begun.slice(0, 4), ...named.slice(0, 4), ...inCourse.slice(0, 4), ...after.slice(0, 6)])].slice(0, 10).map((r) => ({ id: r.id, title: nameOf(r), state: state1(r) }))
+  return [...new Set([...begun.slice(0, 4), ...named.slice(0, 4), ...wrong, ...each, ...inCourse.slice(0, 4), ...after.slice(0, 6)])].slice(0, recap ? 20 : 10).map((r) => ({ id: r.id, title: nameOf(r), state: state1(r) }))
 }
 // how far each topic of a course is: the ready-made tasks of its lobbies, done and in all
 function courseProgress(id) {
@@ -11080,6 +11208,17 @@ const tutorAct = {
     if (top < 120 || top > innerHeight - 140) a.scrollIntoView({ block: 'start', behavior: stillOn() ? 'instant' : 'smooth' })
     clearTimeout(tutorAct.lit)
     tutorAct.lit = setTimeout(() => a.classList.remove('tu-lit'), 3600)
+  },
+  // "See the full grading" in the text of a reply: the grading of that task, open, as its own button does it
+  hasGrading: (id) => (tutorTask()?.id === id ? Boolean($('#tab-grade .gv-toggle')) : rowOf(id)?.lastScore != null),
+  grading(id, soft = false) {
+    if (tutorTask()?.id !== id) return !soft && rowOf(id) && (navTo(id), setTimeout(() => tutorAct.grading(id, true), 900))
+    if (document.body.classList.contains('dq-focus')) tutorAct.setting('focus', 'off')
+    setTab('grade')
+    revealResults('', 'grade')
+    if (!gradeUi.open) toggleFullGrading(true)
+    else $('#tab-grade').scrollTop = 0
+    $('#tab-grade .gv-toggle')?.focus({ preventScroll: true })
   },
   topic: (id) => goLink(`lobby=${id}`),
   course: (id) => setPref(TUTOR_COURSE_KEY, id),

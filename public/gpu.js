@@ -5,7 +5,8 @@
 //   glslOf(tree, { diff })   -> { code, v, d }: the lines of a shader that work the formula out for vec2 z and c
 //                               (d: its derivative along x too, for Newton's method)
 //   glslApart(tree)          -> { code, d }: how far apart the formula takes two points that are very close
-//   openGpu()                -> null without WebGL 2, or { canvas, way(spec, view, H), lowest(spec), draw(job),
+//   openGpu()                -> null without WebGL 2, or { canvas, way(spec, view, H), lowest(spec), draw(job), the
+//                               sheets of world.js: sheets, begin, count, end, poll, blank, paint, peek,
 //                               sample(job, w, h, fn), read(job, n), done(fn), lost() }
 //
 // Two ways to draw. 'near': every pixel steps by itself in 32-bit numbers, good for about 7 digits. 'deep': deep.js
@@ -252,9 +253,10 @@ void show(float v) {
 // the count of a point gone after k steps, made smooth as in iterate.js (l: the logarithm of its distance from 0)
 float count(int k, float l) { return max(0.0, float(k) + 1.0 - log(max(l, LNE) / LNE) / uLnD); }
 void root(vec2 z, int k) {
-  if (uRaw) { raw(float(k)); return; }
   float a = length(z) < 1e-6 ? 0.0 : degrees(atan(z.y, z.x));
   int h = (int(floor(a + 0.5)) + 720) % 360;
+  // (which root: its direction, in thousandths)
+  if (uRaw) { raw(float(k) + float(h) / 1000.0); return; }
   int q = clamp(int(floor(54.5 - 7.0 * log2(1.0 + float(k)))), 0, 63);
   pix = vec4(texelFetch(uWheel, ivec2(q, h), 0).rgb, 1.0);
 }
@@ -497,6 +499,49 @@ void main() {
   },
 }
 
+// the colours of a sheet of counts (world.js), moved and scaled to where the view is now
+const PAINT = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+out vec4 pix;
+uniform sampler2D uSheet, uRamp, uWheel;
+uniform ivec2 uN, uO; // the points of the sheet, and where its first one is
+uniform vec2 uAt;     // the bottom left of the picture, in points of the sheet
+uniform float uPer;   // points for a pixel
+uniform float uFloor, uTop, uGain;
+uniform vec3 uIn;
+uniform bool uNewton;
+vec3 at(ivec2 i) {
+  vec3 none = texelFetch(uRamp, ivec2(0), 0).rgb;
+  if (i.x < 0 || i.y < 0 || i.x >= uN.x || i.y >= uN.y) return none;
+  uvec4 b = uvec4(texelFetch(uSheet, (i + uO) % uN, 0) * 255.0 + 0.5);
+  float v = uintBitsToFloat(b.x | (b.y << 8) | (b.z << 16) | (b.w << 24));
+  if (v < -1.5) return none; // not counted yet
+  if (v < 0.0) return uIn;
+  if (uNewton) {
+    float k = floor(v);
+    int q = clamp(int(floor(54.5 - 7.0 * log2(1.0 + k))), 0, 63);
+    return texelFetch(uWheel, ivec2(q, int((v - k) * 1000.0 + 0.5) % 360), 0).rgb;
+  }
+  float u = clamp(log(1.0 + max(0.0, v - uFloor)) / uTop * uGain, 0.0, 1.0);
+  return texelFetch(uRamp, ivec2(int(u * 1023.0 + 0.5), 0), 0).rgb;
+}
+void main() {
+  vec2 p = gl_FragCoord.xy * uPer + uAt;
+  vec3 c = vec3(0.0);
+  if (uPer < 0.98) {
+    vec2 q = p - 0.5, i = floor(q), f = q - i;
+    ivec2 a = ivec2(i), hi = uN - 1;
+    c = mix(mix(at(min(a, hi)), at(min(a + ivec2(1, 0), hi)), f.x), mix(at(min(a + ivec2(0, 1), hi)), at(min(a + 1, hi)), f.x), f.y);
+  } else {
+    int n = clamp(int(ceil(uPer - 0.02)), 1, 4);
+    for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) c += at(ivec2(floor(p + ((vec2(x, y) + 0.5) / float(n) - 0.5) * uPer)));
+    c /= float(n * n);
+  }
+  pix = vec4(c, 1.0);
+}`
+
 // how deep a rule goes: z² + c as far as the page's numbers can name a size, others to where their higher powers
 // fall out of the card's
 const LOWEST = { square: 1e-290, other: 1e-36 }
@@ -504,10 +549,11 @@ const LOWEST = { square: 1e-290, other: 1e-36 }
 // ---------------------------------------------------------------- the card
 export function openGpu() {
   const canvas = document.createElement('canvas')
-  const gl = canvas.getContext('webgl2', { antialias: false, depth: false, alpha: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' })
+  const gl = canvas.getContext('webgl2', { antialias: false, depth: false, alpha: false, powerPreference: 'high-performance' })
   if (!gl) return null
   let gone = false
   canvas.addEventListener('webglcontextlost', () => (gone = true))
+  const timer = gl.getExtension('EXT_disjoint_timer_query_webgl2')
   const make = (type, src) => {
     const s = gl.createShader(type)
     gl.shaderSource(s, src)
@@ -652,8 +698,53 @@ void main() { gl_Position = vec4(vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) *
     } else n('uSkip', 3)
     return true
   }
+  // ---- the sheets of world.js: two textures of counts, four bytes each
+  const slots = new Map() // a pair for each one who draws (the page, Lens)
+  // what the card is working on: a question to its own clock for each frame's work, or, where the browser does not
+  // give the page that clock, the time until it is seen to be done, less what an empty piece of work takes to be seen
+  const flying = []
+  const told = []
+  let least = 20 // (no more than this is ever put down to the waiting)
+  let watching = 0
+  const watch = () => {
+    watching = 0
+    const now = performance.now()
+    while (flying.length) {
+      const f = flying[0]
+      if (gone) {
+        flying.length = 0
+        return
+      }
+      if (f.query) {
+        if (!gl.getQueryParameter(f.query, gl.QUERY_RESULT_AVAILABLE)) break
+        const ns = gl.getQueryParameter(f.query, gl.QUERY_RESULT)
+        gl.deleteQuery(f.query)
+        if (!gl.getParameter(timer.GPU_DISJOINT_EXT)) told.push({ ms: ns / 1e6, tag: f.tag })
+      } else {
+        if (gl.clientWaitSync(f.sync, 0, 0) === gl.TIMEOUT_EXPIRED) break
+        gl.deleteSync(f.sync)
+        const took = now - Math.max(f.t0, f.after.t)
+        least = Math.min(least, took)
+        last.t = now
+        told.push({ ms: Math.max(0.5, took - least), tag: f.tag })
+      }
+      flying.shift()
+    }
+    if (flying.length && !timer) watching = setTimeout(watch, 2)
+  }
+  const last = { t: 0 }
   // how far apart the pixels are, against the size of the numbers: from 5e-7 down the card can't tell them apart
   const apart = (view, H) => (2 * view.r) / H / Math.max(1, Math.abs(view.cx) + view.r, Math.abs(view.cy) + view.r)
+  // where a rectangle of a sheet's window is in its texture: up to four pieces, each with how far its pixels are from
+  // the window's
+  const each = (s, r, fn) => {
+    const cuts = (from, size, all, o) => {
+      const at = (from + o) % all
+      const n = Math.min(size, all - at)
+      return n < size ? [[at, n, from - at], [0, size - n, from + n]] : [[at, n, from - at]]
+    }
+    for (const [x, w, dx] of cuts(r.x, r.w, s.w, s.ox)) for (const [y, h, dy] of cuts(r.y, r.h, s.h, s.oy)) fn(x, y, w, h, dx, dy)
+  }
   return {
     canvas,
     lost: () => gone || gl.isContextLost(),
@@ -668,23 +759,175 @@ void main() { gl_Position = vec4(vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) *
     lowest: (spec) => (!deepens(spec) ? 1e-13 : spec.kind !== 'newton' && plainSquare(spec.tree) ? LOWEST.square : LOWEST.other),
     // steps a reference may have, for its orbit to fit in a texture
     longest: Math.min(400000, (TEX_WIDE * fits) / 4),
-    // W, H: the canvas; w, h: how many pixels of it to use, from the bottom left (fewer while the picture moves);
-    // y0, rows: a strip of it, from the top. ref, off: the reference (deep.js) and how far the middle is from it, in
+    // the whole picture at once, W × H, on the canvas (for a file).
+    // ref, off: the reference (deep.js) and how far the middle is from it, in
     // halves of the height. shift: a part of a pixel, to smooth the picture over several. ramp and wheel: the
     // colours, as paint() has them; inside: [r, g, b]
     draw(job) {
-      const { W, H = W, w = W, h = H, y0 = 0, rows = h } = job
-      if (gone || !tell(job, w, h)) return false
+      const { W, H = W } = job
+      if (gone || !tell(job, W, H)) return false
       if (canvas.width !== W || canvas.height !== H) {
         canvas.width = W
         canvas.height = H
       }
       gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-      gl.viewport(0, 0, w, h)
+      gl.viewport(0, 0, W, H)
       gl.enable(gl.SCISSOR_TEST)
-      gl.scissor(0, h - y0 - rows, w, rows)
-      gl.drawArrays(gl.TRIANGLES, 0, 3)
+      // in strips, so that no single piece of work is a long one
+      const rows = Math.max(1, Math.min(H, Math.floor(2e9 / (W * job.spec.max))))
+      for (let y = 0; y < H; y += rows) {
+        gl.scissor(0, y, W, Math.min(rows, H - y))
+        gl.drawArrays(gl.TRIANGLES, 0, 3)
+        gl.flush()
+      }
       return true
+    },
+    fits,
+    clock: Boolean(timer),
+    name: (() => {
+      const info = gl.getExtension('WEBGL_debug_renderer_info')
+      return `${info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)}${timer ? '' : ', without its clock'}`
+    })(),
+    // two sheets of w × h points at most for this one; true: they are new, and what was on the old ones is gone
+    sheets(who, w, h) {
+      if (gone) return false
+      let sheets = slots.get(who)
+      if (!sheets) slots.set(who, (sheets = { w: 0, h: 0, tex: [], fb: [] }))
+      if (sheets.w >= w && sheets.h >= h) return false
+      sheets.w = Math.max(w, sheets.w)
+      sheets.h = Math.max(h, sheets.h)
+      for (let i = 0; i < 2; i++) {
+        if (sheets.tex[i]) gl.deleteTexture(sheets.tex[i])
+        gl.activeTexture(gl.TEXTURE0)
+        sheets.tex[i] = texture()
+        gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, sheets.w, sheets.h)
+        sheets.fb[i] ||= gl.createFramebuffer()
+        gl.bindFramebuffer(gl.FRAMEBUFFER, sheets.fb[i])
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, sheets.tex[i], 0)
+        gl.bindTexture(gl.TEXTURE_2D, null)
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      return true
+    },
+    // gives the memory back
+    free(who) {
+      const sheets = slots.get(who)
+      slots.delete(who)
+      if (gone || !sheets) return
+      for (const x of sheets.tex) gl.deleteTexture(x)
+      for (const f of sheets.fb) gl.deleteFramebuffer(f)
+    },
+    // the work between begin and end is timed as one; poll() -> [{ ms, tag }] of what has been done since
+    begin() {
+      if (!timer || gone) return
+      this.query = gl.createQuery()
+      gl.beginQuery(timer.TIME_ELAPSED_EXT, this.query)
+    },
+    end(tag) {
+      if (gone) return
+      if (timer) {
+        gl.endQuery(timer.TIME_ELAPSED_EXT)
+        flying.push({ query: this.query, tag })
+      } else {
+        flying.push({ sync: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), t0: performance.now(), after: last, tag })
+        watching ||= setTimeout(watch, 2)
+      }
+      gl.flush()
+    },
+    poll(who) {
+      watch()
+      const mine = told.filter((x) => x.tag.s.who === who)
+      for (const x of mine) told.splice(told.indexOf(x), 1)
+      return mine
+    },
+    // pieces of work the card has not done yet
+    behind: () => flying.length,
+    // counts one rectangle of a sheet (from the bottom left of its window). The sheet wraps around, so a rectangle can
+    // be in up to four places
+    count(job, s, rect) {
+      if (gone || !tell({ ...job, raw: true }, s.w, s.h)) return
+      const pr = shaderOf(job.spec, Boolean(job.ref))
+      gl.bindFramebuffer(gl.FRAMEBUFFER, slots.get(s.who).fb[s.tex])
+      gl.viewport(0, 0, s.w, s.h)
+      gl.enable(gl.SCISSOR_TEST)
+      each(s, rect, (x, y, w, h, dx, dy) => {
+        gl.uniform2f(pr.at('uShift'), dx, dy)
+        gl.scissor(x, y, w, h)
+        gl.drawArrays(gl.TRIANGLES, 0, 3)
+      })
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      gl.flush() // a piece of its own for the card, too
+    },
+    // marks a rectangle of a sheet as not counted: the bytes of -2
+    blank(s, rect) {
+      if (gone) return
+      gl.bindFramebuffer(gl.FRAMEBUFFER, slots.get(s.who).fb[s.tex])
+      gl.enable(gl.SCISSOR_TEST)
+      gl.clearColor(0, 0, 0, 192 / 255)
+      each(s, rect, (x, y, w, h) => {
+        gl.scissor(x, y, w, h)
+        gl.clear(gl.COLOR_BUFFER_BIT)
+      })
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    },
+    // the picture: the sheet front in the colours of shade, seen from view; half: a sheet that is being counted, whose
+    // finished rows go over it
+    paint({ W, H, view, shade, front, half }) {
+      const pr = gone ? null : program('paint', () => PAINT)
+      if (!pr) return
+      if (canvas.width !== W || canvas.height !== H) {
+        canvas.width = W
+        canvas.height = H
+      }
+      gl.useProgram(pr.p)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      gl.viewport(0, 0, W, H)
+      const bind = (unit, name, x) => {
+        gl.activeTexture(gl.TEXTURE0 + unit)
+        gl.bindTexture(gl.TEXTURE_2D, x)
+        gl.uniform1i(pr.at(name), unit)
+      }
+      gl.activeTexture(gl.TEXTURE0)
+      bind(0, 'uRamp', colours(shade.ramp, shade.ramp.length / 3, 1))
+      bind(1, 'uWheel', colours(shade.wheel, 64, 360))
+      gl.uniform1f(pr.at('uFloor'), shade.floor)
+      gl.uniform1f(pr.at('uTop'), shade.top)
+      gl.uniform1f(pr.at('uGain'), shade.dark ? 1.08 : 1)
+      gl.uniform1i(pr.at('uNewton'), shade.newton ? 1 : 0)
+      gl.uniform3f(pr.at('uIn'), ...shade.inside.map((v) => v / 255))
+      const one = (s) => {
+        const px = (2 * s.view.r) / s.h
+        const per = (2 * view.r) / H / px
+        bind(4, 'uSheet', slots.get(s.who).tex[s.tex])
+        gl.uniform2i(pr.at('uN'), s.w, s.h)
+        gl.uniform2i(pr.at('uO'), s.ox, s.oy)
+        gl.uniform1f(pr.at('uPer'), Math.abs(per - Math.round(per)) < 1e-3 ? Math.round(per) : per)
+        gl.uniform2f(pr.at('uAt'), (view.cx - s.view.cx) / px - (W * per) / 2 + s.w / 2, (view.cy - s.view.cy) / px - (H * per) / 2 + s.h / 2)
+        gl.drawArrays(gl.TRIANGLES, 0, 3)
+        return per
+      }
+      gl.disable(gl.SCISSOR_TEST)
+      one(front)
+      if (half) {
+        const below = Math.max(0, ...half.todo.map((r) => r.y + r.h))
+        const y = Math.ceil((below / half.h) * H)
+        gl.enable(gl.SCISSOR_TEST)
+        gl.scissor(0, y, W, Math.max(0, H - y))
+        one(half)
+      }
+      // (a sheet that is counted on may not be within reach of a shader)
+      gl.activeTexture(gl.TEXTURE4)
+      gl.bindTexture(gl.TEXTURE_2D, null)
+    },
+    // w × h of a sheet's counts, evenly spread, handed to fn (nothing is counted for it)
+    peek(s, w, h, fn) {
+      if (gone) return fn(null)
+      smallFrame(w, h)
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, slots.get(s.who).fb[s.tex])
+      gl.disable(gl.SCISSOR_TEST)
+      gl.blitFramebuffer(0, 0, s.w, s.h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST)
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, small.fb)
+      this.hand(w, h, fn)
     },
     // the counts of w × h points of the picture, handed to fn when the card has them (-1: a point that stays)
     sample(job, w, h, fn) {
@@ -693,6 +936,10 @@ void main() { gl_Position = vec4(vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) *
       gl.viewport(0, 0, w, h)
       gl.disable(gl.SCISSOR_TEST)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
+      this.hand(w, h, fn)
+    },
+    // what is on the small picture, once the card has it
+    hand(w, h, fn) {
       const buf = gl.createBuffer()
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buf)
       gl.bufferData(gl.PIXEL_PACK_BUFFER, w * h * 4, gl.STREAM_READ)

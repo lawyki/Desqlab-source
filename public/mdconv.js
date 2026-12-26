@@ -12,16 +12,16 @@
 // Text is escaped so it reads back exactly: \ $ and a "#" starting a line get a backslash, as do "<" before a
 // tag-like character and "![".
 
-import { MARK, HEAD, PART, CAP, runOf, stripMarks } from './display.js'
+import { MARK, SIDE, HEAD, PART, CAP, runOf, stripMarks } from './display.js'
 import { parseSkills } from './learning.js'
 import { cleanOrigin } from './origins.js'
 import { cleanTitles } from './titles.js'
 import { cleanDeck } from './slides.js'
-import { linesOfSrc, calcImgHtml } from './calc.js'
+import { linesOfSrc, sheetOfSrc, calcImgHtml } from './calc.js'
 import { isFigureSrc, figureOfSrc, figureImgHtml, clean as cleanFigure, toJson as figureJson } from './figure.js'
 
 export const SUBJECTS = ['Mathematics (long)', 'Mathematics (short)', 'Physics', 'Chemistry', 'Biology', 'Other']
-const MARK_TAGS = { [MARK]: 'center', [HEAD]: 'h2', [PART]: 'aside', [CAP]: 'cite' }
+const MARK_TAGS = { [SIDE]: 'right', [MARK]: 'center', [HEAD]: 'h2', [PART]: 'aside', [CAP]: 'cite' }
 const TAG_MARKS = Object.fromEntries(Object.entries(MARK_TAGS).map(([ch, tag]) => [tag, ch]))
 export const MARKER = '<!-- Everything below is written by Desq and ignored when reading the file back. -->'
 const MARKER_START = '<!-- Everything below is written by Desq'
@@ -172,7 +172,8 @@ export function htmlToMd(html) {
       const latex = src.includes('math.svg') ? latexOf(tok) : ''
       const lines = latex ? linesOfSrc(src) : null
       // a calculator's window (public/calc.js) stays a tag, like a figure: its LaTeX alone would be a formula
-      if (lines?.length) cur().push({ k: 'raw', v: calcImgHtml(lines) })
+      const sheet = lines && sheetOfSrc(src)
+      if (lines?.length || sheet) cur().push({ k: 'raw', v: calcImgHtml(lines, '', sheet) })
       else if (latex) cur().push({ k: 'math', v: oneLine(latex) })
       else if (isFigureSrc(src)) {
         // a figure (public/figure.js) stays a tag, written the same way whatever the page's path
@@ -189,7 +190,7 @@ export function htmlToMd(html) {
     }
   }
   // a line that starts with marks (display.js): in the file each mark is a tag around the line, <center> for a
-  // centered line, and for an Assembly document <h2> (heading), <aside> (placed part), <cite> (its caption)
+  // centered line, <right> for a figure beside the text, and for an Assembly document <h2> (heading), <aside> (placed part), <cite> (its caption)
   const runOfSegs = (segs) => {
     const first = segs.find((s) => s.k !== 'raw' && !(s.k === 'text' && !s.v))
     return first && first.k === 'text' ? runOf(first.v) : ''
@@ -312,7 +313,7 @@ export function mdToHtml(md, opts = {}) {
     // the tags of a marked line, outermost first: <aside><center>…</center></aside>
     let run = ''
     let rest = line
-    for (let m; (m = /^<(center|h2|aside|cite)>(.*?)(?:<\/\1>)?$/i.exec(rest)); rest = m[2].trim()) {
+    for (let m; (m = /^<(center|right|h2|aside|cite)>(.*?)(?:<\/\1>)?$/i.exec(rest)); rest = m[2].trim()) {
       const ch = TAG_MARKS[m[1].toLowerCase()]
       if (run.includes(ch)) break
       run += ch

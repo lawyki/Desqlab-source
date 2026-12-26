@@ -81,35 +81,64 @@ const same = (a, b) => !!a && !!b && a.view === b.view && (a.lobby || '') === (b
 // how deep a place is: Today and the pages are the ground, then a lobby, a topic, a set
 const depth = (p) => (!p ? 0 : p.view === 'set' ? 3 : p.view === 'lobby' ? (p.topic ? 2 : 1) : p.view === 'task' ? 4 : 0)
 
-// what the moving group wears: a lit panel's colour lives in --g (the panel itself has no background) and its light in
-// --lit-a, --lit-a2, --lit-b, --lit-deep and --lit-glow; any other panel gives its background and the accent's light
-const LIGHT = ['--lit-a', '--lit-a2', '--lit-b', '--lit-deep', '--lit-glow']
-const vtName = (k, arriving) => (k === '--lit-glow' ? (arriving ? '--vt-to-glow' : '--vt-glow-n') : (arriving ? '--vt-to' : '--vt') + k.slice(5))
+// what the travelling panel's box wears under its two pictures: the panel's own paint (a lit panel's lives in --g) and
+// its corners. The light round it is a picture of its own (lamp, below)
+// all four: on a phone a lobby's head is square at the top of the screen and round at its foot
+const corners = (cs) => ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].map((k) => (parseFloat(cs[`border${k}Radius`]) || 0) + 'px').join(' ')
 function carry(el, root, arriving) {
   const cs = getComputedStyle(el)
+  const lit = el.classList.contains('lit') && !!cs.getPropertyValue('--lit-a').trim()
+  // a row on a lit panel is glass or nothing at all: laid under its own picture it would be there twice
+  const bg = /^rgba\(|\/|transparent/.test(cs.backgroundColor) ? '' : cs.backgroundColor
+  const img = cs.backgroundImage && cs.backgroundImage !== 'none' ? cs.backgroundImage : ''
+  const fill = lit ? cs.getPropertyValue('--g').trim() : bg && [img, bg].filter(Boolean).join(', ')
   // everything is read first and written at the end: a write in between makes the browser work out the style of the
   // whole page again at the next read, which took half a second for a lobby in a big notebook
-  const writes = []
-  const set = (k, v) => writes.push([k, v])
-  const lit = el.classList.contains('lit') && cs.getPropertyValue('--lit-a').trim()
-  const accent = getComputedStyle(document.body).getPropertyValue('--accent-fill').trim() || '#0a6ad8'
-  const bg = /rgba?\(.*,\s*0\)|transparent/.test(cs.backgroundColor) ? '' : cs.backgroundColor
-  const img = cs.backgroundImage && cs.backgroundImage !== 'none' ? cs.backgroundImage : ''
-  const fill = lit ? cs.getPropertyValue('--g').trim() : [img, bg].filter(Boolean).join(', ')
-  set(arriving ? '--vt-r-to' : '--vt-r', cs.borderTopLeftRadius || '24px')
+  const r = corners(cs)
+  wear().setProperty(arriving ? '--vt-r-to' : '--vt-r', r)
   if (!arriving) {
-    set('--vt-fill', fill || 'transparent')
-    set('--vt-glow', lit || accent)
-  } else if (fill && !root.classList.contains('dq-vt-lit')) set('--vt-fill', fill)
-  for (const k of LIGHT) {
-    // a card in the making has no backlight (making.css): its light starts from nothing
-    const v = k === '--lit-glow' && el.matches('.lobby-card.planned') ? '0' : cs.getPropertyValue(k).trim()
-    const to = vtName(k, arriving)
-    if (v) set(to, v)
-    else if (!arriving) set(to, '')
+    wear().setProperty('--vt-fill', fill || 'transparent')
+    root.classList.toggle('dq-vt-bare', !fill)
+  } else {
+    // the arriving panel's colour takes over at once, under the old picture that still covers it. A row has none: what
+    // lies under it is its lobby's panel, and a colour that stayed until the end went out like a lamp
+    root.classList.toggle('dq-vt-bare-to', !fill)
+    if (!root.classList.contains('dq-vt-bare')) wear().setProperty('--vt-fill', fill || 'transparent')
   }
-  if (!arriving) root.classList.toggle('dq-vt-lit', !!lit)
-  for (const [k, v] of writes) v ? wear().setProperty(k, v) : wear().removeProperty(k)
+}
+
+// ---- the light round the travelling panel (lawyki, 26 Dec 2026: "the light behind the thing isn't lit evenly, it
+// suddenly jumps open"). The move used to paint a light of its own round the panel and hand over to the real one at the
+// end. Two lights are never quite the same (a topic's row left in the accent's blue and landed in pink), and an animated
+// shadow is drawn by the page's own thread, so it came late whenever the page was busy. Now the panel's real shadow
+// travels: an empty box of the panel's size and corners wears it and has its own two pictures (dq-light), which only
+// scale and fade. What the move ends on is what the page shows.
+let lampEl = null
+function lamp(el) {
+  lampOff()
+  const m = $('#main')
+  if (!el || !m?.contains(el)) return
+  const cs = getComputedStyle(el)
+  if (!cs.boxShadow || cs.boxShadow === 'none') return
+  const [shadow, radius] = [cs.boxShadow, corners(cs)]
+  lampEl = document.createElement('i')
+  lampEl.className = 'dq-lamp'
+  lampEl.setAttribute('aria-hidden', 'true')
+  lampEl.style.boxShadow = shadow
+  lampEl.style.borderRadius = radius
+  m.append(lampEl)
+  lampAt(el.getBoundingClientRect())
+}
+function lampAt(r) {
+  if (!lampEl) return
+  const m = lampEl.parentElement
+  const { x, y, w, h } = snap(r)
+  const o = m.getBoundingClientRect()
+  Object.assign(lampEl.style, { left: x - o.left - m.clientLeft + m.scrollLeft + 'px', top: y - o.top - m.clientTop + m.scrollTop + 'px', width: w + 'px', height: h + 'px' })
+}
+function lampOff() {
+  lampEl?.remove()
+  lampEl = null
 }
 
 // ---- the travelling panel's size as a scale (lawyki, 22 Dec 2026: "the animation is done and it switches to the actual
@@ -135,18 +164,30 @@ function bezier([x1, y1, x2, y2]) {
 const ease = bezier(EASE)
 let arrived = null // the panel the move lands on
 const HERO = (part) => `::view-transition-${part}(dq-hero)`
-function glide(vt, from0) {
+const LAMP = '::view-transition-group(dq-light)'
+// the page draws a box from whole pixel to whole pixel; a picture is drawn wherever it is told. Told the same whole
+// pixels, the text of the last frame is the text of the page; told the half pixels of the layout, it is soft and hops
+const snap = (r) => {
+  const d = window.devicePixelRatio || 1
+  const at = (v) => Math.round(v * d) / d
+  return { x: at(r.left), y: at(r.top), w: at(r.right) - at(r.left), h: at(r.bottom) - at(r.top) }
+}
+function glide(vt) {
   const root = document.documentElement
   const all = document.getAnimations ? document.getAnimations() : []
   const ua = all.find((a) => a.effect?.pseudoElement === HERO('group') && a.effect.getKeyframes().some((k) => k.width))
   if (!ua) return
   const from = ua.effect.getKeyframes().find((k) => k.width && k.height && k.transform)
+  const lampUa = all.filter((a) => a.effect?.pseudoElement === LAMP)
   const { duration } = ua.effect.getComputedTiming()
   const start = ua.startTime
   ua.cancel()
   const cs = getComputedStyle(root, HERO('group'))
-  const W = parseFloat(cs.width)
-  const H = parseFloat(cs.height)
+  // the box is as big as the page draws it: whole pixels
+  const land = arrived?.isConnected ? snap(arrived.getBoundingClientRect()) : null
+  const whole = (v, to) => (to && Math.abs(v - to) < 1 ? to : v)
+  const W = whole(parseFloat(cs.width), land?.w)
+  const H = whole(parseFloat(cs.height), land?.h)
   const w0 = parseFloat(from?.width)
   const h0 = parseFloat(from?.height)
   let m0
@@ -165,8 +206,9 @@ function glide(vt, from0) {
   }
   // read where the move's pictures see them (they may be kept on the root or on ::view-transition itself)
   const vs = getComputedStyle(root, '::view-transition')
-  const r0 = parseFloat(vs.getPropertyValue('--vt-r')) || 27
-  const r1 = parseFloat(vs.getPropertyValue('--vt-r-to')) || r0
+  const four = (k) => vs.getPropertyValue(k).trim().split(/\s+/).map(parseFloat).filter((n) => n >= 0)
+  const r0 = four('--vt-r').length === 4 ? four('--vt-r') : [27, 27, 27, 27]
+  const r1 = four('--vt-r-to').length === 4 ? four('--vt-r-to') : r0
   const N = 30
   // the steps for a panel that ends at (x1, y1) with the size w1 x h1
   const steps = (x1, y1, w1, h1) => {
@@ -180,25 +222,34 @@ function glide(vt, from0) {
       const near = (a, b) => (Math.abs(a - b) < 0.5 ? b : a)
       const sx = near(w0 + (w1 - w0) * p, w1) / w1
       const sy = near(h0 + (h1 - h0) * p, h1) / h1
-      const r = r0 + (r1 - r0) * p
+      const r = r0.map((a, k) => a + (r1[k] - a) * p)
+      const by = (s) => r.map((v) => v / s + 'px').join(' ')
       group.push({ offset: i / N, transform: `translate(${near(m0.e + (x1 - m0.e) * p, x1)}px, ${near(m0.f + (y1 - m0.f) * p, y1)}px) scale(${sx}, ${sy})` })
       pics.push({ offset: i / N, transform: `scale(${1 / sx}, ${1 / sy})` })
       // the corners are cut inside the scaled box: drawn wider and taller there, they come out round
-      pair.push({ offset: i / N, borderRadius: `${r / sx}px / ${r / sy}px` })
+      pair.push({ offset: i / N, borderRadius: `${by(sx)} / ${by(sy)}` })
     }
     return { group, old: pics, new: pics, 'image-pair': pair }
   }
   const opts = (pseudoElement) => ({ pseudoElement, duration, easing: 'linear', fill: 'both' })
-  // where the panel is, in the move's own frame: the old panel's place on the page at the press gives the offset
-  const off = from0 ? { x: m0.e - from0.left, y: m0.f - from0.top } : null
-  const r = arrived?.isConnected && off ? arrived.getBoundingClientRect() : null
-  const end = r ? { x: r.left + off.x, y: r.top + off.y, w: r.width, h: r.height } : { x: m1.e, y: m1.f, w: W, h: H }
+  // the browser knows the whole pixel the panel lands on (m1); from there on it is followed by how far it moves
+  const off = land ? { x: m1.e - land.x, y: m1.f - land.y } : null
+  const end = { x: m1.e, y: m1.f, w: land ? land.w : W, h: land ? land.h : H }
   const kf = steps(end.x, end.y, end.w, end.h)
-  const anims = ['group', 'old', 'new', 'image-pair'].map((part) => {
-    const a = root.animate(kf[part], opts(HERO(part)))
+  const run = (keyframes, pseudo) => {
+    const a = root.animate(keyframes, opts(pseudo))
     if (start != null) a.startTime = start
-    return [part, a]
-  })
+    return a
+  }
+  const anims = ['group', 'old', 'new', 'image-pair'].map((part) => [part, run(kf[part], HERO(part))])
+  const box = { width: [W + 'px', W + 'px'], height: [H + 'px', H + 'px'] }
+  run(box, HERO('group'))
+  // the light takes the same steps, stretched with the panel, under it
+  for (const a of lampUa) a.cancel()
+  if (lampUa.length || lampEl) {
+    run(box, LAMP)
+    anims.push(['group', run(kf.group, LAMP)])
+  }
   root.classList.add('dq-vt-scale')
   // the page under the move can still settle (its scroll put back, a late row): the browser's own animation follows
   // the panel's place, so this one does too, or the panel would land where the page was and then jump
@@ -206,17 +257,19 @@ function glide(vt, from0) {
   let on = true
   const follow = () => {
     if (!on || !el?.isConnected) return
-    const r = el.getBoundingClientRect()
-    const x = r.left + off.x
-    const y = r.top + off.y
-    if (Math.abs(x - end.x) > 0.5 || Math.abs(y - end.y) > 0.5 || Math.abs(r.width - end.w) > 0.5 || Math.abs(r.height - end.h) > 0.5) {
-      Object.assign(end, { x, y, w: r.width, h: r.height })
+    const now = el.getBoundingClientRect()
+    const r = snap(now)
+    const x = r.x + off.x
+    const y = r.y + off.y
+    if (Math.abs(x - end.x) > 0.01 || Math.abs(y - end.y) > 0.01 || Math.abs(r.w - end.w) > 0.01 || Math.abs(r.h - end.h) > 0.01) {
+      Object.assign(end, { x, y, w: r.w, h: r.h })
+      lampAt(now)
       const k = steps(end.x, end.y, end.w, end.h)
       for (const [part, a] of anims) a.effect.setKeyframes(k[part])
     }
     requestAnimationFrame(follow)
   }
-  if (r) requestAnimationFrame(follow)
+  if (land) requestAnimationFrame(follow)
   vt.finished.finally(() => {
     on = false
     root.classList.remove('dq-vt-scale')
@@ -271,10 +324,11 @@ export function morph(fn, to) {
   // going in: the door on this page grows into the next page's head. Going out: this page's head settles into its door.
   const oldEl = dir === 'in' ? doorTo(to) || ownHead(from) : dir === 'out' ? ownHead(from) : null
   name(oldEl, true)
-  const oldRect = oldEl?.getBoundingClientRect()
-  // the travelling panel keeps a light of its own colour under it: the same light as a lit panel's own (lit.css), drawn
-  // on the moving group, so the light the card had is the light the lobby lands with and nothing switches over at the end
-  if (oldEl) carry(oldEl, root)
+  if (oldEl) {
+    wear().setProperty('--vt-page-r', getComputedStyle($('#main')).borderTopLeftRadius)
+    carry(oldEl, root)
+    lamp(oldEl)
+  }
   busy = true
   root.classList.add('dq-vt')
   let out
@@ -297,19 +351,20 @@ export function morph(fn, to) {
     root.classList.toggle('dq-vt-lone', !!oldEl && !newEl)
     arrived = newEl
     name(newEl, true)
-    // under the pictures: the arriving panel's own paint and light, so an edge the old picture does not cover is never a
-    // bare colour, and the light glides from the card's to the lobby's (the group's shadow and fill are animated)
+    // under the pictures: the arriving panel's own paint, so an edge the old picture does not cover is never a bare colour
     if (newEl) carry(newEl, root, true)
+    lamp(newEl)
     vt.finished.finally(() => name(newEl, false))
   })
   moving = vt
   vt.finished.finally(() => {
     if (moving === vt) moving = null
     if (busy) return
-    root.classList.remove('dq-vt', 'dq-vt-lit', 'dq-vt-lone', 'dq-vt-scale')
-    for (const k of ['--vt-fill', '--vt-r-to', ...LIGHT.flatMap((k) => [vtName(k, false), vtName(k, true)])]) wear().removeProperty(k)
+    root.classList.remove('dq-vt', 'dq-vt-bare', 'dq-vt-bare-to', 'dq-vt-lone', 'dq-vt-scale')
+    lampOff()
+    for (const k of ['--vt-fill', '--vt-r-to']) wear().removeProperty(k)
   })
-  vt.ready.then(() => !root.classList.contains('dq-vt-lone') && oldEl && glide(vt, oldRect)).catch(() => {})
+  vt.ready.then(() => !root.classList.contains('dq-vt-lone') && oldEl && glide(vt)).catch(() => {})
   return vt.updateCallbackDone.then(
     () => out,
     () => out,

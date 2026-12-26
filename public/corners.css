@@ -35,4 +35,5 @@
   *, *::before, *::after { corner-shape: var(--corner); }
   /* the moving panel of a page move (public/morph.css) wears the page's corners, or it lands rounder than the panel it becomes */
   ::view-transition-group(*), ::view-transition-image-pair(*) { corner-shape: var(--corner); }
+  ::view-transition-group-children(*) { corner-shape: var(--corner); } /* its own rule: a browser that does not know it drops the whole list */
 }

@@ -5,7 +5,7 @@
 //
 // Plain JavaScript with no DOM.
 import { tokenize, decodeEntities } from './mdconv.js'
-import { MARK, HEAD, CAP, runOf, stripMarks } from './display.js'
+import { MARK, SIDE, HEAD, CAP, runOf, stripMarks } from './display.js'
 import { answerSignature } from './answer.js'
 
 export const MAX_LATEX = 60000 // characters of LaTeX body one task may have
@@ -36,7 +36,7 @@ export function linesOf(html) {
     const first = l.segs.find((s) => !(s.k === 'text' && !s.v))
     // the marks a line starts with (display.js): centered, and in an Assembly document a heading or a caption
     const run = first && first.k === 'text' ? runOf(first.v) : ''
-    l.centered = run.includes(MARK)
+    l.centered = run.includes(MARK) || run.includes(SIDE) // a figure beside the text stands in the middle of a typeset page
     if (run.includes(HEAD)) l.heading = true
     if (run.includes(CAP)) l.caption = true
     l.segs = l.segs.map((s) => (s.k === 'text' ? { k: 'text', v: stripMarks(s.v).replace(/ /g, ' ') } : s)).filter((s) => s.k !== 'text' || s.v)

@@ -4,7 +4,14 @@
 img[src*="/figure.svg?f="] { display: block; max-width: 100%; height: auto; margin: 6px 0; border-radius: 6px; background: #fff; box-shadow: 0 0 0 1px var(--line); }
 .editor-host img[src*="/figure.svg?f="] { cursor: pointer; }
 /* in a centered line (Tab, display.js) */
-.dq-display img[src*="/figure.svg?f="] { margin-inline: auto; }
+/* it shares its line with the invisible mark: a block would leave an empty line above it */
+:is(.dq-display, .dq-side) img[src*="/figure.svg?f="] { display: inline-block; vertical-align: top; }
+/* at the right edge, the lines after it beside it (Tab once more). The answer around it is as tall as the figure. */
+.dq-side { float: right; clear: right; max-width: 50%; margin: 6px 0 10px 24px; }
+.dq-side img[src*="/figure.svg?f="] { margin: 0; }
+:has(> .dq-side) { display: flow-root; }
+.dq-heading { clear: both; }
+@media screen and (max-width: 760px) { .dq-side { float: none; max-width: none; margin: 14px 0; text-align: center; } }
 @media (hover: hover) { .editor-host img[src*="/figure.svg?f="]:hover { box-shadow: 0 0 0 2px var(--accent-line); } }
 
 /* the editor, over the page */

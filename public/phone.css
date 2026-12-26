@@ -184,10 +184,19 @@
   html.dq-morph .main > .view:not(.hidden), html.dq-morph .main > .editor-view:not(.hidden) { animation: ph-in 0.24s var(--out, ease) !important; transform-origin: initial; }
   html.dq-vt .main > * { animation: none !important; }
   ::view-transition { pointer-events: none; }
-  ::view-transition-group(dq-top), ::view-transition-group(dq-bar) { z-index: 3; }
+  /* the glass islands keep their blur while a card and its page travel under them: the browser gives a picture the glass
+     of the very element that has the name, so each island has its own and not the bar that holds them */
+  html.dq-morph.dq-vt :is(.top, .tabbar) { view-transition-name: none; }
+  html.dq-vt .top > .top-back, html.dq-vt body:not(.has-back) .top .brandbox { view-transition-name: dq-isl-back; } /* one takes the other's place */
+  html.dq-vt .top .top-tools { view-transition-name: dq-isl-tools; }
+  html.dq-vt:not(.bar-small) #tabbar .tb-cap, html.dq-vt.bar-small #tabbar .tb-mini { view-transition-name: dq-isl-tabs; }
+  html.dq-vt #tabbar .tb-more { view-transition-name: dq-isl-more; }
+  ::view-transition-group(dq-isl-back), ::view-transition-group(dq-isl-tools), ::view-transition-group(dq-isl-tabs), ::view-transition-group(dq-isl-more) { z-index: 3; animation: none; border-radius: var(--r-pill, 999px); corner-shape: round; }
+  ::view-transition-old(dq-isl-back), ::view-transition-old(dq-isl-tools), ::view-transition-old(dq-isl-tabs), ::view-transition-old(dq-isl-more) { display: none; }
+  ::view-transition-new(dq-isl-back), ::view-transition-new(dq-isl-tools), ::view-transition-new(dq-isl-tabs), ::view-transition-new(dq-isl-more) { animation: none; }
   ::view-transition-old(root) { display: none; }
   ::view-transition-new(root) { animation: dq-vt-in 0.24s ease both; }
-  ::view-transition-group(dq-hero), html.dq-vt-lit::view-transition-image-pair(dq-hero) { animation-duration: 0.38s; }
+  ::view-transition-group(dq-hero), ::view-transition-group(dq-light), ::view-transition-old(dq-light), ::view-transition-new(dq-light) { animation-duration: 0.38s; }
 
   .main > .view { padding-top: 0; }
 

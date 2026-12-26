@@ -121,6 +121,26 @@ export async function toPng(figure, scale = 2) {
   }
 }
 
+// The figure without the empty edges of its page: what is drawn is measured by the browser, letters and all, and that
+// box is what is shown of it. The page itself stays, so the figure opens again as it was drawn.
+const EDGE = 12
+export function cropped(figure) {
+  const box = document.createElement('div')
+  box.style.cssText = 'position:fixed;left:-9999px;top:0;visibility:hidden'
+  box.innerHTML = F.render(figure, { whole: true, transparent: true })
+  document.body.append(box)
+  try {
+    const b = box.firstChild.getBBox()
+    if (!(b.width || b.height)) return figure
+    const [x, y] = [Math.floor(b.x - EDGE), Math.floor(b.y - EDGE)]
+    return { ...figure, crop: [x, y, Math.ceil(b.x + b.width + EDGE) - x, Math.ceil(b.y + b.height + EDGE) - y] }
+  } catch {
+    return figure
+  } finally {
+    box.remove()
+  }
+}
+
 let open = null
 export const isOpen = () => Boolean(open)
 // a figure that had nowhere to go: Ctrl+V brings it back in the next one
@@ -930,7 +950,7 @@ function mount(start, existing, title, done) {
     document.documentElement.classList.remove('fig-open')
     setTimeout(() => root.remove(), 160)
     back?.focus?.()
-    done(out)
+    done(out && cropped(out))
   }
 
   setTool('select')

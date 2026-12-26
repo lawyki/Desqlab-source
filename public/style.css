@@ -944,6 +944,7 @@ ul.plain li + li { margin-top: 2px; }
 .exam-box { border: 1px solid var(--accent-line); background: var(--accent-soft); border-radius: var(--r-card); padding: 12px 14px; display: grid; gap: 10px; }
 .exam-box p { margin: 0; }
 .exam-box.running { border-color: var(--warn); background: var(--warn-soft); }
+.exam-parta input { width: 56px; margin-left: 6px; }
 .exam-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .exam-left { font-weight: 700; font-variant-numeric: tabular-nums; }
 .exam-progress { height: 8px; border-radius: var(--r-pill); corner-shape: round; background: var(--panel); border: 1px solid var(--accent-line); overflow: hidden; }

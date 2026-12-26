@@ -4,7 +4,7 @@
 //
 // A page of the window is drawn into d.page, the talk into the chat's own log. The talk is not one of the
 // conversations: it is gone when the page is loaded again, and "What Ada knows" has the answers.
-import { WHO, TEST, TEST_LENGTH, LEVELS, nextInTest, levelOf, cleanAi, cleanName, NAME_MAX, STUDY_MAX, countryIn, countryName, countryOfZone, studiesIn } from './own-ai.js'
+import { WHO, TEST, TEST_LENGTH, LEVELS, nextInTest, levelOf, cleanAi, cleanName, NAME_MAX, STUDY_MAX, countryName, countryOfZone, studiesIn, shakyIn, understand, isQuestion, DUNNO, RECAP } from './own-ai.js'
 import { COURSES, courseOf } from './courses.js'
 import { faceHtml } from './faces.js'
 import { t } from './i18n.js'
@@ -52,7 +52,7 @@ export function flyFace(who, from, to, still) {
 }
 
 // ---------------------------------------------------------------- the talk and the pages
-// d: { page, log, get() -> the AI or null, set(ai), about() -> { national, long, teacher, course, shown(id) }, course(id),
+// d: { page, log, get() -> the AI or null, set(ai), about() -> { national, long, teacher, course, recap, shown(id) }, course(id, RECAP or ''),
 //      national(on), lang(), still(), bottom(), show(which page or ''), clear(), changed() }
 export function createOwn(d) {
   let pick = ''
@@ -60,6 +60,7 @@ export function createOwn(d) {
   let left = [] // the questions after it
   let of = 0 // how many there are in this talk; 0 when only one thing is changed
   let speaking = false
+  let asked = 0 // how many times it said that it did not understand this question
   let run = 0 // a talk that was left behind says nothing more
   const ai = () => d.get()
   const save = (change) => d.set(cleanAi({ ...ai(), ...change }))
@@ -77,7 +78,7 @@ export function createOwn(d) {
   const chip = (label, attrs = '', cls = '') => `<button type="button" class="tu-chip${cls}" ${attrs}><span>${esc(label)}</span></button>`
   // [label, the answer it stands for]; the label is what the student is seen to say
   const next = (list, skip = true) => make(`<div class="tu-next">${list.map(([label, a, fixed]) => chip(label, `data-own="say" data-a="${esc(a)}"${fixed ? ' translate="no"' : ''}`)).join('')}${skip ? chip(t('Skip'), 'data-own="skip"', ' quiet') : ''}</div>`)
-  const NR = () => ({ known: 1, guess: 1, place: 1, study: 2, course: of - 2, lean: of - 1, test: of })[at]
+  const NR = () => ({ known: 1, course: 1, which: 1, guess: 1, place: 1, study: 2, focus: 2, lean: of - 1, test: of })[at]
   function ask(s) {
     const n = make(`<div class="tu-card tu-question"><p>${esc(s)}</p></div>`)
     if (of) n.prepend(make(`<small class="own-nr">${put('Question {0} of {1}', NR(), of)}</small>`))
@@ -119,7 +120,8 @@ export function createOwn(d) {
   }
 
   // ------------------------------------------------ the questions
-  const mine = () => COURSES.filter((c) => d.about().shown(c.id)).map((c) => c.id)
+  const shown = () => COURSES.filter((c) => d.about().shown(c.id))
+  const mine = () => shown().map((c) => c.id)
   const courseSays = (id) => {
     const c = courseOf(id)
     return `${c.id}, ${(d.lang() === 'fi' ? c.fi : c.en).replace(/^\p{Lu}(?!\p{Lu}|D)/u, (x) => x.toLowerCase())}.`
@@ -132,14 +134,17 @@ export function createOwn(d) {
   const nameOf = (code) => countryName(code, d.lang())
   const Q = {
     known: () => {
-      const { long, course } = d.about()
+      const { long, course, recap } = d.about()
+      if (recap) return [ask(t('I see you’ve done all the courses and are recapping for the finals. Is that right?')), next([[t('Yes'), 'yes'], [t('I’m on one course'), 'one'], [t('I don’t study in Finland'), 'abroad']])]
       return [ask(put(long ? 'I see you’re doing long maths in a Finnish high school, and you’re on {0} now. Is that right?' : 'I see you’re in a Finnish high school, and you’re on {0} now. Is that right?', course)),
-        next([[t('Yes'), 'yes'], [t('I’m on another course'), 'other'], [t('I don’t study in Finland'), 'abroad']])]
+        next([[t('Yes'), 'yes'], [t('I’m on another course'), 'one'], [t('I’ve done them all, recapping for the finals'), RECAP], [t('I don’t study in Finland'), 'abroad']])]
     },
-    course: () => {
+    course: () => [ask(t('Where are you in your courses?')), next([[t('I’m on one course'), 'one'], [t('I’ve done them all, recapping for the finals'), RECAP], [t('Not started yet'), 'none'], [t('I don’t study in Finland'), 'abroad']])],
+    which: () => {
       const list = mine()
-      return [ask(t('Which course are you on now?')), next([...list.slice(0, 5).map((id) => [id, id, true]), ...(list.length > 5 ? [[t('Another course'), 'more']] : []), [t('Not started yet'), 'none'], [t('I don’t study in Finland'), 'abroad']])]
+      return [ask(t('Which course are you on now?')), next([...list.slice(0, 5).map((id) => [id, id, true]), ...(list.length > 5 ? [[t('Another course'), 'more']] : [])])]
     },
+    focus: () => [ask(t('What feels shakiest right now?')), next([...shakyIn(shown()).map((s) => [t(s), s]), [t('I’m not sure'), 'unsure']])],
     guess: () => [ask(put('Where do you study? Is it {0}?', nameOf(guess()))), next([[put('Yes, {0}', nameOf(guess())), 'yes'], [t('No, somewhere else'), 'no']])],
     place: () => [ask(t('Which country do you study in?')), next(['FI', 'SE', 'EE', 'GB', 'US'].map((c) => [nameOf(c), c, true]))],
     study: () => [ask(t('What are you studying there?')), next(studiesIn(ai().place).map((s) => [t(s), s]))],
@@ -148,18 +153,22 @@ export function createOwn(d) {
   }
   function put1(k, lead) {
     at = k
+    asked = 0
     says([lead && text(lead), ...Q[k]()])
   }
   const step = (lead) => (left.length ? put1(left.shift(), lead) : done(lead))
   function first() {
-    const { national, course, teacher } = d.about()
+    const { national, course, recap, teacher } = d.about()
     left = ['lean', 'test']
     of = 3
     if (teacher || (national && !mine().length)) {
       of = 2
       return left.shift()
     }
-    if (national) return course ? 'known' : 'course'
+    if (national) {
+      if (recap) of = 4
+      return course || recap ? 'known' : 'course'
+    }
     of = 4
     return guess() ? 'guess' : 'place'
   }
@@ -173,68 +182,81 @@ export function createOwn(d) {
     flyFace(ai().who, from, pic, d.still())
   }
 
-  const no = (v) => /^(no|nope|en|ei|not)(?!\p{L})/iu.test(v)
-  const yes = (v) => /^(yes|yep|yeah|juu|joo|kyllä|juuri|right|correct)(?!\p{L})/iu.test(v)
-  const codeIn = (v) => {
-    const m = v.toUpperCase().match(/(?<![A-Z])(MAY|MAA|FY)\s?0?(\d{1,2})(?!\d)/)
-    const c = m && courseOf(m[1] + m[2])
-    return c && d.about().shown(c.id) ? c.id : ''
+  // it did not understand: it says so and shows the choices once more, and the second time it goes on without
+  function unclear(k) {
+    if (asked++) return step(t('All right, we’ll go on without that.'))
+    if (k === 'known' || k === 'which') at = 'course'
+    says([text(t('I didn’t quite get that. Which of these is closest?')), ...Q[at]().slice(1)])
   }
-  function abroad(lead) {
-    if (d.about().national) d.national(false)
-    of &&= 4
-    return put1('study', lead)
-  }
-  // v: what was said, a: the answer a button stands for
+  // v: what was said, a: the answer a button stands for, or that the words were understood as
   function answer(v, a = '') {
     if (speaking || !at) return
     const k = at
-    if (a === 'more') {
-      // the other courses take the place of the first ones; nothing was said yet
-      const box2 = box.querySelector('.tu-next')
-      return box2.replaceWith(next([...mine().map((id) => [id, id, true]), [t('I don’t study in Finland'), 'abroad']]))
-    }
+    if (a === 'more') // the other courses take the place of the first ones; nothing was said yet
+      return box.querySelector('.tu-next').replaceWith(next(mine().map((id) => [id, id, true])))
     said(v)
-    if (k === 'known' || k === 'course') {
+    a ||= understand(k, v, shown())
+    if (k === 'known' || k === 'course' || k === 'which') {
       if (a === 'abroad') {
-        if (of) of = 4
+        of &&= 4
+        d.course('')
         d.national(false)
         return put1('place')
       }
-      const id = a && courseOf(a) ? courseOf(a).id : codeIn(v)
-      if (id) {
-        d.course(id)
-        return step(courseSays(id))
+      if (courseOf(a)) {
+        of &&= 3
+        d.course(a)
+        return step(courseSays(a))
       }
-      if (k === 'known') return a === 'yes' || yes(v) ? step(either('Good. Then I know where to start.', 'Good. There’s a nice pattern in that one.')) : put1('course')
-      return step(t(a === 'none' ? 'Then we start from the beginning.' : 'All right. You can tell me your course later.'))
+      const { recap } = d.about()
+      if (a === RECAP || (a === 'yes' && recap)) {
+        of &&= 4
+        d.course(RECAP)
+        return put1('focus', t('Good, then every course is open to us. We look for the gaps and start there.'))
+      }
+      if (a === 'yes') return step(either('Good. Then I know where to start.', 'Good. There’s a nice pattern in that one.'))
+      if (a === 'one' || a === 'none') {
+        // what it thought until now is not so
+        of &&= 3
+        d.course('')
+        return a === 'one' ? put1('which') : step(t('Then we start from the beginning.'))
+      }
+      return unclear(k)
     }
-    if (k === 'guess' && (a === 'yes' || yes(v))) {
-      save({ place: guess() })
-      return abroad()
+    if (k === 'focus') {
+      if (a === 'unsure' || DUNNO.test(v.toLowerCase())) {
+        save({ focus: '' })
+        return step(t('Then we find out together.'))
+      }
+      save({ focus: a || v })
+      return step(t('Got it. We start there.'))
     }
-    if (k === 'guess' && (a === 'no' || no(v)) && !countryIn(v)) return put1('place')
+    if (k === 'guess' && a === 'no') return put1('place')
     if (k === 'guess' || k === 'place') {
-      const code = /^[A-Z]{2}$/.test(a) ? a : countryIn(v)
+      const code = a === 'yes' ? guess() : a
       if (code === 'FI') {
         save({ place: '', study: '' })
         d.national(true)
-        if (of) of = mine().length ? 3 : 2
+        of &&= mine().length ? 3 : 2
         return mine().length ? put1('course') : step()
       }
       save({ place: code, study: '' })
-      return abroad(code ? '' : t('I don’t know that country by name, but we can go on.'))
+      if (d.about().national) d.national(false)
+      of &&= 4
+      return put1('study', code ? '' : t('I don’t know that country by name, but we can go on.'))
     }
     if (k === 'study') {
       save({ study: a || v })
       return step(t('Got it.'))
     }
     if (k === 'lean') {
-      const lean = a || (/phys|fys/i.test(v) ? 'physics' : /math|mate|mati/i.test(v) ? 'maths' : 'both')
-      save({ lean })
-      return step(lean === 'physics' ? either('Same here. Let’s make things move.', 'Good. There are patterns in that too.') : lean === 'maths' ? either('Good. Then we make the maths move.', 'Same here. We’ll look for patterns.') : t('Good. Both, then.'))
+      if (!a) return unclear(k)
+      save({ lean: a === 'neither' ? '' : a })
+      if (a === 'neither') return step(either('Fair enough. Maybe something here will surprise you.', 'Fair enough. We’ll keep it short and clear, then.'))
+      return step(a === 'physics' ? either('Same here. Let’s make things move.', 'Good. There are patterns in that too.') : a === 'maths' ? either('Good. Then we make the maths move.', 'Same here. We’ll look for patterns.') : t('Good. Both, then.'))
     }
-    if (k === 'test') return a === 'self' || no(v) ? level(ai().level || 2, t('Choose how I explain things to you.')) : test()
+    if (!a) return unclear(k)
+    return a === 'self' ? level(ai().level || 2, t('Choose how I explain things to you.')) : test()
   }
   function skip() {
     if (speaking) return
@@ -284,7 +306,7 @@ export function createOwn(d) {
       const n = levelOf(right, wrong)
       level(n, `${t(['Thanks. I’ll build things up from the start.', 'Thanks. You know the basics, so I’ll go one step at a time.', 'Thanks. You know this well, so I’ll skip the small steps.', 'Thanks. You know this very well, so I’ll be rigorous.'][n - 1])} ${t('Move it if that’s wrong.')}`)
     }
-    draw(/[5-9]$|1\d$/.test(d.about().course || '') ? 4 : 3)
+    draw(d.about().recap || /[5-9]$|1\d$/.test(d.about().course || '') ? 4 : 3)
     says([card])
   }
   function level(value, lead) {
@@ -324,7 +346,7 @@ export function createOwn(d) {
       has ? make(`<div class="tu-card own-knows"><h3>${t('What I know about you')}</h3>${factsHtml()}</div>`) : null,
       has && whole ? text(t('You can change these any time from my logo.')) : null,
       // from here on it is the tutor itself that answers
-      make(`<div class="tu-next">${[go.course && go.national ? put('I’m on {0}', go.course) : t('Plan me a session'), t('Show me around Desq'), t('What do you like?')].map((s) => chip(s, `data-tu="say" data-say="${esc(s)}"`)).join('')}</div>`),
+      make(`<div class="tu-next">${(go.recap ? [t('What should I recap first?'), t('Plan me a session')] : [go.course && go.national ? put('I’m on {0}', go.course) : t('Plan me a session'), t('Show me around Desq')]).concat(t('What do you like?')).map((s) => chip(s, `data-tu="say" data-say="${esc(s)}"`)).join('')}</div>`),
     ], 1000)
     d.changed()
   }
@@ -332,12 +354,14 @@ export function createOwn(d) {
   // ------------------------------------------------ the pages
   function facts() {
     const a = ai()
-    const { national, long, course, teacher } = d.about()
+    const { national, long, course, recap, teacher } = d.about()
     const out = []
     if (teacher) out.push(['', t('You are'), t('A teacher')])
     else if (national) out.push(['place', t('Where you study'), t(long ? 'Finnish high school, long maths' : 'Finnish high school')])
     else if (a.place) out.push(['place', t('Where you study'), nameOf(a.place)])
     if (!teacher && national && course) out.push(['course', t('What you are on'), courseSays(course).slice(0, -1)])
+    if (!teacher && recap) out.push(['course', t('What you are on'), t('All courses done, recapping for the finals')])
+    if (!teacher && recap && a.focus) out.push(['focus', t('What feels shakiest'), t(a.focus)])
     if (!teacher && !national && a.study) out.push(['study', t('What you are on'), t(a.study)])
     if (a.lean) out.push(['lean', t('What you enjoy more'), t({ maths: 'Maths', physics: 'Physics', both: 'Both the same' }[a.lean])])
     if (a.level) out.push(['test', t('How I explain'), t(LEVELS[a.level][0])])
@@ -394,9 +418,8 @@ export function createOwn(d) {
       says([text(put('I’m {0}. I know what you already told us, so I won’t ask again.', ai().name)), make(`<div class="tu-next">${chip(t('What do you like?'), `data-tu="say" data-say="${esc(t('What do you like?'))}"`)}</div>`)])
     } else if (what === 'ask') begin()
     else if (what === 'fact') {
-      if (speaking) return
       const k = b.dataset.fact
-      if (!talking()) open()
+      if (speaking || !talking()) open()
       else d.show('')
       left = []
       of = 0
@@ -429,6 +452,14 @@ export function createOwn(d) {
     // words written while a question waits are its answer; otherwise they are for the tutor
     hears: (words) => {
       if (!talking() || (!at && !speaking)) return false
+      if (at && !speaking && isQuestion(words)) {
+        // it is asked something itself: that goes to the tutor, and the rest can be told from the logo
+        for (const n of box.querySelectorAll('.tu-next')) n.remove()
+        at = ''
+        left = []
+        of = 0
+        return false
+      }
       if (at) answer(words.slice(0, STUDY_MAX * 2))
       return true
     },

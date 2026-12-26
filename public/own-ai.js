@@ -1,8 +1,9 @@
 // The AI a student chose in place of plain Desq AI: Ada (physics) or Alan (maths). The same tutor under the same
 // rules (server/tutor.mjs) with a name, a face (public/faces.js) and what the student told it. Kept with the account
 // (cloud/account.mjs), shared by the app, the Worker and the local server; tested in Node.
-//   { who, name, place, study, lean, level }
+//   { who, name, place, study, focus, lean, level }
 //   place: a country as its two letters, only when the student said so    study: what they study there, in their words
+//   focus: what feels shakiest to one who recaps for the finals, in their words
 //   lean: what they enjoy more                                             level: how it explains, 1 to 4 (0: not said)
 export const WHO = { ada: { name: 'Ada', of: 'Physics' }, alan: { name: 'Alan', of: 'Maths' } }
 export const LEANS = ['maths', 'physics', 'both']
@@ -11,6 +12,7 @@ export const STUDY_MAX = 60
 
 // letters, digits and the marks names have: it stands on the page and in the tutor's instructions
 export const cleanName = (v) => String(v ?? '').replace(/[^\p{L}\p{M}\p{N} .'’-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, NAME_MAX).trim()
+const words = (v) => String(typeof v === 'string' ? v : '').replace(/[\p{C}<>]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, STUDY_MAX).trim()
 export function cleanAi(v) {
   if (typeof v?.who !== 'string' || !Object.hasOwn(WHO, v.who)) return null
   const level = Math.round(Number(v.level))
@@ -18,7 +20,8 @@ export function cleanAi(v) {
     who: v.who,
     name: cleanName(v.name) || WHO[v.who].name,
     place: typeof v.place === 'string' && /^[A-Z]{2}$/.test(v.place) ? v.place : '',
-    study: String(typeof v.study === 'string' ? v.study : '').replace(/[\p{C}<>]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, STUDY_MAX).trim(),
+    study: words(v.study),
+    focus: words(v.focus),
     lean: LEANS.includes(v.lean) ? v.lean : '',
     level: level >= 1 && level <= 4 ? level : 0,
   }
@@ -71,6 +74,73 @@ const STUDIES = {
   US: ['Algebra 1', 'AP Calculus', 'AP Physics'],
 }
 export const studiesIn = (code) => [...(STUDIES[code] || ['High school maths', 'High school physics']), 'University maths', 'On my own']
+
+// ---------------------------------------------------------------- answers in the student's own words
+// What was written to a question of the first talk → the answer a button would have given, or '' when it is not clear
+// (then it asks again: it never takes a guess for an answer). courses: the ones whose names belong to the student.
+export const RECAP = 'recap' // done every course, recapping for the finals; stands where a course's code would
+const NOT = /\b(not|no|never|haven|havent|hasn|don|dont|isn|en|ei|enkä|almost|nearly|melkein)\b|n['’]t\b/
+const FINALS = /\bfinals?\b|matricul|ylioppila|ylppär|kirjoituksi|\byo\b|yo-?k|abi(tur)?(ksi|kevät|vuosi)?\b/
+const ALL = /^\s*(all|every(thing)?|kaikki)\b(?! the time)|\b(all|every|whole)\b[^,.]{0,24}\b(course|class)|kaikki[^,.]{0,24}kurss|kurssi[^,.]{0,24}kaikki|\b(done|finished|completed|passed)\b[^,.]{0,14}\b(all|every\w*)\b|(käynyt|suorittanut|tehnyt|opiskellut)[^,.]{0,14}kaikki/
+const AGAIN = /\brecap|\brevis|kerta(an|amas|us|ilu)/
+const codeIn = (v, courses) => {
+  const m = v.toUpperCase().match(/(?<![\p{L}])(MAY|MAA|FY)\s?0?(\d{1,2})(?!\d)/u)
+  return (m && courses.find((c) => c.id === m[1] + m[2])?.id) || ''
+}
+// "the derivative one", "integraalit": the one course whose name fits best
+function courseNamed(v, courses) {
+  const said = fold(v).split(' ').filter((w) => w.length > 4)
+  const score = (title) => {
+    const w = fold(title).split(' ').filter((x) => x.length > 4 || x.length === 1) // the D of 3D
+    return w.filter((x) => said.some((s) => s.slice(0, 6) === x.slice(0, 6))).length / (w.length || 1)
+  }
+  const list = courses.map((c) => [Math.max(score(c.en), score(c.fi)), c.id]).sort((a, b) => b[0] - a[0])
+  return list[0]?.[0] > (list[1]?.[0] || 0) ? list[0][1] : ''
+}
+function courseSaid(text, courses) {
+  const v = text.replace(/^\s*(no|nope|ei|en)(\s*[,.!]+|(?=\s+(all|kaikki)\b))\s*/, '') // "no, I have done them all"
+  const not = NOT.test(v)
+  if (not && /finland|suome/.test(v)) return 'abroad'
+  if ((ALL.test(v) || FINALS.test(v)) && !not) return RECAP
+  const code = codeIn(v, courses)
+  if (code) return code
+  if (ALL.test(v)) return 'one' // not all of them yet
+  if (/(not|n['’]t|en ole|ei ole)[^,.]{0,20}(start|begun|began|aloit)|\bjust start|\bstarting\b|aloitan|aloittamassa/.test(v)) return 'none'
+  if (AGAIN.test(v) && !not) return RECAP
+  const n = v.match(/^\D{0,12}\b(\d{1,2})(st|nd|rd|th|\.)?\D{0,12}$/)?.[1]
+  const numbered = n && courses.filter((c) => c.id.replace(/\D/g, '') === n)
+  if (numbered) return numbered.length === 1 ? numbered[0].id : ''
+  return courseNamed(v, courses)
+}
+const YES = /^\s*(yes|yep|yeah|yup|sure|ok|okay|correct|right|exactly|that['’]?s (right|correct)|juu|joo|jep|kyllä|juuri|oikein|pitää)(?!\p{L})/u
+const NO = /^\s*(no|nope|nah|not|en|ei)(?!\p{L})/u
+export const DUNNO = /(don['’]?t|do not) know|not sure|no idea|dunno|en tiedä|en osaa|\bemt\b|en oo varma|en ole varma/
+export function understand(question, text, courses = []) {
+  const v = String(text).toLowerCase().normalize('NFC')
+  if (question === 'known') return courseSaid(v, courses) || (YES.test(v) ? 'yes' : NO.test(v) || /another|other|different|toise|muu/.test(v) ? 'one' : '')
+  if (question === 'course' || question === 'which') return courseSaid(v, courses) || (/\bone\b|yhdellä/.test(v) ? 'one' : '')
+  if (question === 'guess') return countryIn(text) || (YES.test(v) ? 'yes' : NO.test(v) ? 'no' : '')
+  if (question === 'place') return countryIn(text)
+  if (question === 'lean') {
+    const p = /phys|fys/.test(v)
+    const m = /math|matem|mati/.test(v)
+    if (/\b(both|either|equal\w*|same)\b|molem|kumpiki|kumpaki/.test(v) && !NOT.test(v)) return 'both'
+    if (/neither|\bnone\b|ei kump/.test(v)) return 'neither'
+    if (p !== m) return NOT.test(v) || /hate|vihaa|inho/.test(v) ? '' : p ? 'physics' : 'maths'
+    return ''
+  }
+  if (question === 'test') return NO.test(v) || /my ?self|choose|\bitse\b|valits/.test(v) ? 'self' : YES.test(v) || /\b(test|start|go)\b|testi|aloita/.test(v) ? 'go' : ''
+  return ''
+}
+// a question to the AI, and not an answer to its own
+export const isQuestion = (text) => (/\?\s*$/.test(text) && text.trim().length > 7) || /^\s*(what|how|why|who|when|where|can you|could you|mitä|mikä|miten|miksi|kuka|milloin|voitko)(?!\p{L})/iu.test(text)
+// "I'm on MAA5 now", said in the chat itself
+export const saysCourse = (text) => /\b(i['’]?m|i am|we['’]?re|now|currently)\b[^.]{0,14}\b(on|doing|taking|at)\b|\bolen\b|\boon\b|kurssilla/i.test(text) && !NOT.test(text.toLowerCase())
+// what may feel shaky, to press instead of writing
+export const shakyIn = (courses) => [
+  ...(courses.some((c) => c.id.startsWith('MAA')) ? ['Functions and equations', 'Vectors and geometry', 'Derivatives', 'Integrals', 'Probability'] : []),
+  ...(courses.some((c) => c.id.startsWith('FY')) ? ['Mechanics', 'Electricity'] : []),
+]
 
 // ---------------------------------------------------------------- the quick test
 // Questions about functions, each harder than the one before: [question, choices, the right one]. It goes up after a

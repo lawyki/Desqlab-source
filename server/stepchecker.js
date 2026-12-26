@@ -15,6 +15,7 @@ class StepChecker {
     // the checker ends a stuck step itself (6 s) and a whole answer at 30 s (stepcheck.py); this is the last line of
     // defence, for a worker that does not answer at all
     this.timeoutMs = 45000
+    this.calcMs = 20000 // the same for a calculator's window, which ends itself at 15 s (calc.py)
   }
 
   pythonPath() {
@@ -50,17 +51,17 @@ class StepChecker {
 
   // the calculator of the answers (checker/calc.py): { rows: [{ tex, op }], from, lang }
   calc(work, who = '') {
-    return this.queue.run(who, () => this.ask(JSON.stringify({ id: Date.now(), calc: work })))
+    return this.queue.run(who, () => this.ask(JSON.stringify({ id: Date.now(), calc: work }), this.calcMs))
   }
 
-  ask(line) {
+  ask(line, limit = this.timeoutMs) {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         const proc = this.proc
         this.proc = null // its exit is expected: the next request gets a fresh worker
         proc?.kill('SIGKILL')
         this.job?.done(new Error('Step checker timed out'))
-      }, this.timeoutMs)
+      }, limit)
       this.job = {
         done: (err, answer) => {
           clearTimeout(timer)

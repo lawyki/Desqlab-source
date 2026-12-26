@@ -1044,7 +1044,7 @@ export function texToDoc(source, { picture = () => null, formulaSrc = (l) => `/m
         i++
       } else {
         // marks of Desq's own kinds of line never come in from a file
-        if (!/[\u2061-\u2064\ue000\ue001]/.test(c)) cur.html += escHtml(c)
+        if (!/[\u2060-\u2064\ue000\ue001]/.test(c)) cur.html += escHtml(c)
         i++
       }
     }

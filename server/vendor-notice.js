@@ -15,12 +15,13 @@ function editorBundle() {
  * This bundle also contains MathQuill (https://github.com/mathquill/mathquill), packaged as @digabi/mathquill,
  * which is subject to the Mozilla Public License, v. 2.0: if a copy of the MPL was not distributed with this file,
  * you can obtain one at https://mozilla.org/MPL/2.0/. Its source code is available at the address above.
- * Changed by Desq in one place: the React root of an editor is kept on its container, so that it can be unmounted.
+ * Changed by Desq in two places: the React root of an editor is kept on its container, so that it can be unmounted,
+ * and words inside a formula (\\text{...}) are written as text and never as HTML.
  * It also contains React, jQuery, sanitize-html, styled-components and their dependencies, under the MIT, ISC and
  * BSD licences. Full licence texts: https://desqlab.com/licenses.html
  */
 `
-  return notice + withRoot(fs.readFileSync(file, 'utf8'))
+  return notice + withPlainText(withRoot(fs.readFileSync(file, 'utf8')))
 }
 
 // One change to the package's code: the React root of each editor is kept on its container (container.dqRoot), so the
@@ -30,4 +31,13 @@ function editorBundle() {
 const ROOT = /return ([\w$.]+)\.createRoot\((\w+)\)\.render\(/g
 const withRoot = (code) => code.replace(ROOT, (all, dom, el) => `return(${el}.dqRoot=${dom}.createRoot(${el})).render(`)
 
-module.exports = { editorBundle, withRoot }
+// The other change: MathQuill writes the words of \text{…} into the page as HTML, so a formula from an imported task,
+// \text{<img src=x onerror=…>}, became an element of the page the moment somebody opened it. Here they are text. This one
+// has to hold: without the expected place in the code the bundle is not served at all.
+const WORDS = 'mathquill-command-id=\'+this.id+">"+this.textContents()+"</span>"'
+function withPlainText(code) {
+  if (code.split(WORDS).length !== 2) throw new Error('The editor package changed: look for textContents in its bundle and fit withPlainText to it (server/vendor-notice.js)')
+  return code.replace(WORDS, () => WORDS.replace('this.textContents()', 'this.textContents().replace(/&/g,"&amp;").replace(/</g,"&lt;")'))
+}
+
+module.exports = { editorBundle, withRoot, withPlainText }

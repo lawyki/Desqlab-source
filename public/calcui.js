@@ -6,8 +6,12 @@
 // The window in the text is a formula (public/calc.js). While it is open, its picture is hidden and as tall as the panel
 // that lies over it, so the text around it stays where it is, and the editor package never sees the panel: it is a
 // child of the editor's host, beside the editor's own container.
+//
+// Its other tab is a spreadsheet for measurements (public/sheetui.js), stored in the same window.
 
 import * as Calc from './calc.js'
+import * as Sheet from './sheet.js'
+import * as SheetUi from './sheetui.js'
 
 const ICON = {
   x: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7"/></svg>',
@@ -40,8 +44,10 @@ export const close = (opts) => isOpen() && now.close(opts)
 
 // img: the window's picture in the editor; lines: what it holds; run: work these lines out as it opens
 // ask(work) -> { results }: the server's calculator; src(tex): a formula's picture; put(lines): writes the window into the
-// answer; gone(): takes it out; left(): the calculator closed and the caret goes back to the text; lang(): 'fi' | 'en'
-export function open({ host, img, lines = [], run = false, ask, src, put, gone, left, lang }) {
+// answer; sheet: what its spreadsheet holds, tables(): the tables of the task, graph(img, figure): puts a graph after the
+// window, tab: 'sheet' opens the spreadsheet, take: a table that goes into it at once;
+// gone(): takes it out; left(): the calculator closed and the caret goes back to the text; lang(): 'fi' | 'en'
+export function open({ host, img, lines = [], sheet = null, tab = '', take = null, run = false, ask, src, put, gone, left, lang, tables, graph }) {
   if (isOpen()) now.close({ focus: false })
   const MQ = window.MathQuill?.getInterface?.(2)
   if (!MQ) return false
@@ -49,7 +55,8 @@ export function open({ host, img, lines = [], run = false, ask, src, put, gone, 
   const root = doc.createElement('section')
   root.className = 'cas'
   root.setAttribute('aria-label', 'Calculator')
-  root.innerHTML = `<div class="cas-rows"></div>
+  root.innerHTML = `<div class="cas-tabs" role="tablist" aria-label="Calculator"><button type="button" role="tab" data-tab="lines">Calculate</button><button type="button" role="tab" data-tab="sheet">Spreadsheet</button></div>
+    <div class="cas-rows"></div><div class="cas-sheet" hidden></div>
     <div class="cas-bar"><div class="cas-ops" role="group" aria-label="What to do with the line"></div><p class="cas-say" aria-live="polite"></p></div>
     <div class="cas-foot"><div class="cas-keys" role="group" aria-label="Write in the line" translate="no">${KEYS.map(([face, name], k) => `<button type="button" data-key="${k}" aria-label="${name}">${face}</button>`).join('')}</div>
       <span class="cas-end"><button type="button" class="cas-x" data-cas="remove" aria-label="Remove the calculator">${ICON.bin}</button><button type="button" class="btn small primary" data-cas="done">Done</button></span></div>`
@@ -62,7 +69,9 @@ export function open({ host, img, lines = [], run = false, ask, src, put, gone, 
   let rows = []
   let aim = null // the line the buttons under the lines are about
   let turn = 0
-  let written = JSON.stringify(Calc.cleanLines(lines))
+  let cells = Sheet.clean(sheet) // the spreadsheet as it is now
+  const asText = (list) => JSON.stringify([Calc.cleanLines(list), Sheet.pack(cells)])
+  let written = asText(lines)
   const texOf = (row) => row.mf.latex().trim()
   const filled = () => rows.filter((r) => texOf(r))
   const fresh = (row) => row.done === texOf(row)
@@ -224,8 +233,59 @@ export function open({ host, img, lines = [], run = false, ask, src, put, gone, 
     const text = row.bad || row.note
     if (text) out.insertAdjacentHTML('beforeend', `<span class="${row.bad ? 'cas-bad' : 'cas-note'}">${esc(text)}</span>`)
   }
+  // ---- the tabs
+  let grid = null
+  let tabNow = ''
+  function open(name, focus = true) {
+    if (tabNow === 'sheet' && name !== 'sheet') grid.get()
+    tabNow = name
+    root.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === name)))
+    root.classList.toggle('sheet', name === 'sheet')
+    list.hidden = name === 'sheet'
+    $('.cas-sheet').hidden = name !== 'sheet'
+    $('.cas-keys').hidden = name === 'sheet'
+    if (name !== 'sheet') {
+      say()
+      ops()
+      rows.forEach((r) => r.mf.reflow())
+      if (focus) rows.at(-1).mf.focus()
+      return
+    }
+    $('.cas-ops').innerHTML = ''
+    $('.cas-ops').dataset.key = ''
+    grid ||= SheetUi.mount($('.cas-sheet'), {
+      sheet: cells,
+      comma: lang() === 'fi',
+      tables,
+      src,
+      say,
+      change(next) {
+        cells = next
+        clearTimeout(soon)
+        soon = setTimeout(flush, 400)
+      },
+      graph(figure) {
+        const at = img
+        shut({ focus: false })
+        graph(at, figure)
+      },
+      line(tex) {
+        open('lines', false)
+        const empty = rows.findLast((r) => !texOf(r))
+        const row = empty || addRow()
+        remember()
+        row.mf.latex(tex)
+        edited(row)
+        enter(row)
+      },
+    })
+    grid.show()
+    if (focus) grid.focus()
+  }
+  let soon = 0
   const nameOf = (op) => (op.startsWith('solve:') ? `for ${op.slice(6)}` : OPS[op])
   function ops() {
+    if (tabNow === 'sheet') return
     const box = $('.cas-ops')
     const row = aim && rows.includes(aim) && fresh(aim) && aim.a.length > 1 ? aim : null
     rows.forEach((r) => r.el.classList.toggle('aim', r === row))
@@ -302,16 +362,19 @@ export function open({ host, img, lines = [], run = false, ask, src, put, gone, 
   // ---- into the answer
   function flush() {
     const list = hold()
-    const text = JSON.stringify(Calc.cleanLines(list))
+    const text = asText(list)
     if (text === written || !img.isConnected) return true
-    if (list.length && !Calc.fits(list)) return say('This window is full. Open a new one under it.', true), false
+    if ((list.length || cells) && !Calc.fits(list, cells)) return say('This window is full. Open a new one under it.', true), false
     written = text
-    put(img, list)
+    put(img, list, cells)
     img.classList.add('cas-open')
     return true
   }
   function shut({ focus = true, save = true } = {}) {
     if (!root.isConnected || root.classList.contains('closing')) return
+    clearTimeout(soon)
+    if (save) grid?.get()
+    clearTimeout(soon)
     const list = filled()
     const late = save && list.find((r) => !fresh(r))
     if (save) flush()
@@ -320,16 +383,16 @@ export function open({ host, img, lines = [], run = false, ask, src, put, gone, 
     img.style.removeProperty('--cas-h')
     root.classList.add('closing')
     root.inert = true
-    if (!list.length && save) gone(img)
+    if (!list.length && !cells && save) gone(img)
     // a line that was not worked out yet is worked out behind the closed window, and stands in it when it is done
     if (late) {
       const all = list.map((r) => ({ t: texOf(r), o: r.op, l: r.l, r: fresh(r) ? r.r : '', a: r.a }))
       const start = list.indexOf(late)
       Promise.resolve(ask({ rows: all.map((x) => ({ tex: x.t, op: x.o })), from: start, lang: lang() }))
         .then(({ results = [] }) => {
-          if (!img.isConnected || img.classList.contains('cas-open') || JSON.stringify(Calc.linesOfSrc(img.getAttribute('src'))) !== written) return
+          if (!img.isConnected || img.classList.contains('cas-open') || JSON.stringify([Calc.linesOfSrc(img.getAttribute('src')), Sheet.pack(Calc.sheetOfSrc(img.getAttribute('src')))]) !== written) return
           for (const x of results) if (!x.error) Object.assign(all[x.i], { l: x.lhs !== all[x.i].t ? x.lhs : '', r: x.rhs, a: x.ops, o: x.op || all[x.i].o })
-          if (Calc.fits(all)) put(img, all)
+          if (Calc.fits(all, cells)) put(img, all, cells)
         })
         .catch(() => {})
     }
@@ -345,8 +408,11 @@ export function open({ host, img, lines = [], run = false, ask, src, put, gone, 
     const k = e.key.toLowerCase()
     const was = spaced
     spaced = Boolean(row) && e.key === ' ' && !e.repeat && !mod
-    if (e.key === 'Escape') shut()
+    const sheetOn = tabNow === 'sheet'
+    if (e.key === 'Escape' && sheetOn && grid.editing()) grid.cancel()
+    else if (e.key === 'Escape') shut()
     else if (mod && e.key === 'Enter') shut()
+    else if (sheetOn && mod && (k === 'z' || k === 'y')) e.shiftKey || k === 'y' ? grid.redo() : grid.undo()
     else if (mod && k === 'z') e.shiftKey ? back(ahead, past) : back(past, ahead)
     else if (mod && k === 'y') back(ahead, past)
     else if (was && spaced) {
@@ -376,6 +442,7 @@ export function open({ host, img, lines = [], run = false, ask, src, put, gone, 
   // a press on a button leaves the cursor where it is
   root.addEventListener('mousedown', (e) => {
     if (e.target.closest('button')) return e.preventDefault()
+    if (tabNow === 'sheet') return
     // beside the formula in its line: the cursor goes to its end
     const row = rows.find((r) => r.el.contains(e.target))
     if (row && !e.target.closest('.cas-f')) {
@@ -388,10 +455,14 @@ export function open({ host, img, lines = [], run = false, ask, src, put, gone, 
     const b = e.target.closest('button')
     if (!b) return
     const row = rows.find((r) => r.el.contains(b))
+    if (b.dataset.tab) return b.dataset.tab === tabNow || open(b.dataset.tab)
     if (b.dataset.cas === 'done') return shut()
     if (b.dataset.cas === 'remove') {
       silent = true
       rows.forEach((r) => r.mf.latex(''))
+      grid?.cancel()
+      cells = null
+      grid = null
       return shut()
     }
     if (b.dataset.cas === 'del') return drop(row)
@@ -401,7 +472,7 @@ export function open({ host, img, lines = [], run = false, ask, src, put, gone, 
       work(rows.indexOf(aim))
       return
     }
-    const key = KEYS[b.dataset.key]
+    const key = b.dataset.key && KEYS[b.dataset.key]
     if (!key) return
     const to = rows.find((r) => r.el.contains(doc.activeElement)) || rows.at(-1)
     to.mf.focus()
@@ -411,14 +482,15 @@ export function open({ host, img, lines = [], run = false, ask, src, put, gone, 
   })
 
   Calc.cleanLines(lines).forEach((x) => addRow(rows.length, x))
+  const tabFirst = tab || (cells && !rows.length && !run ? 'sheet' : 'lines')
   const end = run || !rows.length ? null : rows.at(-1)
   if (rows.length < Calc.MAX_LINES) addRow()
   aim = end
   last = picture()
   now = { root, img, flush, close: shut }
-  say()
+  open(tabFirst, false)
+  if (take && tabNow === 'sheet') grid.take(take)
   place()
-  ops()
   // the fields measure their brackets: once they stand on the page, and once their font is there
   rows.forEach((r) => r.mf.reflow())
   doc.fonts?.ready?.then(() => root.isConnected && rows.forEach((r) => r.mf.reflow()))
@@ -426,7 +498,8 @@ export function open({ host, img, lines = [], run = false, ask, src, put, gone, 
     aim = rows[0]
     work(0)
   }
-  rows.at(-1).mf.focus()
+  if (tabNow === 'sheet') grid.focus()
+  else rows.at(-1).mf.focus()
   requestAnimationFrame(() => root.isConnected && see())
   return true
 }

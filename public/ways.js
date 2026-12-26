@@ -9,6 +9,7 @@
 // A second way at the same task is a task of its own: copyOf the first one, with way: 2, 3 ... Its first way keeps
 // its answer and its points. These tasks stay out of the lists (public/app.js keeps them in state.ways).
 import { COURSES } from './courses.js'
+import { wholeQuote } from './quotes.js'
 
 export const KINDS = ['full', 'slip', 'gaps', 'idea', 'empty']
 export const MAX_WAYS = 9
@@ -68,9 +69,10 @@ export function cleanFirst(v) {
   return Object.keys(out).length ? out : undefined
 }
 export function cleanSlip(v) {
-  const quote = text(v?.quote, 400)
+  const quote = wholeQuote(text(v?.quote, 400))
   if (!quote) return undefined
-  return { quote, what: text(v.what, 60), hint: text(v.hint, 120), ...(text(v.against, 400) ? { against: text(v.against, 400) } : {}) }
+  const against = wholeQuote(text(v.against, 400))
+  return { quote, what: text(v.what, 60), hint: text(v.hint, 120), ...(against ? { against } : {}) }
 }
 // (what a grading already holds goes through it once more when it is drawn)
 export function cleanWay(v) {

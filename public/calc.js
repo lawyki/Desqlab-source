@@ -9,6 +9,10 @@
 // A line: { t: the LaTeX as written, o: what was asked for ('' = what fits), l: the left side when it is not t
 // ("the derivative of t"), r: what follows, with its = or ⇔, a: what else can be done with it, v: its result is from
 // an older version of the line }
+//
+// The spreadsheet of the window (public/sheet.js) stands after the lines as { s: the sheet }.
+
+import * as Sheet from './sheet.js'
 
 export const MAX_LINES = 12
 export const MAX_LINE = 600
@@ -45,8 +49,8 @@ const GAP = ' \\\\[6pt] '
 const TAIL = '\\end{array}'
 // the whole window as one piece of LaTeX. A line that is too long for a page goes on under itself.
 const rough = (s) => s.replace(/\\(?:left|right|quad|text|frac|sqrt|cdot|displaystyle|mathbb|operatorname)|[{}\s^_]/g, '').replace(/\\[A-Za-z]+/g, 'x').length
-export function texOf(lines) {
-  const rows = lines.flatMap((x) => (x.r && rough(lineTex(x)) > 72 ? [leftOf(x), `\\qquad ${x.r}`] : [lineTex(x)]))
+export function texOf(lines, sheet = null) {
+  const rows = [...Sheet.texLines(sheet), ...lines.flatMap((x) => (x.r && rough(lineTex(x)) > 72 ? [leftOf(x), `\\qquad ${x.r}`] : [lineTex(x)]))]
   return rows.length === 1 ? rows[0] : `${HEAD}${rows.map((r) => `\\displaystyle ${r}`).join(GAP)}${TAIL}`
 }
 // the lines of a window's LaTeX, for the grader
@@ -67,13 +71,22 @@ export function linesOfSrc(src) {
     return []
   }
 }
-export const calcSrc = (list, base = '') => {
-  const lines = cleanLines(list)
-  return `${base}/math.svg?latex=${enc(texOf(lines) || '\\,')}&calc=${enc(JSON.stringify(lines))}`
+export function sheetOfSrc(src) {
+  const m = String(src || '').match(SRC_RE)
+  try {
+    return m && Sheet.clean(JSON.parse(decodeURIComponent(m[1])).find((x) => x?.s)?.s)
+  } catch {
+    return null
+  }
 }
-export const fits = (list) => calcSrc(list).length <= MAX_SRC && texOf(cleanLines(list)).length <= 3800
+export const calcSrc = (list, base = '', sheet = null) => {
+  const lines = cleanLines(list)
+  const s = Sheet.pack(sheet)
+  return `${base}/math.svg?latex=${enc(texOf(lines, s) || '\\,')}&calc=${enc(JSON.stringify(s ? [...lines, { s }] : lines))}`
+}
+export const fits = (list, sheet = null) => calcSrc(list, '', sheet).length <= MAX_SRC && texOf(cleanLines(list), sheet).length <= 3800
 const escAttr = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-export const calcImgHtml = (list, base = '') => `<img src="${escAttr(calcSrc(list, base))}" alt="${escAttr(texOf(cleanLines(list)))}">`
+export const calcImgHtml = (list, base = '', sheet = null) => `<img src="${escAttr(calcSrc(list, base, sheet))}" alt="${escAttr(texOf(cleanLines(list), sheet))}">`
 
 // a window in which nothing is written yet is only on the screen: it is never saved
 export const withoutEmpty = (html) => (String(html || '').includes('calc=%5B%5D') ? String(html).replace(/<img\b[^>]*&(?:amp;)?calc=%5B%5D[^>]*>/g, '') : html)

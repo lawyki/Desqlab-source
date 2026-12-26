@@ -433,7 +433,8 @@ function tallestOnLine(field, rect, open) {
     top = Math.min(top, r.top)
     bottom = Math.max(bottom, r.bottom)
   }
-  for (const img of field.querySelectorAll('img')) if (img.style.display !== 'none') take(img.getBoundingClientRect())
+  // a figure at the right edge stands beside many lines and belongs to none of them
+  for (const img of field.querySelectorAll('img')) if (img.style.display !== 'none' && !img.closest('.dq-side')) take(img.getBoundingClientRect())
   if (open) take(roomRect(open))
   return top === rect.top && bottom === rect.bottom ? rect : { top, bottom, height: bottom - top, left: rect.left, right: rect.right, width: rect.width }
 }
@@ -460,6 +461,7 @@ export function attachCaretLine(container, host) {
     if (inside) band.classList.toggle('fresh', performance.now() - came < 150)
     const sel = doc.getSelection()
     if (!field || !sel?.rangeCount || !field.contains(sel.anchorNode) || doc.activeElement === null) return off()
+    if ((sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement).closest('.dq-side')) return off() // at a figure at the right edge
     const base = host.getBoundingClientRect()
     const fr = field.getBoundingClientRect()
     let rect = null
@@ -505,7 +507,10 @@ export function attachCaretLine(container, host) {
     const padL = parseFloat(fs.paddingLeft) || 0
     const padR = parseFloat(fs.paddingRight) || 0
     band.style.left = Math.round(fr.left - base.left + padL - BAND_ROOM) + 'px'
-    band.style.width = Math.round(fr.width - padL - padR + 2 * BAND_ROOM) + 'px'
+    // beside a figure at the right edge the line ends where the figure starts
+    const mid = rect.top + rect.height / 2
+    const beside = [...field.querySelectorAll('.dq-side')].map((s) => s.getBoundingClientRect()).find((s) => s.top < mid && s.bottom > mid && s.left > fr.left + padL + 40)
+    band.style.width = Math.round((beside ? beside.left - fr.left - padL : fr.width - padL - padR + BAND_ROOM) + BAND_ROOM) + 'px'
     band.style.height = Math.round(h) + 'px'
     band.classList.toggle('math', Boolean(open))
     band.classList.add('on')

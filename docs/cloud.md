@@ -89,6 +89,8 @@ It works as soon as the Worker has a Claude key. On www.desqlab.com it is open t
 
 5. **A student's own AI** (Ada or Alan) is the field `ai` in the account's record `meta/account.json`. Its first questions are written out in `public/tutor-own.js`, so choosing one and answering them costs nothing.
 
+6. **Dictation.** The binding `AI` in `wrangler.jsonc` (Workers AI, no key) turns recordings into words with Whisper large v3 turbo, about $0.0005 a minute after the free daily allowance. `GUEST_DICTATIONS_PER_DAY` for each signed-in guest (default 60), `GUEST_DICTATIONS_TOTAL_PER_DAY` for all of them (default 600), two minutes each at most. The recording is not stored. Without the binding there is no microphone.
+
 After changing the prompt or a model, run `node tests/tutor/ask.mjs` with a key: it begs and tricks the tutor for answers and prints what it says.
 
 ## Another way: quicker solutions of solved tasks

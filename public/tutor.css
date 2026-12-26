@@ -307,6 +307,26 @@ span.tu-topic { color: var(--muted); }
 .busy .tu-send .ic:last-child { opacity: 1; transform: none; }
 .busy .tu-send .ic:first-child { opacity: 0; transform: translateY(-12px); }
 .tu-send:active { transform: scale(0.9); }
+/* dictation: while it listens, the field shows how loud it is instead of the words */
+.tu-ear { margin: 0 6px 6px; color: var(--muted); font-size: 12.5px; }
+.tu-ear[hidden] { display: none; }
+.tu-mic { flex: none; display: grid; width: 36px; height: 36px; margin: 6px -4px 6px 0; padding: 0; place-items: center; border: 0; border-radius: var(--r-pill); corner-shape: round; background: none; color: var(--muted); cursor: pointer; transition: color 160ms, background 200ms, transform 300ms var(--out); }
+.tu-mic .ic { grid-area: 1 / 1; width: 17px; height: 17px; transition: transform 300ms var(--out), opacity 160ms; }
+.tu-mic .ic:last-child, .hearing .tu-mic .ic:first-child { opacity: 0; transform: scale(0.4); }
+.hearing .tu-mic .ic:last-child { opacity: 1; transform: none; }
+.hearing .tu-mic { background: color-mix(in srgb, var(--tu-f) 14%, transparent); color: var(--ink); }
+.tu-mic:active { transform: scale(0.9); }
+.tu-mic:disabled { opacity: 0.45; cursor: default; }
+@media (hover: hover) { .tu-mic:hover { color: var(--ink); } }
+.hearing .tu-pen { opacity: 0; }
+.tu-voice { position: absolute; inset: auto 92px 0 18px; display: flex; gap: 12px; align-items: center; height: 48px; opacity: 0; pointer-events: none; }
+.hearing .tu-voice { opacity: 1; transition: opacity 160ms; } /* gone at once when the words are there */
+.tu-wave { flex: 1; display: flex; justify-content: space-between; align-items: center; min-width: 0; height: 24px; overflow: hidden; }
+.tu-wave i { flex: none; width: 3px; height: 24px; border-radius: var(--r-pill); background: var(--tu-f); transform: scaleY(0.12); }
+.tu-time { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.noting .tu-wave { animation: tu-noting 900ms ease-in-out infinite alternate; }
+@keyframes tu-noting { to { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .noting .tu-wave { animation: none; opacity: 0.5; } }
 .tu-report { display: block; width: max-content; margin: 1px auto 0; padding: 2px 6px; color: var(--muted); font-size: 11.5px; text-decoration: none; }
 .tu-note { padding: 7px 6px 0; color: var(--muted); font-size: 11.5px; text-align: center; }
 

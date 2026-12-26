@@ -987,6 +987,7 @@ app.get('/api/config', (req, res) => {
     canTranslate: Boolean(process.env.ANTHROPIC_API_KEY),
     canGroupTopics: Boolean(process.env.ANTHROPIC_API_KEY) || process.env.GRADER_MOCK === '1',
     tutor: Boolean(process.env.TUTOR_API_KEY || process.env.ANTHROPIC_API_KEY) || process.env.GRADER_MOCK === '1',
+    hear: process.env.GRADER_MOCK === '1', // dictation runs on Cloudflare (server/hear.mjs); here only in tests
     canLean: leanAvailable(),
     canTypeset: texAvailable(),
     profile: readAccount(),
@@ -1017,6 +1018,18 @@ app.post('/api/tutor', async (req, res) => {
     say({ error: e instanceof TutorError ? e.message : 'Desq AI could not answer. Try again.' })
   }
   res.end()
+})
+
+app.post('/api/tutor/hear', express.raw({ type: 'audio/wav', limit: '5mb' }), async (req, res) => {
+  const { hear } = await import('./hear.mjs')
+  if (process.env.GRADER_MOCK !== '1') return res.status(404).json({ error: 'not found' })
+  const { tutorHeld } = await setsLib
+  if (tutorHeld(listSets(), String(req.query.task || ''))) return res.status(403).json({ error: 'Desq AI is closed during an exam. It is back when you submit it.', code: 'exam' })
+  try {
+    res.json({ text: await hear({ bytes: new Uint8Array(req.body), lang: req.query.lang, mock: true }) })
+  } catch (e) {
+    res.status(400).json({ error: String(e.message || e) })
+  }
 })
 
 // the grading that runs was started by mistake: its result is not kept

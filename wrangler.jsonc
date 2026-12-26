@@ -55,6 +55,8 @@
     { "tag": "v1", "new_sqlite_classes": ["DesqCompute"] },
     { "tag": "v2", "new_sqlite_classes": ["LeanCompute"] }
   ],
+  // dictation in Desq AI: Whisper on Workers AI (server/hear.mjs). No key; remove it and the microphone is gone
+  "ai": { "binding": "AI" },
   "r2_buckets": [{ "binding": "DATA", "bucket_name": "desq-data" }],
   // the connector for Claude and ChatGPT (cloud/connector.mjs): its connections and keys, the keys only as hashes. For your own
   // copy make a namespace (npx wrangler kv namespace create desq-oauth) and put its id here. Only the owner can

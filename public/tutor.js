@@ -21,6 +21,7 @@ import { startTour, TOURS } from './tutor-tour.js'
 import { createOwn, flyFace } from './tutor-own.js'
 import { cheer, faceHtml } from './faces.js'
 import { RECAP, saysCourse } from './own-ai.js'
+import { listen } from './dictate.js'
 import { t } from './i18n.js'
 
 const KEY = 'desq-tutor-chat' // the conversation open in this tab (sessionStorage)
@@ -31,6 +32,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const svg = (d) => `<svg class="ic" viewBox="0 0 16 16" aria-hidden="true">${d}</svg>`
 const I = {
   send: svg('<path d="M8 13V3.5M4 7.2 8 3.2l4 4"/>'), stop: svg('<rect x="5" y="5" width="6" height="6" rx="1" fill="currentColor"/>'), close: svg('<path d="m4 4 8 8M12 4l-8 8"/>'),
+  mic: svg('<rect x="5.9" y="1.8" width="4.2" height="7.6" rx="2.1"/><path d="M3.4 7.6a4.6 4.6 0 0 0 9.2 0M8 12.2v2"/>'),
   past: svg('<path d="M3.2 5.6A5.4 5.4 0 1 1 2.6 8.4M3 2.8v2.9h2.9M8 5v3.2l2.2 1.4"/>'), pen: svg('<path d="M8 3.2v9.6M3.2 8h9.6"/>'),
   size: svg('<path d="M9.4 3h3.6v3.6M13 3 9 7M6.6 13H3V9.4M3 13l4-4"/><path d="M13 6.6H9.4V3M9.4 6.6l3.6-3.6M3 9.4h3.6V13M6.6 9.4 3 13"/>'), hint: svg('<path d="M6 12.5h4M6.6 14.3h2.8M5.6 10.4C4.4 9.5 3.8 8.3 3.8 7a4.2 4.2 0 0 1 8.4 0c0 1.3-.6 2.5-1.8 3.4-.3.2-.4.5-.4.9v1.2H6v-1.2c0-.4-.1-.7-.4-.9z"/>'),
   spot: svg('<path d="M3 8h8.6M8 4.4 11.6 8 8 11.6"/>'),
@@ -121,7 +123,7 @@ export function rangeOf(fns, from, to) {
 // act: what a card can do in the app, { go, task, sheet, setting, insert, visual, topic, course }
 // ask(body, onEvent, signal): sends a message; context(text): what is on the page now; who: the account
 // editor(host, { change, enter }): the editor of the answers in a box of the chat, { text, set, focus, formula }
-export function createTutor({ ask, lookAt = () => {}, context, where, act, katex, phone, still, touch, lang, editor, who, own: mine }) {
+export function createTutor({ ask, lookAt = () => {}, context, where, act, katex, phone, still, touch, lang, editor, who, own: mine, hear = null }) {
   const past = historyIn(localStorage, who)
   const clean = (list) => (Array.isArray(list) ? list : []).map((m) => (m.role === 'user' ? { role: 'user', text: String(m.text || '') } : { role: 'assistant', parts: cleanParts(m.parts) })).filter((m) => m.text || m.parts?.length)
   const blank = () => ({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), at: Date.now(), title: '', place: null, messages: [] })
@@ -193,7 +195,8 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
         <div class="tu-past" role="region" tabindex="-1" aria-label="Conversations" hidden></div>
         <form class="tu-write">
           <div class="tu-sees" hidden><span>This:</span><b translate="no"></b></div>
-          <div class="tu-field"><div class="tu-pen"></div><button type="submit" class="tu-send" aria-label="Send">${I.send}${I.stop}</button></div>
+          <p class="tu-ear" role="status" hidden></p>
+          <div class="tu-field"><div class="tu-pen"></div><div class="tu-voice" aria-hidden="true"><i class="tu-wave"></i><span class="tu-time"></span></div>${hear ? `<button type="button" class="tu-mic" data-tu="mic" aria-label="Dictate" aria-pressed="false">${I.mic}${I.stop}</button>` : ''}<button type="submit" class="tu-send" aria-label="Send">${I.send}${I.stop}</button></div>
           <p class="tu-note">An AI, and it can be wrong. It reads the page you have open.</p>
           <a class="tu-report" href="mailto:contact@desqlab.com">Report a reply</a>
         </form>
@@ -280,6 +283,8 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
       // the keys of the symbol bar are buttons of this form too
       if (e.submitter && !e.submitter.matches('.tu-send')) return
       if (busy) return busy.stop()
+      // sent while it still listens: the words so far go with it
+      if (ear) return hush(true)
       const text = pen.text().trim()
       if (!text) return pen.focus()
       pen.set('')
@@ -288,7 +293,7 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
     $('.tu-panel').addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return
       e.stopPropagation()
-      page ? turnPage('') : looking() ? look(false) : close()
+      ear ? deaf() : page ? turnPage('') : looking() ? look(false) : close()
     })
     // the last reply goes into a mail the student sees and sends, or not; Desq itself keeps nothing
     $('.tu-report').addEventListener('click', (e) => {
@@ -314,6 +319,7 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
       else if (what === 'courses') pickCourse()
       else if (what === 'recap') act.course(RECAP), renderLog(), rotate()
       else if (what === 'again') retry()
+      else if (what === 'mic') ear ? hush() : dictate()
     })
     wear()
     if (localStorage.getItem(BIG_KEY)) size(true, false)
@@ -394,7 +400,81 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
       set: (v) => ((a.value = v), grow()),
       focus: () => a.focus({ preventScroll: true }),
       hint: (v) => (a.placeholder = v),
+      add: (v) => ((a.value += (a.value && !/\s$/.test(a.value) ? ' ' : '') + v), grow()),
     }
+  }
+
+  // ------------------------------------------------ dictation: the words go into the field, to be read before sending
+  // ear: { on, off } from the press until the words are there; on is the open microphone, off ends the request
+  let ear = null
+  const WAVE = 30 // bars of the last two seconds
+  function earSays(text) {
+    $('.tu-ear').hidden = !text
+    $('.tu-ear').textContent = text || ''
+  }
+  function earLooks(state) {
+    const f = $('.tu-field')
+    f.classList.toggle('hearing', Boolean(state))
+    f.classList.toggle('noting', state === 'noting')
+    const mic = $('.tu-mic')
+    mic.setAttribute('aria-pressed', String(Boolean(state)))
+    mic.setAttribute('aria-label', state ? 'Stop and write it down' : 'Dictate')
+    mic.disabled = state === 'noting'
+    $('.tu-pen').inert = Boolean(state)
+  }
+  async function dictate() {
+    if (ear) return
+    const mine = (ear = { on: null, off: new AbortController() })
+    const wave = $('.tu-wave')
+    wave.replaceChildren(...Array.from({ length: WAVE }, () => document.createElement('i')))
+    $('.tu-time').textContent = '0:00'
+    earSays('')
+    earLooks('hearing')
+    try {
+      const on = await listen({
+        level: (x, s) => {
+          // the newest at the right; the first bar becomes the last one
+          const bar = wave.firstChild
+          bar.style.transform = `scaleY(${(0.12 + 0.88 * Math.sqrt(x)).toFixed(2)})`
+          wave.append(bar)
+          const time = `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+          if ($('.tu-time').textContent !== time) $('.tu-time').textContent = time
+        },
+        full: () => hush(),
+      })
+      // closed while the browser was still asking
+      if (ear !== mine) return on.cancel()
+      mine.on = on
+    } catch (e) {
+      if (ear === mine) deaf(e.message)
+    }
+  }
+  // it stops listening; the words come a moment later, and are sent at once only when Send was pressed
+  async function hush(andSend = false) {
+    const mine = ear
+    if (!mine || mine.noting) return
+    if (!mine.on) return deaf() // pressed again before the browser gave the microphone
+    mine.noting = true
+    earLooks('noting')
+    try {
+      const wav = await mine.on.stop()
+      const text = wav && ear === mine ? await hear(wav, mine.off.signal) : ''
+      if (ear !== mine) return
+      deaf(text ? '' : 'I didn’t hear any words. Try again closer to the microphone.')
+      if (text) pen.add(text)
+      if (!touch()) pen.focus()
+      if (text && andSend) requestAnimationFrame(() => $('.tu-write').requestSubmit())
+    } catch (e) {
+      if (ear === mine) deaf(e.name === 'TypeError' ? 'No connection to Desq. Try again.' : e.message)
+    }
+  }
+  function deaf(why = '') {
+    if (!ear) return
+    if (!ear.noting) ear.on?.cancel()
+    ear.off.abort()
+    ear = null
+    earLooks('')
+    earSays(why)
   }
 
   // ------------------------------------------------ the suggestions change one at a time
@@ -453,6 +533,8 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
     if (!isOpen()) return
     if (page) turnPage('')
     look(false)
+    deaf()
+    earSays('')
     shape.play(false)
     el.classList.remove('open')
     $('.tu-panel').inert = true
@@ -622,6 +704,7 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
     text = text.trim().slice(0, 4000)
     if (!text) return
     if (page) turnPage('')
+    earSays('')
     // while it asks its first questions, what is written is the answer
     if (!from && own.hears(text)) return
     const place = (from || $('.tu-field')).getBoundingClientRect()

@@ -72,6 +72,7 @@ import { createAnother } from './another.js'
 import { waysModel } from './methods.js'
 import { forgetAll } from './tutor-history.js'
 import { createPen } from './tutor-pen.js'
+import { canDictate } from './dictate.js'
 import { COURSES, courseOf } from './courses.js'
 import * as Profile from './profile.js'
 import * as Account from './account.js'
@@ -11077,7 +11078,7 @@ function tutorSync() {
   if (!state.config?.tutor || !state.member) return
   tutor ||= createTutor({
     ask: tutorAsk, lookAt: tutorLook, context: tutorContext, where: tutorWhere, act: tutorAct, katex: loadKatex, phone: isPhone, touch: touchOnly, still: () => stillOn() || matchMedia('(prefers-reduced-motion: reduce)').matches,
-    lang: () => (state.lang === 'fi' ? 'fi' : 'en'), who: state.sample ? 'sample' : state.config.user || '', editor: (host, on) => createPen(host, { ...on, base: BASE }), own: ownAi,
+    lang: () => (state.lang === 'fi' ? 'fi' : 'en'), who: state.sample ? 'sample' : state.config.user || '', editor: (host, on) => createPen(host, { ...on, base: BASE }), own: ownAi, hear: state.config.hear && canDictate() ? tutorHear : null,
   })
   tutor.sync({ on: tutorOn(), bar: pref(TUTOR_BAR_KEY) === '1', held: Sets.tutorHeld(state.sets, state.view === 'task' ? state.current?.id : '') })
 }
@@ -11117,6 +11118,20 @@ async function tutorAsk(body, onEvent, signal, retried = false) {
     for (const line of lines) if (line.trim()) onEvent(JSON.parse(line))
     if (done) return
   }
+}
+// a recording from the chat's microphone (public/dictate.js) becomes words
+async function tutorHear(wav, signal, retried = false) {
+  const token = auth.token()
+  const at = new URLSearchParams({ lang: state.lang === 'fi' ? 'fi' : 'en', task: state.view === 'task' ? state.current?.id || '' : '' })
+  const res = await fetch(`${BASE}/api/tutor/hear?${at}`, { method: 'POST', headers: { 'Content-Type': 'audio/wav', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: wav, signal })
+  const data = await res.json().catch(() => ({}))
+  if (res.ok) return String(data.text || '')
+  if (!retried && res.status === 401 && (await auth.refresh())) return tutorHear(wav, signal, true)
+  if (!retried && data.code === 'human' && state.config?.turnstileKey) {
+    await humanPass()
+    return tutorHear(wav, signal, true)
+  }
+  throw new Error(data.error || 'The words could not be made out. Try again.')
 }
 // the course chosen in the chat, as long as its name belongs to the person (public/profile.js)
 const tutorCourse = () => ((id) => (courseOf(id) && Profile.showsCourse(state.profile, id) ? id : ''))(pref(TUTOR_COURSE_KEY) || '')

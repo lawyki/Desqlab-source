@@ -112,6 +112,14 @@ export function createPen(host, { base = '', enter }) {
       handle.current.setValue(d.innerHTML)
       show()
     }),
+    // dictated words go after what is written, whose formulas stay as they are
+    add: (v) => ready(() => {
+      close()
+      focusEnd()
+      const said = textOf(field())
+      document.execCommand('insertText', false, (said && !/\s$/.test(said) ? ' ' : '') + v)
+      show()
+    }),
     // a formula that is being written is left open
     focus: () => ready(() => host.contains(document.activeElement) || focusEnd()),
     formula: () => ready(() => requestAnimationFrame(() => {

@@ -38,6 +38,7 @@ import { gradeAnswer } from '../server/grade.mjs'
 import { cleanContext } from '../public/ways.js'
 import * as Another from '../server/another.mjs'
 import { WAYS as WAY_RECORDS, publicWay } from '../public/methods.js'
+import { hear, HearError, HEAR_BODY_MAX } from '../server/hear.mjs'
 import { tutorReply, readRequest as readTutorRequest, TutorError, EXAM_CLOSED as TUTOR_EXAM, BODY_MAX as TUTOR_BODY_MAX } from '../server/tutor.mjs'
 import { render as renderFigure } from '../public/figure.js'
 import { cleanWork } from '../public/calc.js'
@@ -715,7 +716,7 @@ async function adoptFinnish(task, body) {
 // guests share the owner's API key: small daily allowances, counted per user and per day. A Google account is free
 // to make, so all guests together have a ceiling for the day as well (GUEST_<KIND>_TOTAL_PER_DAY), counted at the
 // bucket root under meta/used/guests/: the owner's Claude bill has a limit however many accounts sign in.
-const GUEST_TOTALS = { grades: 600, imports: 100, topics: 100, typesets: 300, tutor: 300, ways: 100 }
+const GUEST_TOTALS = { grades: 600, imports: 100, topics: 100, typesets: 300, tutor: 300, ways: 100, dictations: 600 }
 class LimitError extends Error {
   status = 429
 }
@@ -827,6 +828,28 @@ async function tutorApi(request, env, later) {
     .finally(() => out.close().catch(() => {}))
   later?.(work)
   return new Response(readable, { headers: { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' } })
+}
+
+// Dictation in the chat (server/hear.mjs): on Cloudflare's own model, so it costs about 0.05 cents a minute and needs no
+// key, only the binding AI in wrangler.jsonc. Without it the microphone is not offered.
+const hearOpen = (env, isOwner) => tutorOpen(env, isOwner) && Boolean(env.AI || env.DEV_HEAR)
+
+async function hearApi(request, env, later) {
+  if (!hearOpen(env, env.isOwner)) return json({ error: 'not found' }, 404)
+  const { searchParams: q } = new URL(request.url)
+  if (tutorHeld(await listSets(env, later), q.get('task') || '')) return json({ error: TUTOR_EXAM, code: 'exam' }, 403)
+  const human = await guestNeedsPass(env, request)
+  if (human) return human
+  const bytes = new Uint8Array(await (await limitedBody(request, HEAR_BODY_MAX)).arrayBuffer())
+  const limit = Number(env.GUEST_DICTATIONS_PER_DAY || 60)
+  if (!(await underDailyLimit(env, 'dictations', limit))) return json({ error: 'That was today’s last dictation. You can still write.' }, 429)
+  try {
+    return json({ text: await hear({ ai: env.AI, bytes, lang: q.get('lang'), mock: !env.AI }) })
+  } catch (e) {
+    if (e instanceof HearError) return json({ error: e.message }, 400)
+    console.error('dictation', e?.message)
+    return json({ error: 'The words could not be made out. Try again.' }, 502)
+  }
 }
 
 // ---------------------------------------------------------------- free use without signing in
@@ -1289,6 +1312,7 @@ async function handleData(path, request, env, ctx) {
     return r.ok ? json(await r.json()) : json({ error: 'not found' }, 404)
   }
   if (path === '/api/tutor' && method === 'POST') return tutorApi(request, env, later)
+  if (path === '/api/tutor/hear' && method === 'POST') return hearApi(request, env, later)
   if (path === '/api/ways' || path.startsWith('/api/ways/')) return waysApi(path, request, env, later)
   if (path === '/api/sets' && method === 'GET') return json(await listSets(env, later))
   if (path === '/api/sets' && method === 'POST') {
@@ -2089,8 +2113,8 @@ const SECURITY_HEADERS = {
   'x-frame-options': 'DENY',
   'referrer-policy': 'strict-origin-when-cross-origin',
   'strict-transport-security': 'max-age=31536000',
-  // Desq uses none of these; a script slipped into a page cannot ask for them either
-  'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=()',
+  // Desq uses only the microphone, for dictation in the chat; a script slipped into a page cannot ask for the others either
+  'permissions-policy': 'camera=(), microphone=(self), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=()',
 }
 // pages: no framing, no <base> or plugin tricks (what a page may run, call and frame is written into the page itself
 // when it is built: cloud/pages.mjs). The only outside form is Typeset's "Open in Overleaf" (public/overleaf.js).
@@ -2419,6 +2443,7 @@ async function route(request, env, ctx) {
       // Claude can be connected to this account's notebook (cloud/connector.mjs)
       connector: Connector.openFor(env, isOwner),
       tutor: tutorOpen(env, isOwner),
+      hear: hearOpen(env, isOwner), // dictation in the chat
       ways: waysOpen(env, isOwner),
       calendar: true, // exam days and reviews as a calendar link (cloud/calendar.mjs)
       // Drive sync with no tab open: set up on this server, and connected for this user

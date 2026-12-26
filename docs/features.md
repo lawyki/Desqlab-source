@@ -78,6 +78,7 @@ The tutor in the bottom right corner. The mark is a small magnet: it bends and l
 - **Typos.** A misspelt word is a small grey line under the reply, soon after it was written. The amber "Look here again" card is for the maths only.
 - **Where it is in the task.** When a reply turns to the task, "Part a of your task" stands over it and that part of the page lights up for a moment.
 - **Writing to it.** The box is the editor of the answers: two spaces or Ctrl+E open and close a formula, Enter sends. No symbol bar shows; Settings, "LaTeX shortcuts in Desq AI", puts a small one there (`public/tutor-pen.js`). On a touch screen it is a plain field.
+- **Dictation.** The microphone in the field listens for up to two minutes and writes what you said after what is already there, in English or, when Desq is in Finnish, in Finnish. You read it and send it yourself; pressing Send while it listens sends it at once, and Esc throws it away (`public/dictate.js`, `server/hear.mjs`). Only on www.desqlab.com or your own Cloudflare copy.
 - **The window** can be made bigger, and closing presses it down to a strip that the mark pulls in like a tape (`createShape()` in `public/magnet.js`).
 - **Conversations.** The clock button lists them under their course or lobby, and the rest under "Miscellaneous"; no model is asked for that (`public/tutor-history.js`). New ones begin there. They are kept in this browser only, 100 at most, each account its own, and signing out takes them away.
 - Settings, "Desq AI", turns it off.

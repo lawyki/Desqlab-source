@@ -50,7 +50,7 @@ export const stripMarks = (s) => String(s ?? '').replace(ANY_G, '')
 const TAG = /<\/?([a-zA-Z][a-zA-Z0-9]*)(?:"[^"]*"|'[^']*'|[^'">])*>/g
 const BREAKS = new Set(['br', 'div', 'p', 'li', 'ul', 'ol', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th', 'blockquote', 'pre', 'hr'])
 
-const FIGURE_TAG = /<img\b[^>]*\bsrc="[^"]*figure\.svg\?f=/i
+const FIGURE_TAG = /<img\b[^>]*\bsrc="[^"]*(?:figure\.svg\?f=|math\.svg\?latex=[^"]*&(?:amp;)?calc=)/i
 
 // Stored (and already sanitised) HTML -> the same HTML with every marked line in a <div class="dq-display">.
 // Only text between whole tags is ever wrapped, so the result holds the same tags and attributes as what came in.
@@ -120,7 +120,8 @@ const markOf = (line) => {
 }
 // the marks a line starts with ('' when it has none)
 const runOfLine = (line) => runOf(markOf(line)?.data || '')
-const FIGURE = /(?:^|\/)figure\.svg\?f=/
+// a calculator's window (public/calc.js) stands in the text as a figure does
+const FIGURE = /(?:^|\/)(?:figure\.svg\?f=|math\.svg\?latex=[^"]*&calc=)/
 const isFigure = (n) => n?.nodeType === 1 && n.nodeName === 'IMG' && FIGURE.test(n.getAttribute('src') || '')
 const holdsFigure = (line) => line.nodes.some((n) => isFigure(n) || (n.nodeType === 1 && [...n.querySelectorAll('img')].some(isFigure)))
 const lineHoldsStub = (line) => line.nodes.some(holdsStub)
@@ -470,6 +471,13 @@ export function writeBeside(root, selection) {
   let br = next && isBr(next) ? next : null // an empty line waits there already
   if (next && isBlock(next) && !next.classList.length && next.childNodes.length === 1 && isBr(next.firstChild)) br = next.firstChild
   if (!br) side.after((br = doc.createElement('br')))
+  // a figure at the edge ends no line: words that stand right before it would go on in the new ones. These get a block.
+  const before = side.previousSibling
+  if (br.parentNode === side.parentNode && before && !isBr(before) && !isBlock(before)) {
+    const line = doc.createElement('div')
+    br.before(line)
+    line.appendChild(br)
+  }
   selection.collapse(br.parentNode, indexOf(br))
   return true
 }

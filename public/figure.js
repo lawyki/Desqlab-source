@@ -62,6 +62,7 @@ function labelParts(s) {
 }
 
 // ---------------------------------------------------------------- cleaning (every figure that comes in goes through here)
+const KEY = /^[a-z0-9]{4,8}$/
 const pt = (p) => [num(p?.[0], -200, 400, 0), num(p?.[1], -200, 400, 0)]
 // any value -> a figure made only of the known fields within their ranges, or null when nothing is left
 export function clean(input) {
@@ -134,6 +135,7 @@ export function clean(input) {
         if (raw.graph) {
           it.graph = true
           if (raw.nogrid) it.nogrid = true
+          if (KEY.test(raw.link)) it.link = raw.link // the spreadsheet of a calculator that it follows (public/sheet.js)
           for (const [lo, hi, step] of [['xmin', 'xmax', 'sx'], ['ymin', 'ymax', 'sy']]) {
             const [a, b, s] = [raw[lo], raw[hi], raw[step]].map(Number)
             if (Math.abs(a) <= 1e12 && Math.abs(b) <= 1e12 && p6(b) > p6(a)) (it[lo] = p6(a)), (it[hi] = p6(b))

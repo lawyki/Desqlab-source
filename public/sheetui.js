@@ -15,7 +15,7 @@ const nameOf = (c, r) => `${S.letterOf(c)}${r + 1}`
 // root: where it is drawn; sheet: what it holds; tables(): the task's tables as sheets; src(tex): a formula's picture;
 // change(sheet): something changed; graph(figure): the graph goes into the answer; line(tex): the fit goes to the
 // calculator's lines; say(text, bad)
-export function mount(root, { sheet: start, comma = false, tables = () => [], src, change, graph, line, say }) {
+export function mount(root, { sheet: start, comma = false, tables = () => [], src, change, graph, line, say, linked = () => false }) {
   const doc = root.ownerDocument
   let sheet = S.clean(start) || S.fresh()
   let sel = { c: 0, r: 0, c2: 0, r2: 0 } // from the chosen cell to the other corner
@@ -261,7 +261,7 @@ export function mount(root, { sheet: start, comma = false, tables = () => [], sr
     else {
       // into an empty sheet a table comes with its names
       const whole = !sheet.c.some((x) => x.length) && rows.length > 1 && rows[0].length > 1 ? S.fromRows(rows) : null
-      if (whole) (sheet = whole), (sel = { c: 0, r: 0, c2: 0, r2: 0 })
+      if (whole) (sheet = { ...whole, ...(sheet.g ? { g: sheet.g } : {}) }), (sel = { c: 0, r: 0, c2: 0, r2: 0 })
       else rows.forEach((row, i) => row.forEach((x, k) => (short = !put(sel.c + k, sel.r + i, S.typed(x, comma || /^[-+−]?\d+,\d+$/.test(x))) || short)))
       if (rows.length > S.MAX_ROWS) short = true
     }
@@ -419,7 +419,7 @@ export function mount(root, { sheet: start, comma = false, tables = () => [], sr
   }
   function take(next) {
     keep()
-    sheet = structuredClone(next)
+    sheet = { ...structuredClone(next), ...(sheet.g ? { g: sheet.g } : {}) }
     sel = { c: 0, r: 0, c2: 0, r2: 0 }
     changed()
     box.scrollTop = 0
@@ -443,7 +443,7 @@ export function mount(root, { sheet: start, comma = false, tables = () => [], sr
       <div class="cs-fits" role="group" aria-label="Fit to the points">${KINDS.map(([k, n]) => `<button type="button" data-fit="${k}" aria-pressed="${k === (f.k || '')}">${n}</button>`).join('')}</div>
       <div class="cs-paper">${F.render(drawn.figure, { ids: true })}</div>
       ${tex ? `<div class="cs-eq"><img src="${esc(src(tex))}" alt="${esc(tex)}"></div>` : f.k ? '<p class="cas-note">This fit does not suit these numbers.</p>' : ''}
-      <div class="cs-acts"><button type="button" class="btn small" data-do="graph">Put the graph in the answer</button>${tex ? '<button type="button" class="btn small ghost" data-do="line">Use the fit in the calculator</button>' : ''}<span class="cas-note">${drawn.some ? 'The graph shows 60 of the points; the fit uses all. ' : ''}${f.k ? 'Press a point to leave it out of the fit.' : ''}</span></div>`
+      <div class="cs-acts"><button type="button" class="btn small" data-do="graph">${linked() ? 'Show the graph in the answer' : 'Put the graph in the answer'}</button>${tex ? '<button type="button" class="btn small ghost" data-do="line">Use the fit in the calculator</button>' : ''}<span class="cas-note">${linked() ? 'The graph in the answer follows the table. ' : ''}${drawn.some ? 'The graph shows 60 of the points; the fit uses all. ' : ''}${f.k ? 'Press a point to leave it out of the fit.' : ''}</span></div>`
     // the points that are left out of the fit
     const out = new Set(f.s || [])
     el.querySelectorAll('[data-pt]').forEach((p) => p.classList.toggle('out', out.has(drawn.rows[Number(p.dataset.pt)])))
@@ -486,6 +486,7 @@ export function mount(root, { sheet: start, comma = false, tables = () => [], sr
   // what the calculator can always ask for: what is still being written goes in first
   return {
     get: () => (commit(), S.clean(sheet)),
+    mark: (key) => (sheet.g = key),
     focus: () => choose(sel.c, sel.r),
     show: light,
     take,

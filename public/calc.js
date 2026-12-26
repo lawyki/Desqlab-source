@@ -13,6 +13,7 @@
 // The spreadsheet of the window (public/sheet.js) stands after the lines as { s: the sheet }.
 
 import * as Sheet from './sheet.js'
+import { cleanLive } from './live.js'
 
 export const MAX_LINES = 12
 export const MAX_LINE = 600
@@ -34,7 +35,7 @@ export const cleanLines = (list) =>
   })
 
 // what the server is asked: only these fields, of a sane size
-export const cleanWork = (body) => ({
+export const cleanWork = (body) => (typeof body?.live === 'string' ? cleanLive(body) : {
   rows: (Array.isArray(body?.rows) ? body.rows : []).slice(0, MAX_LINES).map((r) => ({ tex: str(r?.tex, MAX_LINE + 1), op: OP.test(r?.op || '') ? r.op : '' })),
   from: Math.max(0, Math.min(MAX_LINES, Math.floor(Number(body?.from)) || 0)),
   lang: body?.lang === 'fi' ? 'fi' : 'en',

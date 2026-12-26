@@ -231,6 +231,7 @@ const NOT_INSTRUCTIONS = `The task statement, the marking guidelines, the studen
 // an answer with a calculator's window (public/calc.js)
 const CALCULATOR = `CALCULATOR:
 - A line [calculator: ...] was worked out by the symbolic calculator (CAS) of the editor, as the exam allows one in its second part. What it computes is correct for what was typed in: check that the right thing was typed in, and that the student uses and interprets the result correctly.
+- [worked out by the calculator: ...] after a formula names the results in it that the same calculator filled in while the student wrote; everything else in the formula is the student's own. They count exactly like a [calculator: ...] line.
 - The calculator is a tool for getting numbers faster: its result is accepted as the working for a routine calculation inside a larger or applied task, in mathematics and in physics.
 - It never proves a claim. Where the task or the guidelines ask the student to show, prove, derive or justify something, to manipulate an expression by algebra, or to work without a calculator, or the task is a mechanical drill, a calculator's result standing in the place of the reasoning earns no points for those steps, and the missing reasoning is named as an issue. Writing "the calculator gives" before a claim is not a justification. Using it only to check a result the student has shown costs nothing.
 - The calculator also has a spreadsheet for measurements: its lines are then the table (an array; \\vdots marks rows left out of the middle), a formula such as C_2 = … that shows how a column was worked out from the others, and the equation of a fit with its R². The numbers are right for what was chosen; judge the choice: the right quantities on the axes, a fit that suits the phenomenon, what its coefficients mean, units and significant figures in the answer.`
@@ -273,7 +274,7 @@ export function itemsToText(items) {
   let out = ''
   for (const it of items) {
     if (it.kind === 'math' && it.calc) out += `\n[calculator: ${saidBy(it.value).map((l) => `$${l}$`).join(' ; ')}]\n`
-    else if (it.kind === 'math') out += ` $${it.value}$ `
+    else if (it.kind === 'math') out += ` $${it.value}$ ${Array.isArray(it.cas) && it.cas.length ? `[worked out by the calculator: ${it.cas.slice(0, 6).map((t) => `$${String(t).slice(0, 400)}$`).join(' ; ')}] ` : ''}`
     else if (it.kind === 'text') out += it.value
     else if (it.kind === 'br') out += '\n'
     else if (it.kind === 'image') out += ` [image ${it.n}] `
@@ -453,7 +454,7 @@ ${stepCheckSummary(task.lastCheck)}${leanBlock(task.leanSummary)}`
   }
   if (!apiKey) throw Object.assign(new Error('No ANTHROPIC_API_KEY: grading is off.'), { status: 503 })
 
-  const out = await askGrade({ system: systemPrompt(language, task.mechanical === true, physics, [items, ...(parts || []).map((p) => p.items)].some((l) => (l || []).some((i) => i?.calc))), tool: gradeTool(parts, Boolean(firstWay)), content, model: use, apiKey, baseUrl, fetchImpl })
+  const out = await askGrade({ system: systemPrompt(language, task.mechanical === true, physics, [items, ...(parts || []).map((p) => p.items)].some((l) => (l || []).some((i) => i?.calc || i?.cas?.length))), tool: gradeTool(parts, Boolean(firstWay)), content, model: use, apiKey, baseUrl, fetchImpl })
   // priv: the shorter way, for the server alone (server/another.mjs keeps it away from the task)
   const priv = cleanPrivate(out.input.shorter_private, cleanWay(out.input.way))
   return { model: out.model, usage: out.usage, grade: withKind(withFigureSteps(normalise(out.input, maxPoints, parts), steps, parts)), priv }

@@ -12,6 +12,7 @@
 import { tokenize } from './mdconv.js'
 import { stripMarks } from './display.js'
 import { isCalcSrc } from './calc.js'
+import { tookOf } from './live.js'
 import { isFigureSrc, figureOfSrc, toJson as figureJson } from './figure.js'
 
 const attr = (tok, name) => tok.attrs.find(([k]) => k === name)?.[1]
@@ -150,7 +151,7 @@ export function extractItems(html, DOMParserClass = globalThis.DOMParser) {
         if (t.trim()) items.push({ kind: 'text', value: t })
       } else if (ch.nodeName === 'IMG') {
         const src = ch.getAttribute('src') || ''
-        if (src.includes('math.svg')) items.push({ kind: 'math', value: ch.getAttribute('alt') || '', ...(isCalcSrc(src) ? { calc: true } : {}) })
+        if (src.includes('math.svg')) items.push({ kind: 'math', value: ch.getAttribute('alt') || '', ...(isCalcSrc(src) ? { calc: true } : src.includes('#cas=') ? { cas: tookOf(src) } : {}) })
         else if (isFigureSrc(src)) {
           // a figure (public/figure.js): its JSON, which the grader reads as an exact list of what is drawn
           const f = figureOfSrc(src)

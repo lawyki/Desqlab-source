@@ -5,6 +5,10 @@ it, and works it out with SymPy. Runs in the step checker's process (stepcheck.p
 Request:  {"id": ..., "calc": {"rows": [{"tex": "...", "op": "" | "expand" | ...}, ...], "from": 0, "lang": "en"}}
 Response: {"id": ..., "results": [{"i", "kind", "lhs", "rhs", "op", "ops", "say"} | {"i", "error"}, ...]}
 
+A formula that is being written in the answer (public/live.js) asks with the same words, one at a time:
+Request:  {"id": ..., "calc": {"live": "...", "ask": "=" | "~" | ">", "before": ["a = 3", ...], "lang": "en"}}
+Response: {"id": ..., "results": [{"ways": [{"rel", "tex", "op"}, ...], "uses": [which of before]} | {"error"}]}
+
 lhs and rhs are LaTeX: what was written (or what was done to it, as "d/dx of it") and what follows, with its = or ⇔.
 A row like a = 3 or f(x) = x^2 + 1 is known on the rows below it.
 
@@ -1501,7 +1505,7 @@ def define(toks, env):
         r = Reader(right, env, facts)
         v = r.expr()
         r.end()
-        if v.free_symbols or not v.is_finite:
+        if {str(x) for x in v.free_symbols} - UNIT_LETTERS or v.is_finite is False or (v.is_number and not v.is_finite):
             return None  # y = 2x + 1 is an equation
         env.values = {**env.values, name: v}
         env.decimals = env.decimals - {name}
@@ -1602,7 +1606,260 @@ def row(tex, op, env, lang):
 drop_none = lambda d: {k: v for k, v in d.items() if v is not None and k != "none"}
 
 
+# ---------------------------------------------------------------- a formula of the answer that is being written
+
+LIVE_BEFORE = 60  # formulas in front of it
+LIVE_TIMEOUT = 3
+UNKNOWNS = {"x", "y", "z"}  # x = 2 in an answer is a solution or a case, not what x is from here on
+
+
+# Units, in physics only: 5,0\ \text{m/s}, or typed without \text behind a number, 9,81 m/s^2. Each base unit is a letter
+# that nobody types, so what is worked out with them is worked out by SymPy like everything else.
+BASE = {"kg": "\u13a0", "m": "\u13a1", "s": "\u13a2", "A": "\u13a3", "K": "\u13a4", "mol": "\u13a5"}
+UNIT_LETTERS = set(BASE.values())
+PURE = "\u13a6"  # stands for the number in front of a unit
+_named = {  # name: (how many, kg, m, s, A, K, mol)
+    "g": ("1/1000", 1), "t": ("1000", 1), "m": ("1", 0, 1), "s": ("1", 0, 0, 1), "min": ("60", 0, 0, 1), "h": ("3600", 0, 0, 1), "A": ("1", 0, 0, 0, 1),
+    "K": ("1", 0, 0, 0, 0, 1), "mol": ("1", 0, 0, 0, 0, 0, 1), "Hz": ("1", 0, 0, -1), "N": ("1", 1, 1, -2), "J": ("1", 1, 2, -2), "W": ("1", 1, 2, -3), "Pa": ("1", 1, -1, -2),
+    "Wh": ("3600", 1, 2, -2), "eV": ("1.602176634e-19", 1, 2, -2), "bar": ("100000", 1, -1, -2), "C": ("1", 0, 0, 1, 1), "V": ("1", 1, 2, -3, -1), "Ω": ("1", 1, 2, -3, -2),
+    "F": ("1", -1, -2, 4, 2), "T": ("1", 1, 0, -2, -1), "Wb": ("1", 1, 2, -2, -1), "H": ("1", 1, 2, -2, -2), "l": ("1/1000", 0, 3), "L": ("1/1000", 0, 3),
+}
+_prefixed = {"g": "mkµ", "m": "nµmcdk", "s": "nµm", "A": "nµmk", "mol": "mk", "Hz": "kMG", "N": "mkM", "J": "mkMG", "W": "mkMG", "Pa": "hkM", "Wh": "kMG", "eV": "kMG", "bar": "m",
+             "C": "nµm", "V": "mk", "Ω": "mkM", "F": "pnµm", "T": "µm", "H": "µm", "l": "mcd", "L": "mcd"}
+_times = {"p": -12, "n": -9, "µ": -6, "m": -3, "c": -2, "d": -1, "h": 2, "k": 3, "M": 6, "G": 9}
+UNITS = {}
+for _n, (_f, *_d) in _named.items():
+    for _p in ["", *_prefixed.get(_n, "")]:
+        UNITS[_p + _n] = (sp.Rational(_f) * sp.Integer(10) ** _times.get(_p, 0), tuple(_d) + (0,) * (6 - len(_d)))
+# how a result is written: the first that fits
+SHOWN = [(n, UNITS[n][1]) for n in ("N", "J", "W", "Pa", "V", "Ω", "F", "T", "Wb", "H", "C")]
+_atom = "(?:%s)" % "|".join(sorted(map(re.escape, UNITS), key=len, reverse=True))
+_power = r"(?:\^(?:\{\s*-?\d\s*\}|\d)|[²³])?"
+_gap = r"(?:\\[ ,;:!]|\s|~)*"
+_flat = r"%s%s(?:%s(?:/|\\cdot|·|\*)%s\(?%s%s\)?)*" % (_atom, _power, _gap, _gap, _atom, _power)
+_word = r"\\(?:text|mathrm|textrm|operatorname)\s*\{[^{}]*\}" + _power
+_words = r"%s(?:%s(?:/|\\cdot|·|\*)?%s%s)*" % (_word, _gap, _gap, _word)
+_over = r"\\frac\s*\{\s*(?:%s|%s)\s*\}\s*\{\s*(?:%s|%s)\s*\}" % (_words, _flat, _words, _flat)
+NUM = r"\d+(?:(?:\{,\}|[.,])\d+)?(?:\s*\\cdot\s*10\s*\^\s*(?:\{\s*-?\d+\s*\}|\d))?"
+WITH_UNIT = re.compile(r"(?P<n>%s)?(?P<gap>%s)(?P<u>%s|%s|%s(?![A-Za-z_({\\^²³]))" % (NUM, _gap, _over, _words, _flat))
+
+
+def unit_of(text):
+    """"m/s^2" -> (how many base units, their powers), or None when it is not a unit"""
+    m = re.fullmatch(r"\\frac\s*\{(.*)\}\s*\{(.*)\}", text, re.S)
+    if m:
+        a, b = unit_of(m.group(1)), unit_of(m.group(2))
+        return a and b and (a[0] / b[0], tuple(x - y for x, y in zip(a[1], b[1])))
+    text = re.sub(r"\\(?:text|mathrm|textrm|operatorname)\s*\{([^{}]*)\}", r"\1", text)
+    text = re.sub(r"\\cdot|\*|\\[ ,;:!]|~", "·", text).replace("μ", "µ").replace("²", "^2").replace("³", "^3").replace("Ω", "Ω")
+    text = re.sub(r"[\s·]+", "·", text.strip()).strip("·").replace("·/", "/").replace("/·", "/")
+    factor, powers = S.One, [0] * 6
+    below = group = False
+    at = 0
+    for m in re.finditer(r"([·/]?)(\(?)(%s|1(?=/))(?:\^\{?\s*(-?\d)\s*\}?)?(\)?)" % _atom, text):
+        if m.start() != at or (m.group(1) == "" and at):
+            return None
+        at = m.end()
+        below = (m.group(1) == "/") or (group and below)
+        group = group or bool(m.group(2))
+        if m.group(3) != "1":
+            f, d = UNITS[m.group(3)]
+            k = int(m.group(4) or 1) * (-1 if below else 1)
+            factor *= f ** k
+            powers = [p + k * q for p, q in zip(powers, d)]
+        if m.group(5):
+            group = False
+    return (factor, tuple(powers)) if at == len(text) and at else None
+
+
+def with_units(tex, known=()):
+    """the LaTeX with its units as numbers and base units. known: letters that have a value: 5m^2 is then 5 times m^2"""
+    tex = re.sub(r"\\text\s*\{([kM]?)\}\s*\\Omega(?![A-Za-z])", r"\\text{\1Ω}", tex)
+    tex = re.sub(r"(\d%s)([kM]?)\\Omega(?![A-Za-z])" % _gap, r"\1\\text{\2Ω}", tex)
+    # 5,0m/s without a space: the formula box puts the number into the fraction
+    tex = re.sub(r"\\frac\{(%s)%s((?:m|km|kg|g)(?:\^\{?\d\}?)?)\}\{((?:s|h|m|cm|dm|l)(?:\^\{?\d\}?)?)\}" % (NUM, _gap),
+                 lambda m: m.group(0) if set(re.sub("[^A-Za-z]", "", m.group(2) + m.group(3))) & set(known) else r"%s\ \frac{%s}{%s}" % m.groups(), tex)
+
+    def put(m):
+        raw, n = m.group("u"), m.group("n")
+        typed = not raw.startswith("\\")
+        if typed or (raw.startswith("\\frac") and not re.search(r"\\(?:text|mathrm)", raw)):
+            # letters in italics are a unit only behind a number and a space (12\ s), or as m/s when they are no quantities
+            if raw == "t" or n is None or not (m.group("gap") or (re.search(r"[/^]|frac", raw) and not any(c in known for c in re.sub(r"\\[a-z]+", "", raw) if c.isalpha()))):
+                return m.group(0)
+        u = unit_of(raw)
+        if not u:
+            return m.group(0)
+        f, powers = u
+        base = r"\frac{%d}{%d}" % (f.p, f.q) if f != 1 else "1"
+        for letter, k in zip(BASE.values(), powers):
+            if k:
+                base += r"\cdot %s^{%d}" % (letter, k)
+        if n is not None:
+            return r"\left(%s\cdot %s\right)" % (n, base)
+        before = tex[:m.start()].rstrip()
+        return (r"\cdot " if re.search(r"[\w)}|]$", before) and not re.search(r"\\(?:cdot|times|left|approx|frac)$", before) else "") + r"\left(%s\right)" % base
+
+    return WITH_UNIT.sub(put, tex)
+
+
+def unit_text(powers):
+    for name, p in SHOWN:
+        if p == powers:
+            return r"\text{%s}" % name
+    up = [(n, k) for n, k in zip(BASE, powers) if k > 0]
+    down = [(n, -k) for n, k in zip(BASE, powers) if k < 0]
+    one = lambda n, k: r"\text{%s}" % n + ("^{%d}" % k if k != 1 else "")
+    if len(down) == 1 and down[0][1] < 4:
+        return (r"\cdot ".join(one(*x) for x in up) or r"\text{1}") + "/" + one(*down[0])
+    return r"\cdot ".join([one(*x) for x in up] + [r"\text{%s}^{%d}" % (n, -k) for n, k in down])
+
+
+def measured(e):
+    """a value with units -> (its number, the powers of the base units)"""
+    e = e.subs({sym(c): sp.Symbol(c, positive=True) for c in UNIT_LETTERS})
+    marks = [sp.Symbol(c, positive=True) for c in BASE.values()]
+    e = sp.powdenest(sp.expand(e))
+    if isinstance(e, sp.Add):
+        e = sp.factor_terms(sp.simplify(e))
+    number, rest = e.as_independent(*marks, as_Add=False)
+    powers = rest.as_powers_dict()
+    if any(b not in marks and b != 1 for b in powers) or any(not k.is_Integer for b, k in powers.items() if b != 1) or number.has(*marks):
+        raise CalcError("The units do not fit together.")
+    return number, tuple(int(powers.get(m, 0)) for m in marks)
+
+
+def told(tex, env):
+    """What a formula of the answer says about a letter or a function: v = s/t = 12 is told by the first side that has a
+    value. The latest one holds. -> its name, or None"""
+    lines = statements(tokens(tex))
+    found = None
+    for toks in lines:
+        parts, rels = cut(toks, lambda t: t in RELS or t == ("cmd", "approx"))
+        parts = [p for p, r in zip(parts, [None, *rels]) if r is None or RELS.get(r) in ("=", ":=")] if len(parts) > 1 else []
+        if len(parts) < 2 or any(RELS.get(r) not in ("=", ":=", None) for r in rels):
+            continue
+        for side in parts[1:]:
+            fresh = Env()
+            fresh.values, fresh.funcs, fresh.decimals = env.values, env.funcs, env.decimals
+            d = definition([*parts[0], ("op", ":="), *side], fresh)
+            if not d or d[0] in ("e", "i") or (d[1] is None and d[0] in UNKNOWNS):
+                break
+            if d[1] is None:
+                fresh.values = {k: v for k, v in env.values.items() if k != d[0]}
+            if (found := define([*parts[0], ("op", ":="), *side], fresh)):
+                env.values, env.funcs, env.decimals = fresh.values, fresh.funcs, fresh.decimals
+                found = found[0]
+                break
+    return found
+
+
+def live(req):
+    lang = "fi" if req.get("lang") == "fi" else "en"
+    tex, ask = str(req.get("live") or ""), str(req.get("ask") or "=")
+    env = Env()
+    said = {}
+    units = req.get("units") is True
+    if len(tex) > MAX_TEX:
+        raise CalcError("This line is too long.")
+    for k, b in enumerate((req.get("before") or [])[-LIVE_BEFORE:]):
+        if not isinstance(b, str) or len(b) > MAX_TEX or "=" not in b:
+            continue
+        try:
+            name = told(with_units(b, env.values) if units else b, env)
+            if name:
+                said[name] = k
+        except (sc.Timeout, MemoryError):
+            raise
+        except Exception:
+            continue  # most formulas say nothing about a letter
+    plain_tex = tex
+    if units:
+        tex = with_units(tex, env.values)
+    toks = tokens(tex)
+    names = {letter_of(toks[k:])[0] for k, t in enumerate(toks) if t[0] == "let" or (t[0] == "cmd" and t[1] in GREEK)}
+    out = {"uses": sorted({said[n] for n in names if n in said})}
+    ways = []
+    # decimals as in the formulas it comes from
+    source = " ".join([plain_tex, *(str(b) for b in (req.get("before") or [])[-LIVE_BEFORE:] if isinstance(b, str))] if out["uses"] else [plain_tex])
+    comma = re.search(r"\d(?:\{,\}|,)\d", source) or (lang == "fi" and not re.search(r"\d\.\d", source))
+
+    # x + 2 for 2 + x is no news
+    same = lambda t: letters_in(t) if re.search("[A-Za-z]", re.sub(r"\\[A-Za-z]+", "", t)) else plainly(t)
+
+    def way(rel, body, op=""):
+        if comma:
+            body = re.sub(r"(?<=\d)\.(?=\d)", "{,}", body)
+        body = re.sub(r"^\\ |\s+$", "", body).strip()
+        if body and not any(same(body) == same(t) for t in (tex, plain_tex)) and all(plainly(body) != plainly(w["tex"]) for w in ways) and len(body) <= 400:
+            ways.append({"rel": rel, "tex": body, "op": op})
+
+    unit = ""
+    if units and any(rel in RELS for rel in toks) is False:
+        facts = {}
+        r = Reader(toks, env, facts)
+        e = r.expr()
+        r.end()
+        left = {str(x) for x in e.free_symbols}
+        if left & UNIT_LETTERS or (facts.get("worked") and UNIT_LETTERS & set(tex)):
+            if left - UNIT_LETTERS:
+                return {**out, "ways": []}
+            number, powers = measured(e)
+            unit = r"\ " + unit_text(powers) if any(powers) else ""
+            env = Env()
+            env.values = {PURE: number}
+            env.decimals = {PURE} if facts.get("decimal") else set()
+            tex = PURE
+    if ask == ">":
+        if units and any(str(x) in UNIT_LETTERS for n in names if n in env.values for x in env.values[n].free_symbols):
+            return {**out, "ways": []}
+        r = row(tex, "", env, lang)
+        rhs = r.get("rhs") or ""
+        if r["kind"] != "equation" or not rhs.startswith("\\"):
+            return {**out, "ways": []}
+        body = re.sub(r"^\\(Leftrightarrow|Rightarrow)\\ ", "", rhs)
+        near = re.compile(r" \\approx -?[\d.{},]+(?:\s*\\cdot\s*10\^\{-?\d+\})?")
+        way(">", near.sub("", body), "exact")
+        way(">", body, "decimal")
+        return {**out, "ways": ways}
+    r = row(tex, "decimal" if ask == "~" else "", env, lang)
+    if r["kind"] not in ("number", "expression"):
+        return {**out, "ways": []}
+
+    def sides(r, op):
+        for part in re.split(r"(?=(?:= |\\approx ))", r.get("rhs") or ""):
+            if part.startswith("= ") and not (unit and re.search(r"\\(?:frac|sqrt|pi)", part)):
+                way("=", part[2:].strip() + unit, op or r.get("op") or "")
+            elif part.startswith("\\approx "):
+                way("~", part[8:].strip() + unit, "decimal")
+
+    sides(r, "")
+    if ask == "~":
+        ways.sort(key=lambda w: w["rel"] != "~")
+        return {**out, "ways": ways[:1]}
+    if r["kind"] == "expression" and not r.get("say", "").startswith("Worked"):
+        for op in ("factor", "expand"):
+            if op in r["ops"] and r.get("op") != op:
+                other = row(tex, op, env, lang)
+                # a fraction taken apart is seldom what is wanted
+                if op == "factor" or r"\frac" not in other["rhs"]:
+                    sides(other, op)
+    return {**out, "ways": ways[:4]}
+
+
 def calculate(req):
+    if "live" in req:
+        sc._start_timer(LIVE_TIMEOUT)
+        try:
+            return [live(req)]
+        except CalcError as e:
+            return [{"error": str(e)}]
+        except (sc.Timeout, MemoryError, RecursionError):
+            return [{"error": "This takes too long to work out."}]
+        except Exception:
+            return [{"error": "This could not be worked out."}]
+        finally:
+            sc._stop_timer()
     rows = [r if isinstance(r, dict) else {} for r in (req.get("rows") or [])[:MAX_ROWS]]
     start = max(0, int(req.get("from") or 0))
     lang = "fi" if req.get("lang") == "fi" else "en"

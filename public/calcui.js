@@ -14,6 +14,7 @@ import * as Sheet from './sheet.js'
 import * as SheetUi from './sheetui.js'
 
 const ICON = {
+  graph: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.5v11h11M4.5 11c2-7 4-7 5.5-3s2.5 1 3.5-3"/></svg>',
   x: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7"/></svg>',
   bin: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/></svg>',
 }
@@ -46,8 +47,9 @@ export const close = (opts) => isOpen() && now.close(opts)
 // ask(work) -> { results }: the server's calculator; src(tex): a formula's picture; put(lines): writes the window into the
 // answer; sheet: what its spreadsheet holds, tables(): the tables of the task, graph(img, figure): puts a graph after the
 // window, tab: 'sheet' opens the spreadsheet, take: a table that goes into it at once;
+// line(row, before): the graph of a line, or null; follows(key): is there a graph that follows the sheet;
 // gone(): takes it out; left(): the calculator closed and the caret goes back to the text; lang(): 'fi' | 'en'
-export function open({ host, img, lines = [], sheet = null, tab = '', take = null, run = false, ask, src, put, gone, left, lang, tables, graph }) {
+export function open({ host, img, lines = [], sheet = null, tab = '', take = null, run = false, ask, src, put, gone, left, lang, tables, graph, line = () => null, follows = () => false }) {
   if (isOpen()) now.close({ focus: false })
   const MQ = window.MathQuill?.getInterface?.(2)
   if (!MQ) return false
@@ -264,8 +266,14 @@ export function open({ host, img, lines = [], sheet = null, tab = '', take = nul
         clearTimeout(soon)
         soon = setTimeout(flush, 400)
       },
+      linked: () => Boolean(cells?.g && follows(cells.g)),
+      // the graph goes into the answer beside the window, and follows the sheet from then on
       graph(figure) {
         const at = img
+        cells = grid.get()
+        const key = (cells.g ||= Sheet.newKey())
+        grid.mark(key)
+        figure.items.find((i) => i.t === 'axes').link = key
         shut({ focus: false })
         graph(at, figure)
       },
@@ -283,17 +291,20 @@ export function open({ host, img, lines = [], sheet = null, tab = '', take = nul
     if (focus) grid.focus()
   }
   let soon = 0
+  let drawn = null // the graph of that line
   const nameOf = (op) => (op.startsWith('solve:') ? `for ${op.slice(6)}` : OPS[op])
   function ops() {
     if (tabNow === 'sheet') return
     const box = $('.cas-ops')
-    const row = aim && rows.includes(aim) && fresh(aim) && aim.a.length > 1 ? aim : null
+    const row = aim && rows.includes(aim) && fresh(aim) && !aim.bad ? aim : null
     rows.forEach((r) => r.el.classList.toggle('aim', r === row))
-    const on = row && (row.op || (row.a.includes('real') ? 'real' : ''))
-    const key = JSON.stringify(row && [row.a, on])
+    const can = row && row.a.length > 1 ? row.a : []
+    const on = row && (row.op || (can.includes('real') ? 'real' : ''))
+    drawn = row && line(texOf(row), row, rows.slice(0, rows.indexOf(row)).map(texOf))
+    const key = JSON.stringify(row && [can, on, Boolean(drawn)])
     if (box.dataset.key === key) return
     box.dataset.key = key
-    box.innerHTML = row ? `${row.a[0].startsWith('solve:') ? '<span>Solve</span>' : ''}${row.a.map((op) => `<button type="button" data-op="${esc(op)}" aria-pressed="${op === on}"${op.startsWith('solve:') ? ' translate="no"' : ''}>${esc(op.startsWith('solve:') ? op.slice(6).replace(/[\\{}]/g, '') : nameOf(op))}</button>`).join('')}` : ''
+    box.innerHTML = row ? `${can[0]?.startsWith('solve:') ? '<span>Solve</span>' : ''}${can.map((op) => `<button type="button" data-op="${esc(op)}" aria-pressed="${op === on}"${op.startsWith('solve:') ? ' translate="no"' : ''}>${esc(op.startsWith('solve:') ? op.slice(6).replace(/[\\{}]/g, '') : nameOf(op))}</button>`).join('')}${drawn ? `<button type="button" data-cas="graph">${ICON.graph}Graph</button>` : ''}` : ''
   }
   function say(text = HINT, bad = false) {
     const p = $('.cas-say')
@@ -466,6 +477,11 @@ export function open({ host, img, lines = [], sheet = null, tab = '', take = nul
       return shut()
     }
     if (b.dataset.cas === 'del') return drop(row)
+    if (b.dataset.cas === 'graph') {
+      const [at, tex, x, over] = [img, texOf(aim), { r: aim.r }, rows.slice(0, rows.indexOf(aim)).map(texOf)]
+      shut({ focus: false })
+      return graph(at, (into) => line(tex, x, over, into))
+    }
     if (b.dataset.op && aim) {
       remember()
       aim.op = b.dataset.op === 'real' ? '' : b.dataset.op

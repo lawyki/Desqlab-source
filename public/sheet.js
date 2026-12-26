@@ -38,12 +38,13 @@ export function clean(raw) {
     if (s.length) out.f.s = [...new Set(s)].sort((a, b) => a - b)
   }
   if (raw.d) out.d = 1
+  if (/^[a-z0-9]{4,8}$/.test(raw.g)) out.g = raw.g // the graphs in the answer with this key follow the sheet
   return out
 }
 // as it is stored: ~ is one letter in an address, where a comma and quotes are three or more each
 export const pack = (sheet) => {
   const s = clean(sheet)
-  return s && { n: s.n.join('~'), c: s.c.map((x) => x.join('~')), ...(s.f ? { f: { x: s.f.x, y: s.f.y, k: s.f.k, ...(s.f.s ? { s: s.f.s.join('~') } : {}) } } : {}), ...(s.d ? { d: 1 } : {}) }
+  return s && { n: s.n.join('~'), c: s.c.map((x) => x.join('~')), ...(s.f ? { f: { x: s.f.x, y: s.f.y, k: s.f.k, ...(s.f.s ? { s: s.f.s.join('~') } : {}) } } : {}), ...(s.d ? { d: 1 } : {}), ...(s.g ? { g: s.g } : {}) }
 }
 
 // ---------------------------------------------------------------- how a cell is written and shown
@@ -415,7 +416,7 @@ export function fitted(sheet, at = values(sheet)) {
 }
 
 // a scale with room for the values: { min, max, step }
-function scale(vs) {
+export function scale(vs) {
   let [lo, hi] = [Math.min(...vs), Math.max(...vs)]
   if (lo > 0 && lo < 0.5 * hi) lo = 0
   if (hi < 0 && hi > 0.5 * lo) hi = 0
@@ -442,6 +443,35 @@ export function graphOf(sheet, at = values(sheet)) {
   }
   items.push({ t: 'data', id: 'd1', axes: 'ax', pts: every.map((p) => [p[0], p[1]]) })
   return { figure: { v: 1, w: 16.5, h: 10.6, items }, rows: every.map((p) => p[2]), some: every.length < f.pts.length }
+}
+
+export const newKey = () => Math.random().toString(36).slice(2, 7).padEnd(5, '0')
+export const linkOf = (figure) => figure?.items.find((i) => i.t === 'axes')?.link || ''
+// A graph in the answer after its sheet changed: the points and the fit are the new ones, and what the person did to the
+// graph since (its scale, more functions, names of points) stays. was: the sheet before the change.
+export function followed(figure, sheet, was) {
+  const next = graphOf(sheet)?.figure
+  if (!next) return figure // the numbers are being written again: the last graph stays until there is a new one
+  const before = was ? graphOf(was)?.figure : null
+  const part = (f, t) => f?.items.find((i) => i.t === t)
+  const [ax, nax, bax] = [part(figure, 'axes'), part(next, 'axes'), part(before, 'axes')]
+  const own = (p, list) => !list?.some((q) => q[0] === p[0] && q[1] === p[1])
+  const pts = part(next, 'data').pts
+  const old = part(figure, 'data')
+  const mine = (old?.pts || []).filter((p) => before && own(p, part(before, 'data').pts))
+  // the scale stays when it was set by hand and the points still fit in it
+  const same = bax && ['xmin', 'xmax', 'ymin', 'ymax'].every((k) => bax[k] === ax[k])
+  const inside = pts.every((p) => p[0] >= ax.xmin && p[0] <= ax.xmax && p[1] >= ax.ymin && p[1] <= ax.ymax)
+  const { xl, xu, yl, yu } = nax
+  const axes = { ...ax, xl, xu, yl, yu, ...(inside && !same ? {} : { xmin: nax.xmin, xmax: nax.xmax, sx: nax.sx, ymin: nax.ymin, ymax: nax.ymax, sy: nax.sy }) }
+  const fit = part(next, 'curve')
+  const wasFit = part(before, 'curve')
+  const at = figure.items.findIndex((i) => i.t === 'curve' && wasFit && i.f === wasFit.f)
+  const curves = figure.items.flatMap((i, k) => (i.t !== 'curve' ? [] : k !== at ? [i] : fit ? [{ ...i, f: fit.f, from: fit.from, to: fit.to }] : []))
+  if (fit && at < 0) curves.push({ ...fit, id: `c${curves.length + 1}`, axes: ax.id })
+  const named = pts.map((p, k) => (old?.pts[k]?.[2] && before && !own(old.pts[k], part(before, 'data').pts) ? [p[0], p[1], old.pts[k][2]] : p))
+  const data = { ...(old || {}), t: 'data', id: old?.id || 'd1', axes: ax.id, pts: [...named, ...mine] }
+  return { ...figure, items: [axes, ...curves, ...figure.items.filter((i) => !['axes', 'curve', 'data'].includes(i.t)), data] }
 }
 
 // ---------------------------------------------------------------- as LaTeX, for the window in the answer and the grader

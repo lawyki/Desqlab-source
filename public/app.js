@@ -45,6 +45,8 @@ import * as GraphUi from './graphui.js'
 import * as Calc from './calc.js'
 import * as CalcUi from './calcui.js'
 import * as CalcRule from './calcrule.js'
+import * as Live from './live.js'
+import * as CalcGraph from './calcgraph.js'
 import * as Sheet from './sheet.js'
 import * as TaskPin from './taskpin.js'
 import * as Human from './human.js'
@@ -4370,6 +4372,7 @@ function setEditMode(on) {
   renderParts()
   renderStatementViews()
   renderTaskHead()
+  showAnswerKeys()
 }
 // nothing to spoil in a task without a statement, parts or guidelines
 const nothingToSpoil = (t) => !Search.htmlText(state.promptHtml || state.promptHtmlFi || '').trim() && !state.parts?.length && !(t.guidelines || '').trim()
@@ -4783,7 +4786,7 @@ function doubleSpaceOn() {
 function showDoubleSpace() {
   const on = doubleSpaceOn()
   document.querySelectorAll('#double-space-seg [data-double-space]').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.doubleSpace === 'on') === on)))
-  $('#answer-hint').innerHTML = answerKeys()
+  showAnswerKeys()
   $('#answer-hint').title = answerHint()
   if (!state.current) $('#prompt-hint').textContent = `Paste or write the task statement. ${formulaKeyHint()}`
   Arrange.refresh()
@@ -4835,6 +4838,7 @@ function bindDoubleSpace() {
     if (e.key === MATH_BAR_KEY || e.key === LATEX_SOURCE_KEY || e.key === SOURCE_SIDE_KEY) showFormulaParts()
   })
   showDoubleSpace()
+  bindLive() // before the editors' own Tab
   // undo, redo, select-all and copy in the editors (public/edithistory.js)
   EditHistory.install(document)
   // formulas sit on the text's baseline, everywhere on the page (public/writing.js)
@@ -4990,6 +4994,11 @@ async function insertFigure(starter = null, tool = FigureUi) {
   const inFormula = Boolean(document.activeElement?.closest?.('.math-editor, .math-editor-equation-field'))
   if (inFormula) document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true }))
   await new Promise((r) => setTimeout(r, inFormula ? 40 : 0))
+  // from f(x) = x² − 3x, or right behind it, the graph builder starts with that function
+  if (!starter && tool === GraphUi) {
+    const img = formulaAtCaret()
+    if (img) starter = CalcGraph.graphOfTex(img.getAttribute('alt'), { before: saidBefore(img.closest('.editor-host'), img) })
+  }
   CalcUi.close() // from ⌘K it is still open: the drawing goes under its window
   if (!caretInEditor()) focusEditorEnd(el)
   const target = document.activeElement?.closest?.('.rich-text-editor') ? document.activeElement : el
@@ -5070,7 +5079,10 @@ async function mayCalc() {
   if (rule === 'on') return true
   const id = state.current.id
   const yes = await askConfirm({ title: 'Use the calculator in this task?', text: 'In maths it is off except in applied tasks, so that you practise the algebra. It gives numbers faster, but its result does not prove or show anything. Settings can turn it on everywhere.', no: 'Not now', yes: 'Use it', calm: true })
-  if (yes && state.current?.id === id) calcHere = id
+  if (yes && state.current?.id === id) {
+    calcHere = id
+    showAnswerKeys()
+  }
   return yes && state.current?.id === id
 }
 const calcIn = (editor) => [...editor.querySelectorAll('img')].filter((i) => Calc.isCalcSrc(i.getAttribute('src')))
@@ -5088,7 +5100,12 @@ function openCalc(img, { run = false, tab = '', take = null } = {}) {
     ask: (work) => store.calc(work),
     src: (tex) => `${BASE}/math.svg?latex=${encodeURIComponent(tex)}`,
     lang: () => (state.lang === 'fi' ? 'fi' : 'en'),
+    line: (tex, row, over, into = null) => CalcGraph.graphOfTex(tex, { also: [row.r?.replace(/^=\s*/, '')].filter(Boolean), before: [...saidBefore(host, img), ...over], into }),
+    follows: (key) => graphsOf(editor, key).length > 0,
     put(at, lines, sheet) {
+      // the graphs that follow the sheet change with it, in the same step
+      const was = Calc.sheetOfSrc(at.getAttribute('src'))
+      if (sheet?.g) for (const g of graphsOf(editor, sheet.g)) setFigure(g, Sheet.followed(Figure.figureOfSrc(g.getAttribute('src')), sheet, was))
       at.setAttribute('src', Calc.calcSrc(lines, BASE, sheet))
       at.setAttribute('alt', Calc.texOf(Calc.cleanLines(lines), sheet))
       changedByDesq(editor)
@@ -5101,24 +5118,83 @@ function openCalc(img, { run = false, tab = '', take = null } = {}) {
     left: (at) => at.isConnected ? caretBeside(at, editor) : editor.focus({ preventScroll: true }),
   })
 }
+// ---- results while a formula is written (public/live.js), wherever the calculator may be used
+const LIVE_KEY = 'desq-live-results' // '0': off
+let live = null
+const liveOn = () => {
+  try {
+    return localStorage.getItem(LIVE_KEY) !== '0'
+  } catch {
+    return true
+  }
+}
+function bindLive() {
+  live = Live.attach(document, {
+    may: (host) => liveOn() && Boolean(state.current) && answerHosts().includes(host) && calcRule() === 'on',
+    before: saidBefore,
+    ask: (work) => store.calc(work),
+    src: (tex) => `${BASE}/math.svg?latex=${encodeURIComponent(tex)}`,
+    changed: changedByDesq,
+    lang: () => (state.lang === 'fi' ? 'fi' : 'en'),
+    units: () => $('#subject').value === 'Physics',
+    baseline: Writing.baselineY,
+  })
+}
+// the formulas in front of one in an answer, in order: the task's, those of the parts before it, its own answer's. A
+// calculator's window says its lines.
+function saidBefore(host, img) {
+  const out = Answer.formulasOf(statementHtml(state.promptHtml, state.promptHtmlFi))
+  const hosts = answerHosts()
+  for (const h of hosts) {
+    const part = (state.parts || []).find((p) => h.id === `part-${p.id}-answer`)
+    if (part && h === host) out.push(...Answer.formulasOf(statementHtml(part.promptHtml, part.promptHtmlFi)))
+    for (const x of h.querySelectorAll('.rich-text-editor img')) {
+      if (x === img) return out
+      const src = x.getAttribute('src') || ''
+      if (!/math\.svg/.test(src)) continue
+      const lines = Calc.linesOfSrc(src)
+      out.push(...(lines ? lines.map((l) => l.t) : [x.getAttribute('alt') || '']))
+    }
+    if (h === host) break
+  }
+  return out.filter((t) => t.includes('='))
+}
 // the tables of the task as sheets (public/sheet.js), from the statement and the questions as they are stored
 function taskTables() {
   const said = [statementHtml(state.promptHtml, state.promptHtmlFi), ...(state.parts || []).map((p) => statementHtml(p.promptHtml, p.promptHtmlFi))]
   return said.flatMap((html) => Sheet.tablesInHtml(html)).slice(0, 4)
 }
-// the graph of a calculator's spreadsheet: after its window, or in place of the graph of the same quantities there
+const graphsOf = (editor, key) => [...editor.querySelectorAll('img[src*="/figure.svg?f="]')].filter((g) => Sheet.linkOf(Figure.figureOfSrc(g.getAttribute('src'))) === key)
+function setFigure(img, fig) {
+  const next = Figure.clean(fig)
+  const src = next && Figure.figureSrc(next, BASE)
+  if (!src || src === img.getAttribute('src')) return
+  img.setAttribute('src', src)
+  img.setAttribute('alt', Figure.summary(next))
+}
+// a graph from the calculator: after its window. The one that follows its spreadsheet is there once and is shown, and a
+// function (fig is then (graph) -> graph) goes onto the graph that stands after the window when it fits there.
 function graphBeside(img, fig) {
   const editor = img.closest('.rich-text-editor')
   if (!editor) return
+  const mine = typeof fig !== 'function' && Sheet.linkOf(fig) && graphsOf(editor, Sheet.linkOf(fig))[0]
+  if (mine) {
+    caretBeside(mine, editor)
+    return mine.scrollIntoView({ block: 'nearest', behavior: motionOk() ? 'smooth' : 'auto' })
+  }
   let next = img.nextSibling
   while (next && (next.nodeName === 'BR' || (next.nodeType === 3 && !next.data.trim()))) next = next.nextSibling
   const was = next?.nodeName === 'IMG' ? Figure.figureOfSrc(next.getAttribute('src')) : null
-  const axes = (f) => JSON.stringify(f?.items.filter((i) => i.t === 'axes').map((a) => [a.xl, a.yl]))
-  if (was && Figure.isGraph(was) && axes(was) === axes(fig)) {
-    next.setAttribute('src', Figure.figureSrc(fig, BASE))
-    next.setAttribute('alt', Figure.summary(fig))
-    changedByDesq(editor)
-    return caretBeside(next, editor)
+  if (typeof fig === 'function') {
+    const into = was && Figure.isGraph(was) ? was : null
+    const curves = (f) => f?.items.filter((i) => i.t === 'curve').length
+    fig = fig(into)
+    if (!fig) return
+    if (into && curves(fig) >= curves(into) && (curves(fig) > curves(into) || JSON.stringify(fig) === JSON.stringify(Figure.clean(into)))) {
+      setFigure(next, fig)
+      changedByDesq(editor)
+      return caretBeside(next, editor)
+    }
   }
   caretBeside(img, editor)
   pasteFigure(editor, fig)
@@ -5131,6 +5207,13 @@ function caretBeside(img, editor) {
   range.collapse(true)
   getSelection().removeAllRanges()
   getSelection().addRange(range)
+}
+// the formula that the caret stands right behind (a space between them does not count)
+function formulaAtCaret() {
+  const { anchorNode: n, anchorOffset: at } = getSelection()
+  if (!n || !n.parentElement?.closest('.editor-host')) return null
+  const img = n.nodeType === 1 ? n.childNodes[at - 1] : /^[\s\u00a0]*$/.test(n.data.slice(0, at)) ? n.previousSibling : null
+  return img?.nodeName === 'IMG' && /math\.svg/.test(img.getAttribute('src') || '') && !Calc.isCalcSrc(img.getAttribute('src')) ? img : null
 }
 // a new one where the caret is (the ribbon's Calculator button, Ctrl+Enter, ⌘K). From a formula that is being written
 // it starts with that formula, which stays in the text as it is.
@@ -5145,10 +5228,7 @@ async function insertCalc({ tab = '', take = null } = {}) {
   if (box) {
     document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true }))
     await new Promise((r) => setTimeout(r, 40))
-    // the caret stands right after the formula that was closed
-    const { anchorNode: n, anchorOffset: at } = getSelection()
-    const img = n?.nodeType === 1 ? n.childNodes[at - 1] : at === 0 ? n?.previousSibling : null
-    if (img?.nodeName === 'IMG' && !Calc.isCalcSrc(img.getAttribute('src'))) tex = img.getAttribute('alt') || ''
+    tex = formulaAtCaret()?.getAttribute('alt') || '' // it was just closed
   }
   if (calcRule() !== 'on') {
     // the question takes the focus: the caret comes back to where it was
@@ -5628,7 +5708,12 @@ const answerHint = () =>
 // the same as a quiet line of keys (the sentence stays as its tooltip and for screen readers)
 const answerKeys = () =>
   touchOnly() ? esc(answerHint())
-  : `${doubleSpaceOn() ? '<kbd>Space</kbd><kbd>Space</kbd>' : '<kbd>Ctrl</kbd><kbd>E</kbd>'} formula<i></i><kbd>Tab</kbd> center<i></i><kbd>${esc(modKey())}</kbd><kbd>K</kbd> more`
+  : `${doubleSpaceOn() ? '<kbd>Space</kbd><kbd>Space</kbd>' : '<kbd>Ctrl</kbd><kbd>E</kbd>'} formula<i></i><kbd>Tab</kbd> center<i></i>${state.current && liveOn() && calcRule() === 'on' ? '<kbd>=</kbd> result<i></i>' : ''}<kbd>${esc(modKey())}</kbd><kbd>K</kbd> more`
+const showAnswerKeys = () => {
+  const keys = answerKeys()
+  const el = $('#answer-hint')
+  if (el.dataset.keys !== keys) el.innerHTML = el.dataset.keys = keys
+}
 const toolbarEl = () => [...document.querySelectorAll('.rich-text-editor-toolbar-root [data-testid="toolbar"]')].find((el) => !el.closest('.dq-tb-hold') && el.getBoundingClientRect().height > 0)
 let toolbarH = 0
 // the bar's height the last time one was on screen (holdToolbar copies only a bar that was seen)
@@ -6676,6 +6761,7 @@ const settleSaves = (ms = 1500) => (waiting().length || saves.attempt ? Promise.
 
 function captureEdits() {
   CalcUi.flush()
+  live?.flush()
   SlidesUi.flush()
   if (state.current) collectEditors()
   clearTimeout(state.saveTimer)
@@ -9908,7 +9994,9 @@ function paletteSettings(scope = 'palette') {
         { id: 'scroll', label: 'Free scrolling', desc: 'Scroll a task past its end, so the line you write sits mid-screen', svg: ICONS.scroll, words: 'scroll overscroll typewriter end',
           control: sw(freeScrollOn(), (on) => setFreeScroll(on)) },
         { id: 'calcmaths', label: 'Calculator in every maths task', desc: 'Off: only in applied tasks. Physics always has it, part A of an exam never', svg: ICONS.code, words: 'calculator cas laskin spreadsheet maths algebra exam part a',
-          control: sw(calcAlways(), (on) => setPref(CALC_KEY, on ? '1' : '')) },
+          control: sw(calcAlways(), (on) => (setPref(CALC_KEY, on ? '1' : ''), showAnswerKeys())) },
+        { id: 'liveresults', label: 'Results while you write', desc: 'Where the calculator is on: =, ≈ or ⇒ at the end of a formula shows what follows, and Tab writes it in', svg: ICONS.code, words: 'calculator cas laskin live result tab equals solve formula',
+          control: sw(liveOn(), (on) => (setPref(LIVE_KEY, on ? '' : '0'), showAnswerKeys())) },
       ],
     },
     {

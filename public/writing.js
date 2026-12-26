@@ -33,7 +33,7 @@ const decode = (s) =>
     .replace(/&#39;/g, "'")
     .replace(/&amp;/g, '&')
 const latexOfSrc = (src) => {
-  const m = /[?&]latex=([^&"]*)/.exec(src || '')
+  const m = /[?&]latex=([^&#"]*)/.exec(src || '')
   try {
     return m ? decodeURIComponent(m[1]) : null
   } catch {
@@ -150,7 +150,7 @@ function apply(img, m) {
 const REDRAWN = /\\(?:cline|multicolumn|hline)(?![a-zA-Z])/
 export const freshSrc = (src, alt) => {
   if (!MATH_SRC.test(src) || /[?&]v=\d/.test(src)) return src
-  return REDRAWN.test(alt || latexOfSrc(src) || '') ? `${src}&v=2` : src
+  return REDRAWN.test(alt || latexOfSrc(src) || '') ? src.replace(/(?=#|$)/, '&v=2') : src
 }
 export function fitOne(img) {
   let src = img.getAttribute('src') || ''
@@ -626,6 +626,13 @@ function baselineOf(f, H, s) {
   return s.base
 }
 const seats = new WeakMap()
+// where the baseline of the open formula is in the window (live.js puts the calculator's result on it)
+export function baselineY(field) {
+  const s = seats.get(field.closest('.dq-seat'))
+  const H = field.getBoundingClientRect().height
+  const base = s && baselineOf(field, H, s)
+  return base === undefined || !s ? null : field.getBoundingClientRect().top + base
+}
 function seat(field) {
   const wrap = field.querySelector('.math-editor-wrapper')
   const box = wrap?.firstElementChild

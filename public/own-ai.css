@@ -1,11 +1,24 @@
-/* One's own AI, Ada or Alan (public/tutor-own.js, public/faces.js): their colours, the dark they stand on in the chat
-   and in the steps after sign-up, choosing one, the first talk, the quick test and what it knows. One flat surface and
-   one colour each. Loaded after tutor.css. */
+/* One's own AI, Ada or Alan (public/tutor-own.js, public/faces.js): their colours, what they stand on in the chat
+   (light or dark, as the page) and in the steps after sign-up (always dark), choosing one, the first talk, the quick
+   test and what it knows. One flat surface and one colour each. Loaded after tutor.css. */
 .ada { --own: #ff86c4; --own-t: #ffa9d6; --own-on: #2b0619; }
 .alan { --own: #4bd3bf; --own-t: #6fe9d6; --own-on: #03211d; }
 
-/* ---- the dark: the same in both themes */
-:root body .tutor.dusk .tu-panel, :root .ac.dusk {
+/* ---- the light: the page's own colours, with the character's in place of the space's. Nothing in the chat may be dark
+   while the page is light, or the other way round: the formulas (style.css) and the graphs go by the page's theme */
+:root:not([data-theme='dark']) :is(.tutor.ada, .tutor .ada) { --own-t: #a8266b; }
+:root:not([data-theme='dark']) :is(.tutor.alan, .tutor .alan) { --own-t: #0a6e60; }
+.tutor.dusk .tu-panel {
+  --own-2: color-mix(in srgb, var(--own, var(--accent)) 11%, var(--panel)); --own-3: color-mix(in srgb, var(--own, var(--accent)) 20%, var(--panel));
+}
+:root:not([data-theme='dark']) .tutor.own .tu-panel {
+  --accent: var(--own-t); --accent-text: var(--own-t); --accent-fill: var(--own); --accent-line: color-mix(in srgb, var(--own) 45%, var(--panel));
+  --accent-soft: color-mix(in srgb, var(--own) 14%, var(--panel));
+}
+
+/* ---- the dark: in the chat when the page is dark, after sign-up in both themes */
+:root[data-theme='dark'] body .tutor.dusk .tu-panel, :root .ac.dusk {
+  --own-2: #25334a; --own-3: #304059;
   --panel: #1a2639; --panel-2: #152033; --hover: #1a2639; --field: #1a2639; --track: #2e3c53; --bg: #0f1826;
   --ink: #eef4ff; --ink-2: #c0cce1; --muted: #93a4c1; --line: #33425b; --line-strong: #4a5b78;
   --accent: #8fb4ff; --accent-text: var(--own-t, #a9c5ff); --accent-soft: #1a2639; --accent-line: #3a4d70; --accent-fill: var(--own, #8fb4ff);
@@ -13,15 +26,15 @@
   --info: #a9b1ba; --info-soft: #25334a; --purple: #b79af7; --purple-soft: #2a1f45; --mark: #6b5a12; --sh-1: 0 1px 2px rgb(0 0 0 / 0.4); --ctl-border: var(--line-strong);
   color: var(--ink); color-scheme: dark;
 }
-.dusk .tu-body { background: #0f1826; }
-.dusk .tu-card { background: var(--panel); box-shadow: none; }
-.dusk .tu-text { background: none; }
-.dusk .tu-question { background: var(--panel); }
-.dusk .tu-chip:not(.quiet) { background: var(--panel); }
-.dusk .tu-field { background: var(--panel); box-shadow: none; }
-.dusk .tu-plist, .dusk .tu-course { background: #25334a; }
-.dusk .tu-card .btn { background: #2c3b55; color: var(--ink); }
-.dusk :is(.tu-graph, .tu-visual, .tu-roots) { --k0: #6cb6ff; --k1: #f5a04e; --k2: #b79bff; }
+:root[data-theme='dark'] .dusk .tu-body { background: #0f1826; }
+:root[data-theme='dark'] .dusk .tu-card { background: var(--panel); box-shadow: none; }
+:root[data-theme='dark'] .dusk .tu-text { background: none; }
+:root[data-theme='dark'] .dusk .tu-question { background: var(--panel); }
+:root[data-theme='dark'] .dusk .tu-chip:not(.quiet) { background: var(--panel); }
+:root[data-theme='dark'] .dusk .tu-field { background: var(--panel); box-shadow: none; }
+:root[data-theme='dark'] .dusk .tu-plist, :root[data-theme='dark'] .dusk .tu-course { background: var(--own-2); }
+:root[data-theme='dark'] .dusk .tu-card .btn { background: #2c3b55; color: var(--ink); }
+:root[data-theme='dark'] .dusk :is(.tu-graph, .tu-visual, .tu-roots) { --k0: #6cb6ff; --k1: #f5a04e; --k2: #b79bff; }
 /* also over the dark Physics' own purple in tutor.css */
 :root:root body .tutor.own:is(.ada, .alan) { --tu-f: var(--own); --tu-on: var(--own-on); }
 
@@ -64,7 +77,7 @@
 .tu-page > p { color: var(--ink-2); font-size: 14.5px; line-height: 1.5; }
 .own-acts { display: grid; gap: 4px; margin-top: auto; padding-top: 16px; }
 .own-go { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 48px; border: 0; border-radius: var(--r-pill); corner-shape: round; background: var(--own); color: var(--own-on); font: 640 15.5px var(--font); cursor: pointer; transition: transform 250ms var(--out); }
-.own-go.none { background: var(--panel); color: var(--muted); cursor: default; }
+.own-go.none { background: var(--own-2); color: var(--muted); cursor: default; }
 .own-go:not(:disabled):active { transform: scale(0.98); }
 .own-go:focus-visible { outline: 2px solid var(--own-t); outline-offset: 3px; }
 .own-quiet { min-height: 44px; border: 0; border-radius: var(--r-ctl); background: none; color: var(--accent-text); font: 600 14px var(--font); cursor: pointer; }
@@ -111,10 +124,10 @@
 .tutor .own-q p { margin: 0 2px 12px; font: 600 16px/1.45 var(--font); text-wrap: pretty; outline: none; }
 .tutor .own-q p:last-child { margin-bottom: 0; }
 .own-opts { display: grid; gap: 7px; }
-.own-opts button { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 46px; padding: 8px 14px; border: 0; border-radius: var(--r-ctl); background: #25334a; color: var(--ink); font: 570 15px/1.35 var(--font); text-align: left; cursor: pointer; transition: background-color 250ms, transform 250ms var(--out), opacity 250ms; }
+.own-opts button { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 46px; padding: 8px 14px; border: 0; border-radius: var(--r-ctl); background: var(--own-2); color: var(--ink); font: 570 15px/1.35 var(--font); text-align: left; cursor: pointer; transition: background-color 250ms, transform 250ms var(--out), opacity 250ms; }
 .own-opts button:not(:disabled):active { transform: scale(0.985); }
 .own-opts button:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--own-t); }
-@media (hover: hover) { .own-opts button:not(:disabled, .dk):hover { background: #304059; } }
+@media (hover: hover) { .own-opts button:not(:disabled, .dk):hover { background: var(--own-3); } }
 .own-opts .dk { justify-content: center; min-height: 40px; background: none; color: var(--muted); }
 .own-opts button:disabled { cursor: default; }
 .own-opts.said button:not(.me) { opacity: 0.4; }
@@ -130,7 +143,7 @@
 .own-level input::-moz-range-thumb { box-sizing: border-box; width: 26px; height: 26px; border: 7px solid var(--own); border-radius: 50%; background: #fff; }
 .own-level input:focus-visible { outline: 2px solid var(--own-t); border-radius: 10px; }
 .own-ends { display: flex; justify-content: space-between; margin-top: -4px; color: var(--muted); font-size: 12.5px; }
-.own-sample { min-height: 92px; margin: 14px 0 0; padding: 12px 14px; border-radius: var(--r-ctl); background: #25334a; }
+.own-sample { min-height: 92px; margin: 14px 0 0; padding: 12px 14px; border-radius: var(--r-ctl); background: var(--own-2); }
 .own-sample small { display: block; margin-bottom: 3px; color: var(--ink-2); font-size: 12.5px; }
 .own-sample span { display: block; font-size: 14.5px; line-height: 1.5; }
 .own-level .own-go { min-height: 44px; margin-top: 12px; }
@@ -145,7 +158,7 @@ button.own-fact { cursor: pointer; }
 .own-fact b { font-size: 14.5px; font-weight: 600; }
 .own-fact em { color: var(--own-t); font: 600 13px var(--font); }
 .own-fact:focus-visible { outline: none; box-shadow: var(--ring); }
-@media (hover: hover) { button.own-fact:hover { background: #25334a; } }
+@media (hover: hover) { button.own-fact:hover { background: var(--own-2); } }
 .own-top { display: flex; align-items: center; gap: 16px; margin: 4px 0 16px; }
 .own-top .own-face { flex: none; width: 64px; }
 .own-top label { flex: 1; display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 48px; padding: 0 16px; border-radius: var(--r-ctl); background: var(--panel); color: var(--muted); font-size: 14px; }

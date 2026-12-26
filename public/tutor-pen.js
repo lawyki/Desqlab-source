@@ -1,6 +1,7 @@
 // What the student writes to Desq AI with: the editor of the answers, in one small box. Two spaces or Ctrl+E open
 // and close a formula (public/doublespace.js hears every editor), and Enter sends. Its symbol bar stays away unless
 // Settings puts it there (tutor.css).
+import { trimTex } from './display.js'
 import * as EditHistory from './edithistory.js'
 import { finishIn } from './texkeys.js'
 
@@ -15,7 +16,7 @@ export function textOf(root) {
       if (n.nodeType === 3) out += n.data
       else if (n.nodeType !== 1 || n.classList?.contains('math-editor-wrapper')) continue
       else if (n.nodeName === 'IMG') {
-        const tex = (n.getAttribute('alt') || '').trim()
+        const tex = trimTex(n.getAttribute('alt'))
         if (tex && /\/math\.svg/.test(n.getAttribute('src') || '')) out += `$${tex}$`
       } else if (n.nodeName === 'BR') out += '\n'
       else if (BLOCK.test(n.nodeName)) {

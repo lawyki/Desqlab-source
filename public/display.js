@@ -590,3 +590,11 @@ export function attach(container) {
   )
   watchCaret(doc)
 }
+
+// A formula's LaTeX without the spaces at its ends. A space typed in a formula is "\ ", and trim() alone left its
+// backslash behind: "x\pm\ " became "x\pm\", which nothing can draw.
+export function trimTex(tex) {
+  let s = String(tex ?? '').trim()
+  while (/\\+$/.exec(s)?.[0].length % 2) s = s.slice(0, -1).trimEnd()
+  return s
+}

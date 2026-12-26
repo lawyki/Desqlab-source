@@ -8,6 +8,7 @@
 // name, a face and what it knows about them (public/tutor-own.js). The conversations live in this browser only (public/tutor-history.js).
 //
 // Everything written by a person or the model goes in through textContent, KaTeX or esc().
+import { trimTex } from './display.js'
 import { cleanParts, FULL_GRADING } from './tutor-parts.js'
 import { COURSES, courseOf } from './courses.js'
 import * as C from './cplx.js'
@@ -814,7 +815,7 @@ export function createTutor({ ask, lookAt = () => {}, context, where, act, katex
       if (i % 2) {
         const s = document.createElement('span')
         s.className = 'tu-m'
-        const tex = piece.replace(/^\$+|\$+$/g, '')
+        const tex = trimTex(piece.replace(/^\$+|\$+$/g, '')) // also a message kept from before trimTex
         s.textContent = tex
         node.append(s)
         window.katex ? math(s, tex) : katex().then(() => math(s, tex)).catch(() => {})

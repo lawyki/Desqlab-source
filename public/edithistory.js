@@ -29,7 +29,7 @@
 // The editor package still records its own history; nothing reads it any more. A restore goes through the
 // package's own setValue, so the formulas are clickable again and the answer is handed over and saved as usual.
 
-import { stripMarks } from './display.js'
+import { stripMarks, trimTex } from './display.js'
 
 const STUB = 'math-editor-wrapper' // the open formula's editor lives in a span of this class
 const BLOCK = /^(DIV|P|LI|UL|OL|H[1-6]|TABLE|TR|BLOCKQUOTE|PRE)$/
@@ -188,7 +188,7 @@ export function copyData(fragment, doc = fragment.ownerDocument) {
       else if (c.nodeType !== 1) continue
       else if (c.nodeName === 'BR') text += '\n'
       else if (c.nodeName === 'IMG') {
-        const tex = (c.getAttribute('alt') || '').trim()
+        const tex = trimTex(c.getAttribute('alt'))
         const formula = c.hasAttribute('data-math-image') || /\/math\.svg\?/.test(c.getAttribute('src') || '')
         // plain text gets the bare LaTeX: the $ marks are how Desq stores a formula, not something to paste elsewhere
         if (formula && tex) text += tex

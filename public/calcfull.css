@@ -1,0 +1,110 @@
+/* The calculator and its spreadsheet over the whole window (public/calcfull.js): the places, sizes and tool buttons of
+   the graph and figure builders (figure.css). The table is the paper here. */
+.editor-host.cas-away [contenteditable] img.cas-open[src*="&calc="] { visibility: hidden; }
+.cas-ghost { position: absolute; inset: 16px; border-radius: var(--r-pop); background: var(--fig-paper); transform-origin: 0 0; }
+.cas-modal > .cas.full { position: relative; inset: auto; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); grid-auto-rows: auto; width: 100%; height: 100%; padding: 0; overflow: hidden; border-radius: var(--r-pop); background: var(--fig-paper); box-shadow: 0 30px 80px -20px var(--shadow); transform-origin: 0 0; animation: none; }
+.cas.full .cas-top { margin: 0; padding: 10px 14px; }
+.cas.full .cas-tabs button { height: 38px; padding: 0 16px; font-size: 15px; font-weight: 600; }
+.cas.full .cas-end { gap: 6px; }
+.cas.full .cas-end .btn { min-height: 38px; padding: 0 14px; font-size: 13.5px; font-weight: 600; }
+.cas.full .cas-end .btn:not(.primary) { color: var(--ink-2); }
+.cas.full .cas-say { min-height: 34px; box-sizing: border-box; padding: 7px 16px; }
+.cas.full .cas-say:empty { display: block; }
+
+/* the button that changes the size */
+.cas-size { display: inline-flex; align-items: center; gap: 6px; }
+.cas .cas-size svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---- the lines of the calculator: larger, in the middle of the paper */
+.cas.full .cas-rows { overflow: auto; overscroll-behavior: contain; padding: 12px max(16px, calc((100% - 880px) / 2)) 24px; }
+.cas.full .cas-row { min-height: 56px; scroll-margin: 12px; }
+.cas.full .cas-f { font-size: 22px; }
+.cas.full .cas-out { font-size: 20px; }
+.cas.full .cas-row .cas-x { top: 14px; }
+.cas.full:not(.sheet) :is(.cas-legend, .cas-say) { width: 100%; max-width: 912px; margin: 0 auto; }
+.cas.full .cas-keys { justify-self: center; width: min(calc(100% - 28px), 940px); box-sizing: border-box; margin-bottom: 14px; padding: 5px; border-radius: var(--r-card); box-shadow: var(--fig-sh); }
+.cas.full .cas-keys button { color: var(--ink-2); }
+
+/* what was read in a line belongs to the lines */
+.cas.sheet .cas-legend { display: none; }
+
+/* ---- the spreadsheet: the chosen cell over the table, the graph beside it, the tools under them */
+.cas-modal .cas.full .cas-sheet { display: grid; grid-template: 'line line' auto 'from from' auto 'cells data' minmax(0, 1fr) 'tools tools' auto / minmax(0, 1fr) minmax(360px, 38%); align-items: stretch; gap: 0; min-height: 0; padding: 0; }
+.cas.full .cs-line { grid-area: line; display: flex !important; align-items: center; border-block: 1px solid var(--fig-rule); background: var(--fig-field); }
+.cs-line b { flex: none; min-width: 72px; padding: 0 12px; box-sizing: border-box; color: var(--ink-2); font-size: var(--fs-sm); font-weight: 600; text-align: center; }
+.cas .cs-line input { flex: 1; min-width: 0; height: 36px; margin: 0; padding: 0 12px; border: 0; border-left: 1px solid var(--fig-rule); border-radius: 0; background: var(--fig-paper); color: var(--ink); font: inherit; font-size: 15px; outline: none; }
+.cs-line input::placeholder { color: var(--muted); opacity: 1; }
+.cs-line input:focus { box-shadow: inset 0 -2px 0 var(--accent-fill); }
+.cas.full .cs-from { grid-area: from; }
+.cas.full .cs-from:not(:empty) { padding: 8px 14px; border-bottom: 1px solid var(--fig-rule); }
+.cas.full .cs-cells { grid-area: cells; position: relative; min-height: 0; }
+.cas-modal .cas.full .cas-sheet .cs-scroll { position: absolute; inset: 0; max-height: none; border-radius: 0; background: var(--fig-paper); }
+/* set widths: a number that is written moves no column */
+.cas-modal .cas.full .cas-sheet .cs-grid { table-layout: fixed; width: max(100%, 1164px); font-size: 15px; }
+.cas.full .cs-grid :is(th, td) { height: 30px; }
+.cas.full .cs-grid td { min-width: 0; max-width: none; background: var(--fig-paper); }
+.cas.full .cs-grid td:is(.on, .pull) { background: var(--accent-soft); }
+.cas.full .cs-grid th { background: var(--fig-field); }
+.cas.full .cs-grid .cs-corner { width: 44px; }
+.cas.full .cs-grid tbody th { width: 44px; min-width: 44px; }
+.cas.full .cs-in { font-size: 15px; }
+.cas.full .cs-col { grid-area: cells; align-self: start; justify-self: end; z-index: 4; margin: 12px; max-height: calc(100% - 24px); overflow: auto; }
+.cas.full .cs-data { grid-area: data; display: flex !important; flex-direction: column; gap: 12px; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 14px 16px; border-left: 1px solid var(--fig-rule); }
+.cs-none { margin: auto; max-width: 24ch; color: var(--muted); font-size: 15px; line-height: 1.5; text-align: center; text-wrap: balance; }
+.cas.full .cs-paper { flex: none; }
+.cas.full .cs-paper svg { max-width: none; }
+.cas.full .cs-axes select, .cas.full .cs-tog, .cas.full .cs-set input[type='text'] { height: 34px; font-size: 14px; }
+.cas.full .cs-axes select, .cas.full :is(.cs-set, .cs-chance) input[type='text'], .cas.full .cs-tog:not([aria-pressed='true']) { background: var(--fig-field); }
+.cas.full .cs-data.none { justify-content: center; }
+.cas.full .cs-data.none .cs-none { display: block; margin: 0 auto 6px; }
+.cas.full .cs-data.none .cs-acts { flex-direction: column; }
+.cas.full .cs-tools { grid-area: tools; display: flex !important; align-items: center; justify-content: safe center; gap: 1px; padding: 5px 10px; overflow-x: auto; scrollbar-width: none; border-top: 1px solid var(--fig-rule); }
+.cs-tools i { flex: none; width: 1px; height: 26px; margin: 0 5px; background: var(--fig-rule); }
+.cs-tools .fig-tool { min-width: 76px; }
+.cs-tools .fig-tool svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---- what stands beside the table: Grapher or Statistics */
+.cs-put { flex: none; display: flex; align-items: center; gap: 14px; align-self: stretch; padding: 0 8px; background: var(--fig-paper); }
+.cs-put:empty { display: none; }
+.cs-put label { display: flex; align-items: center; gap: 7px; color: var(--ink-2); font-size: 13.5px; white-space: nowrap; cursor: pointer; }
+.cas .cs-put input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent-fill); }
+.cs-modes { flex: none; display: flex; gap: 2px; margin: 3px 8px; padding: 2px; border-radius: var(--r-ctl); background: var(--fig-field); }
+.cs-modes[hidden] { display: none; }
+.cs-line:has(.cs-modes:not([hidden])) { background: var(--fig-paper); }
+.cs-modes button { height: 32px; padding: 0 14px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--ink-2); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.cs-modes button[aria-pressed='true'] { background: var(--fig-paper); color: var(--ink); box-shadow: 0 1px 3px var(--shadow); }
+.cs-graph { grid-area: graph; position: relative; min-width: 0; min-height: 0; }
+.cs-graph[hidden] { display: none; }
+/* the grapher takes the window, the table the columns that are in use */
+.cas-modal .cas.full .cas-sheet.graphs { grid-template: 'line line' auto 'from from' auto 'graph cells' minmax(0, 1fr) 'graph tools' auto / minmax(0, 1fr) clamp(300px, calc(60px + var(--cs-n, 3) * 100px), 40%); }
+.cas.full .graphs .cs-data { display: none !important; }
+.cas-modal .cas.full .cas-sheet.graphs .cs-grid { width: max(100%, calc(44px + var(--cs-n, 3) * 92px)); }
+.cas.full .graphs :is(.cs-cells, .cs-tools) { border-left: 1px solid var(--fig-rule); }
+.cas.full .graphs .cs-tools { padding: 5px 4px; }
+.cas.full .graphs .cs-tools { display: grid !important; grid-template-columns: repeat(4, 1fr); }
+.graphs .cs-tools :is(i, [data-tool='undo'], [data-tool='redo']) { display: none; }
+.graphs .cs-tools .fig-tool { min-width: 0; }
+
+@media (min-width: 761px) {
+  /* Desq AI's mark floats in the corner */
+  html:root.on-ai .cas.full .cas-say { padding-right: 90px; }
+}
+@media (max-width: 760px) {
+  .cas-modal { padding: 0 !important; }
+  .cas-modal > .cas.full, .cas-ghost { inset: 0; border-radius: 0; }
+  .cas.full .cas-top { flex-wrap: wrap; padding: 8px 10px; }
+  .cas.full .cas-tabs button { padding: 0 10px; font-size: 14px; }
+  .cas.full .cas-end { margin-left: auto; }
+  .cas.full .cas-end .btn { padding: 0 10px; }
+  .cas-size span { display: none; }
+  .cas-modal .cas.full .cas-sheet { grid-template: 'line' auto 'from' auto 'cells' minmax(120px, 1fr) 'data' minmax(0, auto) 'tools' auto / minmax(0, 1fr); }
+  .cas.full .cs-data { max-height: 42dvh; border-left: 0; border-top: 1px solid var(--fig-rule); }
+  .cas.full .cs-tools { justify-content: flex-start; }
+  .cas.full .cas-rows { padding-inline: 8px; }
+  .cas.full .cas-keys { width: 100%; margin: 0; border-radius: 0; box-shadow: none; border-top: 1px solid var(--fig-rule); padding-bottom: max(5px, env(safe-area-inset-bottom)); }
+  .cas.full .cas-say { min-height: 0; }
+  .cas-modal .cas.full .cas-sheet .cs-grid { width: 1044px; }
+}
+@media (hover: none) { .cas.full .cs-grid :is(td, tbody th) { height: 36px; } .cas .cs-line input { font-size: 16px; } }
+/* the table on its way to its other side (turn() in public/sheetui.js) */
+.cas-sheet.moves :is(.cs-cells, .cs-tools) { position: relative; z-index: 3; background: var(--fig-paper); }

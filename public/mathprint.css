@@ -1,0 +1,70 @@
+/* The open formula drawn as the finished one: MathJax's letters (Desq TeX), sizes and places over MathQuill's own look, so
+   that nothing moves when a formula opens or closes. The numbers are TeX's (The TeXbook, appendix G) in em of the font;
+   what the style sheet can't know (which words carry their limits under them) comes from mathprint.js. */
+:is(.math-editor-equation-field, .dq-stay).mq-math-mode, .dq-print.mq-math-mode { font-family: 'Desq TeX', Symbola, 'Times New Roman', serif; }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode :is(var, .mq-operator-name, .mq-nonSymbola) { font-family: 'Desq TeX', Symbola, 'Times New Roman', serif; }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode var.mq-f { margin: 0 0.2em 0 0; }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode > .mq-root-block { padding: 2px 0; }
+/* what leaves this block is cut: 3px more on both sides, so that the caret shows before the first sign too */
+.math-editor-equation-field.mq-math-mode > .mq-root-block { width: calc(100% + 6px); padding: 2px 3px; margin: 0 -3px; }
+/* the caret leaves the line as it is, or a fraction moves when it steps in */
+:is(.math-editor-equation-field, .dq-print).mq-math-mode .mq-cursor { height: 0.9em; line-height: 0.9; overflow: hidden; vertical-align: -0.2em; }
+
+/* spaces: 5/18 em round a relation, 4/18 round + and −, 3/18 after a word like sin; none of the first two in an index */
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-binary-operator { padding: 0 0.2222em; }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-binary-operator.dq-rel { padding: 0 0.2778em; }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .dq-colon { padding-left: 0.2778em; }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .dq-colon + .mq-binary-operator.dq-rel { padding-left: 0; margin-left: -0.02em; }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode :is(.mq-supsub, .mq-from, .mq-to) :is(.mq-binary-operator, .dq-colon) { padding: 0; }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode var.mq-operator-name.mq-first { padding-left: 0.1667em; }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode :is(var.mq-operator-name.mq-last, .mq-supsub.mq-after-operator-name) { padding-right: 0.1667em; }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-supsub.mq-non-leaf.mq-after-operator-name { padding-right: 0.306em; }
+
+/* powers and indices */
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-supsub { font-size: 70.7%; line-height: 0.93; vertical-align: -0.53em; padding-right: 0.07em; }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-supsub .mq-supsub { font-size: 80%; }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-supsub > .mq-sub { float: none; }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-supsub > span:not([class]) { display: none !important; }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-supsub.dq-sub { vertical-align: -0.33em; }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-supsub.mq-sup-only { vertical-align: var(--dq-up, 0.584em); }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-supsub.mq-sup-only > .mq-sup { vertical-align: baseline; margin: 0 !important; }
+
+/* a limit under its word (lim, max …): --dq-w is the word's width, --dq-s the limit's */
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .dq-word { margin-left: max(0px, (var(--dq-s) - var(--dq-w)) / 2); }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-supsub.dq-under { width: calc(max(var(--dq-w), var(--dq-s)) + 0.236em); margin-left: calc(-1 * max(var(--dq-w), (var(--dq-w) + var(--dq-s)) / 2)); vertical-align: -0.9em; text-align: center; padding-right: 0.236em; }
+
+/* fractions: full size, half as much again inside another one */
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-fraction { font-size: 100%; vertical-align: -0.686em; padding: 0 0.12em; }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-fraction .mq-fraction { font-size: 70.7%; vertical-align: -0.49em; }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-supsub .mq-fraction { font-size: 80%; vertical-align: -0.49em; }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-fraction > span:not([class]) { display: none !important; }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-numerator { padding: 0 0.06em 0.17em; }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-denominator { float: none; padding: 0.12em 0.06em 0; }
+/* an index over the line, or a power under it, does not push the line away */
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-numerator .mq-supsub.dq-sub { margin-bottom: -0.35em; }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-denominator .mq-supsub.mq-sup-only { margin-top: -0.35em; }
+
+/* roots */
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-sqrt-stem { margin-right: 0; padding: 0; margin-top: 0; line-height: 0.9; }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-sqrt-prefix { top: 0.18em; }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-nthroot { font-size: 50%; vertical-align: 0.5em; margin: 0 -1.1em 0 0.46em; }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-overarrow { padding: 0 0.19em; }
+
+/* brackets come in TeX's sizes (mathprint.js: --dq-h high, --dq-b wide) and stand on the middle of the line of a fraction */
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-paren { padding: 0; width: var(--dq-b, auto); text-align: center; line-height: 1; vertical-align: baseline; transform: scale(var(--dq-x, 1), var(--dq-h, 1)) !important; transform-origin: 50% 0.494em; }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-paren + span { margin-top: 0; margin-bottom: 0; }
+
+/* ∫, Σ and Π: the shapes of the finished picture (Latin Modern, as MathJax draws them) */
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .dq-sign { display: inline-block; font-size: 100%; text-indent: -9em; overflow: hidden; transform: none; background: currentColor; -webkit-mask: var(--dq-sign) 0 0 / 100% 100% no-repeat; mask: var(--dq-sign) 0 0 / 100% 100% no-repeat; }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-int > .dq-sign { width: 0.96em; height: 2.32em; margin-right: -0.386em; vertical-align: -0.9em; --dq-sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 960 2320'%3E%3Cpath transform='matrix(1 0 0 -1 0 1420)' d='M943 1268c0 -35 -25 -50 -49 -50c-23 0 -48 16 -48 49c0 25 17 47 50 49c-4 4 -29 23 -60 23c-39 0 -73 -129 -85 -178c-34 -129 -71 -329 -108 -542c-54 -321 -119 -640 -196 -956c-71 -290 -128 -524 -280 -524c-61 0 -111 42 -111 93c0 35 25 50 49 50 c23 0 48 -16 48 -49c0 -25 -17 -47 -49 -49c0 0 25 -23 61 -23c81 0 127 188 145 261c33 139 62 306 88 459c110 654 246 1156 249 1167c55 204 111 313 187 313c55 0 109 -39 109 -93Z'/%3E%3C/svg%3E"); }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-int > .mq-supsub { font-size: 70.7%; vertical-align: -1.27em; padding-right: 0.378em; }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-int > .mq-supsub > .mq-sup { margin: 0 0 1.88em 0.677em; }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-int > .mq-supsub > .mq-sup > .mq-sup-inner { vertical-align: baseline; }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-int > .mq-supsub > .mq-sub { margin-left: 0; }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-large-operator { padding: 0 0.1667em 0 0; vertical-align: -1.089em; }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-large-operator > .dq-sign { display: block; width: 1.444em; height: 1.4em; margin: 0 auto; }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-large-operator > .dq-sum { --dq-sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1444 1400'%3E%3Cpath transform='matrix(1 0 0 -1 0 950)' d='M1387 -130l-121 -320h-1182c-18 0 -27 0 -27 11c0 0 0 6 10 18l518 607l-529 724c0 11 0 30 1 33c3 6 4 7 27 7h1182l121 -281h-25c-34 81 -102 126 -127 142c-79 50 -166 67 -220 75c-9 2 -100 16 -234 16h-548l466 -637c7 -10 7 -15 7 -15c0 -5 -2 -8 -9 -16l-509 -597 h603c192 0 290 26 311 31c115 30 221 98 260 202h25Z'/%3E%3C/svg%3E"); }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-large-operator > .dq-prod { width: 1.278em; --dq-sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1278 1400'%3E%3Cpath transform='matrix(1 0 0 -1 0 950)' d='M1221 -450h-481v54c132 0 164 45 164 110v1182h-531v-1182c0 -64 31 -110 164 -110v-54h-481v54c132 0 164 45 164 110v1072c0 64 -31 110 -164 110v54h1165v-54c-132 0 -164 -45 -164 -110v-1072c0 -64 31 -110 164 -110v-54Z'/%3E%3C/svg%3E"); }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-large-operator .mq-from, :is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-large-operator .mq-to { font-size: 70.7%; line-height: 0.93; }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-large-operator .mq-to { padding-bottom: 0.1em; }
+:is(.math-editor-equation-field, .dq-stay, .dq-print).mq-math-mode .mq-large-operator .mq-from { float: none; padding-top: 0.12em; }

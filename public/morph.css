@@ -1,0 +1,112 @@
+/* Pages that open out of what was pressed (loaded last; public/morph.js): a card grows into its lobby, a row into its
+   topic or set, and back. The top bar, the sidebar and the phone's bar stay. Only transform and opacity move, and a thing
+   lands once. */
+
+/* ------------------------------------------------------------ no underlines, nothing selectable but writing */
+html.dq-morph a, html.dq-morph a:focus, html.dq-morph .linklike { text-decoration: none !important; }
+@media (hover: hover) {
+  html.dq-morph a:hover, html.dq-morph .linklike:hover, html.dq-morph button:hover, html.dq-morph summary:hover { text-decoration: none !important; }
+  html.dq-morph :is(.note, .lobby-intro, .prose, .set-row, .muted, p, li) > a:not(.btn):hover { color: var(--ink); }
+}
+html.dq-morph :is(.editor-host, [contenteditable]:not([contenteditable='false']), input, textarea, select, pre, code, .dq-source, .selectable)::selection, html.dq-morph :is(.editor-host, [contenteditable]:not([contenteditable='false']), input, textarea, select, pre, code, .dq-source, .selectable) ::selection { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+
+/* the parts that stay still while a page moves */
+html.dq-morph .top { view-transition-name: dq-top; }
+html.dq-morph .sidebar { view-transition-name: dq-side; }
+html.dq-morph .tabbar { view-transition-name: dq-bar; }
+
+/* The page has a layer of its own, so its letters are smoothed one way always. Without it the browser smooths them with
+   colour, but not during a move, and they changed their look when a move ended. */
+@media (min-width: 901px) and (max-resolution: 1.49dppx) {
+  html.dq-morph body { will-change: transform; }
+}
+
+/* ------------------------------------------------------------ pages open out of what was pressed */
+@keyframes dq-vt-out { to { opacity: 0; } }
+@keyframes dq-vt-in { from { opacity: 0; } }
+
+/* The first page may land in parts; from then on a page comes whole and at once (land in morph.js). Rows, cards and bars that
+   came in one by one kept the page moving for most of a second at every step through the site. */
+html.dq-went :is(.home > #home-body > :not(.meover), .view > *, .hero > :not(.band-art), .hello > :not(.band-art), .plan > *, .qgrid > *, .stats > *, .goal, .tgoal, .lobby-grid > .asec, .asec-h, .lcards > *, .arow, .ltopic, .lvgrid > *, .lit-in > *, .lit-glass, .you, .bar > i, .bar i, .sbar i) { animation: none !important; }
+
+@supports (view-transition-name: none) {
+  /* the browser carries these pages across as pictures: their own landing would be a second move, and what came in one by
+     one was still on its way when the move was over */
+  html.dq-morph:not(.dq-still) :is(#lobbies-view, #lobby-view, #set-view, #review-view, #way-view, #progress-view, #exams-view, #academy-body, #connect-view, #settings-view, #about-view) > *,
+  html.dq-morph:not(.dq-still) :is(#lobby-view, #lobbies-view, #set-view) :is(.aband, .lobby-card, .asec, .lit-art *, .you, .lit-glass, .ltopic, .lvgrid > *, .lcards > *, .asec-h, .area-jump, .bar i, .sbar i) { animation: none !important; }
+  html.dq-morph .main { view-transition-name: dq-canvas; }
+  /* a card in a section the browser skips (content-visibility in lit.css) cannot travel, so its section is drawn while it
+     does (morph.js). Only that one: with all of them drawn, every move had each card of every lobby styled again */
+  #lobbies-view[data-mode='cards'] .asec.travels { content-visibility: visible; contain: layout paint style; }
+  /* the results column of a task leaves with the page */
+  ::view-transition-group(*) { animation-duration: 0.5s; animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1); }
+  /* the page behind the panel: the old text leaves first and the new one comes after it, so two texts never lie over
+     each other. The page's own ground stays under both */
+  ::view-transition-group(dq-canvas) { background: var(--bg); border-radius: var(--vt-page-r, 0); }
+  ::view-transition-old(dq-canvas) { animation: dq-vt-out 0.09s linear both; }
+  ::view-transition-new(dq-canvas) { animation: dq-vt-in 0.2s cubic-bezier(0.2, 0.6, 0.4, 1) 0.07s both; }
+  ::view-transition-old(root), ::view-transition-new(root), ::view-transition-old(dq-top), ::view-transition-new(dq-top), ::view-transition-old(dq-side), ::view-transition-new(dq-side), ::view-transition-old(dq-bar), ::view-transition-new(dq-bar) { animation: none; }
+  ::view-transition-old(dq-top), ::view-transition-old(dq-side), ::view-transition-old(dq-bar) { display: none; }
+  /* the shared element: the card, row or head travels and takes its new size (the curve is EASE in morph.js) */
+  ::view-transition-group(dq-hero) { animation-duration: 0.46s; animation-timing-function: cubic-bezier(0.35, 0.05, 0.1, 1); z-index: 2; overflow: clip; border-radius: var(--vt-r, 27px); background: var(--vt-fill, transparent); }
+  ::view-transition-old(dq-hero), ::view-transition-new(dq-hero) { width: 100%; height: 100%; object-fit: none; object-position: left top; }
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}
+
+/* The travelling panel's light must not change colour or jump when the page takes over: it is the panel's real shadow,
+   worn by an empty box of the same size (.dq-lamp, morph.js) with two pictures of its own. */
+.main > .dq-lamp { position: absolute; z-index: 0; display: block; margin: 0; pointer-events: none; animation: none !important; transition: none !important; }
+@supports (view-transition-name: none) {
+  .main > .dq-lamp { view-transition-name: dq-light; }
+  html.dq-vt::view-transition-group(dq-hero) { overflow: visible; background: none; box-shadow: none; border-radius: 0; }
+  html.dq-vt::view-transition-image-pair(dq-hero) { overflow: clip; border-radius: var(--vt-r, 27px); background: var(--vt-fill, transparent); }
+  html.dq-vt::view-transition-old(dq-hero), html.dq-vt::view-transition-new(dq-hero) { mix-blend-mode: normal; }
+  /* the new face comes in over the old one, which stays whole under it until it is covered: with both half gone the panel
+     dipped into its bare colour on the way */
+  html.dq-vt::view-transition-old(dq-hero) { animation: dq-vt-out 0.01s linear 0.13s both; }
+  html.dq-vt::view-transition-new(dq-hero) { animation: dq-vt-in 0.1s linear 0.03s both; }
+  /* a row has no colour of its own (dq-vt-bare): it lies on its panel's, and the new face comes at once */
+  html.dq-vt-bare::view-transition-new(dq-hero) { animation: dq-vt-in 0.11s linear both; }
+  /* and back into a row: the page's head thins out over it while it shrinks */
+  html.dq-vt-bare-to::view-transition-old(dq-hero) { animation: dq-vt-out 0.24s cubic-bezier(0.4, 0, 0.6, 1) both; }
+  html.dq-vt-bare-to::view-transition-new(dq-hero) { animation: dq-vt-in 0.2s linear 0.1s both; }
+  ::view-transition-group(dq-light) { animation-duration: 0.46s; animation-timing-function: cubic-bezier(0.35, 0.05, 0.1, 1); z-index: 1; }
+  ::view-transition-old(dq-light), ::view-transition-new(dq-light) { width: 100%; height: 100%; object-fit: fill; animation-duration: 0.4s; animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1); animation-fill-mode: both; }
+  ::view-transition-old(dq-light) { animation-name: dq-vt-out; }
+  ::view-transition-new(dq-light) { animation-name: dq-vt-in; }
+
+  /* what floats over the page stays over it, still: without a picture of its own it vanished under the page's and came
+     back at the end */
+  html.dq-vt .tutor .tu-line { view-transition-name: dq-tutor; }
+  html.dq-vt .tutor.open .tu-panel { view-transition-name: dq-tutor-chat; }
+  html.dq-vt .tutor.second .tu-line { view-transition-name: dq-tutor-2; }
+  html.dq-vt .tutor.second.open .tu-panel { view-transition-name: dq-tutor-chat-2; }
+  html.dq-vt .task-pin:not(.hidden) { view-transition-name: dq-pin; }
+  html.dq-vt .lens:not(.hidden) { view-transition-name: dq-lens; }
+  html.dq-vt .plain-calc:not([hidden]) { view-transition-name: dq-calc; }
+  html.dq-vt .toast:not(.hidden) { view-transition-name: dq-toast; }
+  ::view-transition-group(dq-tutor), ::view-transition-group(dq-tutor-chat), ::view-transition-group(dq-tutor-2), ::view-transition-group(dq-tutor-chat-2), ::view-transition-group(dq-pin), ::view-transition-group(dq-lens), ::view-transition-group(dq-calc), ::view-transition-group(dq-toast) { z-index: 4; }
+  ::view-transition-group(dq-tutor), ::view-transition-group(dq-tutor-chat), ::view-transition-group(dq-tutor-2), ::view-transition-group(dq-tutor-chat-2) { z-index: 5; } /* over the task window, as on the page */
+  ::view-transition-new(dq-tutor), ::view-transition-new(dq-tutor-chat), ::view-transition-new(dq-tutor-2), ::view-transition-new(dq-tutor-chat-2), ::view-transition-new(dq-pin), ::view-transition-new(dq-lens), ::view-transition-new(dq-calc) { animation: none; }
+  ::view-transition-old(dq-tutor), ::view-transition-old(dq-tutor-chat), ::view-transition-old(dq-tutor-2), ::view-transition-old(dq-tutor-chat-2), ::view-transition-old(dq-pin), ::view-transition-old(dq-lens), ::view-transition-old(dq-calc) { display: none; }
+}
+/* the panel and its light belong to the page: cut at its edge and round corners, as a tall panel is on the page itself.
+   Without this the panel hung over the page's lower edge until the move was over */
+@supports (view-transition-group: contain) {
+  html.dq-morph .main { view-transition-group: contain; }
+  ::view-transition-group-children(dq-canvas) { overflow: clip; border-radius: var(--vt-page-r, 0); }
+}
+/* the size as a scale (morph.js glide): the panel and its pictures scale from their top left corner; the light and
+   the corners are set by glide's own steps, so the radius in dq-vt-light stays out of it */
+html.dq-vt-scale::view-transition-group(dq-hero), html.dq-vt-scale::view-transition-group(dq-light), html.dq-vt-scale::view-transition-old(dq-hero), html.dq-vt-scale::view-transition-new(dq-hero) { transform-origin: 0 0; }
+/* no panel to grow into yet (morph.js dq-vt-lone): the card's picture and colour leave with the old page */
+html.dq-vt-lone::view-transition-old(dq-hero), html.dq-vt-lone::view-transition-old(dq-light), html.dq-vt-lone::view-transition-image-pair(dq-hero) { animation: dq-vt-out 0.22s cubic-bezier(0.3, 0, 0.2, 1) both; }
+
+/* From one space to another (turn in morph.js) the whole window is one picture that turns into the next. */
+@supports (view-transition-name: none) {
+  html.dq-morph.dq-turn :is(.main, .top, .sidebar, .tabbar) { view-transition-name: none; }
+  html.dq-turn::view-transition-old(root), html.dq-turn::view-transition-new(root) { animation: dq-vt-out 0.26s cubic-bezier(0.4, 0, 0.4, 1) both; }
+  html.dq-turn::view-transition-new(root) { animation-name: dq-vt-in; }
+}

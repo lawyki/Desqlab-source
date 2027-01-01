@@ -1,0 +1,122 @@
+/* A table that is written in (tablegrid.js), set as LaTeX sets it: rows 1.435 em apart with the baseline 1.024 em down, half an
+   em on each side of a cell. What is only for the hand floats outside the table and takes no room. */
+/* contain: its bottom edge is its baseline, so that tablegrid.js can say how deep it stands */
+.editor-host .math-editor.dq-table { display: inline-flex !important; contain: layout; padding: 0 7px !important; }
+.dq-grid { position: relative; display: inline-block; vertical-align: middle; line-height: 1; color: var(--ink); user-select: none; -webkit-user-select: none; }
+/* it is a [contenteditable] of its own, and those are as tall as an answer (style.css) */
+.editor-host .dq-grid.dq-grid { min-height: 0 !important; font-size: 1.1em !important; line-height: 1 !important; }
+.dq-grid:focus { outline: none; }
+.dq-grid-body { position: relative; display: inline-grid; vertical-align: top; }
+.dq-cell { align-self: start; height: 0; padding: 0 0.5em; min-width: 1.5em; box-sizing: border-box; z-index: 1; pointer-events: none; }
+.dq-base { display: inline-block; width: 0; height: 0; }
+.dq-cell > .dq-print { pointer-events: auto; }
+.dq-cell.to-l { text-align: left; } .dq-cell.to-c { text-align: center; } .dq-cell.to-r { text-align: right; }
+.dq-cell .dq-print.mq-math-mode { display: inline-block; padding: 0; border: 0 !important; outline: 0 !important; box-shadow: none !important; font-size: 1em; background: none !important; cursor: text; }
+.dq-cell .dq-print.mq-math-mode > .mq-root-block { overflow: visible; min-width: 0.4em; padding: 0.15em 0 0; background: none !important; vertical-align: baseline; }
+/* inside a table LaTeX sets fractions small */
+.dq-cell .dq-print.mq-math-mode .mq-fraction { font-size: 70.7%; vertical-align: -0.49em; }
+.dq-cell .dq-print.mq-math-mode .mq-numerator { padding-bottom: 0.1em; }
+.dq-cell .dq-print.mq-math-mode .mq-denominator { padding-top: 0.05em; }
+/* and its large signs: half as tall, with their limits beside them */
+.dq-cell .dq-print.mq-math-mode .mq-int > .dq-sign { width: 0.6em; height: 1.16em; margin-right: -0.2em; vertical-align: -0.33em; }
+.dq-cell .dq-print.mq-math-mode .mq-int > .mq-supsub { vertical-align: -0.5em; }
+.dq-cell .dq-print.mq-math-mode .mq-int > .mq-supsub > .mq-sup { margin: 0 0 0.35em 0.3em; }
+.dq-cell .dq-print.mq-math-mode .mq-large-operator { display: inline-grid; grid-template: 'sign to' 1fr 'sign from' 1fr / auto auto; justify-items: start; vertical-align: -0.11em; }
+.dq-cell .dq-print.mq-math-mode .mq-large-operator > .dq-sign { grid-area: sign; align-self: center; width: 1.03em; height: 1em; }
+.dq-cell .dq-print.mq-math-mode .mq-large-operator > .dq-prod { width: 0.913em; }
+.dq-cell .dq-print.mq-math-mode .mq-large-operator > .mq-to { grid-area: to; }
+.dq-cell .dq-print.mq-math-mode .mq-large-operator > .mq-from { grid-area: from; }
+.dq-cell .mq-cursor { border-left: 2px solid var(--ink) !important; margin-left: -1px !important; margin-right: -1px; visibility: visible !important; animation: dq-breathe 1.2s ease-in-out infinite; }
+/* the cell with the caret, and a cell that is still empty: only as much colour as it takes to find them */
+.dq-lines { position: relative; }
+.dq-lines::before { content: ''; position: absolute; inset: 0.16em 0.14em; border-radius: var(--r-xs); background: transparent; transition: background var(--dur-1) var(--ease); }
+.dq-lines:has(+ .dq-cell.dq-blank)::before { background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.dq-cell .dq-print.mq-math-mode .mq-hasCursor.mq-empty, .dq-cell .dq-print.mq-math-mode .mq-root-block.mq-empty { background: none !important; }
+.dq-lines:has(+ .dq-cell .mq-focused)::before { background: var(--accent-soft); }
+
+.dq-edge { position: absolute; z-index: 2; touch-action: none; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.dq-edge.v { top: 0; bottom: 0; right: -5px; width: 10px; }
+.dq-edge.v.first { left: -5px; right: auto; }
+.dq-edge.h { left: 0; right: 0; bottom: -5px; height: 10px; }
+.dq-edge.h.first { top: -5px; bottom: auto; }
+.dq-edge i { position: absolute; background: transparent; border-radius: 1px; }
+.dq-edge.v i { left: 4.5px; top: 0; bottom: 0; width: 1px; }
+.dq-edge.h i { top: 4.5px; left: 0; right: 0; height: 1px; }
+.dq-edge.on i { background: color-mix(in srgb, currentColor 62%, transparent); }
+.dq-edge { color: var(--ink); }
+/* a finger writes in the cells until the handles are out, then it draws lines */
+@media (pointer: coarse) { .dq-grid:not(.dq-show) .dq-edge { pointer-events: none; } .dq-edge.v::after { content: ''; position: absolute; inset: 0 -7px; } .dq-edge.h::after { content: ''; position: absolute; inset: -7px 0; } }
+@media (hover: hover) { .dq-edge:hover i { background: var(--accent); } }
+
+/* for the hand */
+.dq-rail-top, .dq-rail-left { position: relative; }
+.dq-tick, .dq-align, .dq-more, .dq-grid-foot { opacity: 0; transition: opacity var(--dur-1) var(--ease); }
+.dq-grid.dq-alt .dq-tick, .dq-grid.dq-alt .dq-grid-foot, .dq-grid.dq-show .dq-tick, .dq-grid.dq-show .dq-align, .dq-grid.dq-show .dq-more, .dq-grid.dq-show .dq-grid-foot { opacity: 1; }
+@media (hover: hover) { .dq-grid:hover .dq-tick, .dq-grid:hover .dq-align, .dq-grid:hover .dq-more { opacity: 1; } .dq-grid:hover .dq-grid-foot { opacity: 1; transition-delay: 600ms; } }
+/* the pointer keeps the table while it goes to them */
+.dq-grid-body { isolation: isolate; }
+.dq-grid-body::before { content: ''; position: absolute; z-index: -1; inset: -22px; border-radius: var(--r-ctl); background: var(--panel); opacity: 0; transition: opacity var(--dur-1) var(--ease); }
+/* a document's page is light in the dark theme too (assembly.css) */
+body.doc-open #answer-host .dq-grid { --panel: var(--paper); --ink: var(--paper-ink); --ink-2: #3c3e45; --muted: #6b6d75; --line-strong: #c4c4be; --hover: rgba(0, 0, 0, 0.05); --accent: #a97a00; --accent-text: var(--paper-ink); --accent-soft: color-mix(in srgb, var(--asm-amber) 38%, transparent); --sh-1: 0 1px 4px rgba(0, 0, 0, 0.16); --sh-2: 0 4px 16px rgba(0, 0, 0, 0.14); }
+.dq-grid.dq-show .dq-grid-body::before { opacity: 0.94; }
+@media (hover: hover) { .dq-grid:hover .dq-grid-body::before { opacity: 0.94; } }
+.dq-tick { position: absolute; z-index: 3; display: grid; place-items: center; width: 16px; height: 16px; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.dq-rail-top .dq-tick { right: -8px; top: -19px; }
+.dq-rail-top .dq-tick.first { left: -8px; right: auto; }
+.dq-rail-left .dq-tick { left: -19px; bottom: -8px; }
+.dq-rail-left .dq-tick.first { top: -8px; bottom: auto; }
+.dq-tick b { width: 4px; height: 4px; border-radius: 50%; background: var(--line-strong); transition: scale var(--dur-1) var(--ease); }
+.dq-tick.part b { background: var(--panel); box-shadow: inset 0 0 0 1.5px var(--ink-2); scale: 1.6; }
+.dq-tick.whole b { background: var(--ink-2); scale: 1.4; }
+@media (hover: hover) { .dq-tick:hover b { background: var(--accent); box-shadow: none; scale: 2; } }
+.dq-align { position: absolute; left: 50%; top: -19px; translate: -50% 0; width: 18px; height: 16px; padding: 0; border: 0; border-radius: var(--r-xs); background: transparent; color: var(--muted); cursor: pointer; }
+.dq-align i { display: block; position: relative; width: 10px; height: 7px; margin: 0 auto; border-top: 1.5px solid; }
+.dq-align i::after { content: ''; position: absolute; top: 3px; width: 6px; border-top: 1.5px solid; }
+.dq-align i.l::after { left: 0; } .dq-align i.c::after { left: 2px; } .dq-align i.r::after { right: 0; }
+.dq-more { position: absolute; z-index: 3; display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: var(--r-pill); background: var(--panel); box-shadow: var(--sh-1); color: var(--ink-2); font: 500 14px/1 var(--font); cursor: pointer; }
+.dq-more.row { left: 50%; bottom: -21px; margin-left: -9px; }
+.dq-more.column { top: 50%; right: -21px; margin-top: -9px; }
+@media (hover: hover) { .dq-more:hover { background: var(--accent-soft); color: var(--accent-text); } .dq-align:hover { color: var(--ink); } }
+.dq-grid-foot { position: absolute; z-index: 5; left: -4px; top: calc(100% + 20px); display: flex; align-items: center; gap: 12px; width: max-content; padding: 5px 6px 5px 12px; border-radius: var(--r-ctl); background: var(--panel); box-shadow: var(--sh-2); font: var(--fs-xs)/1.4 var(--font); color: var(--muted); }
+/* what can't be seen can't be pressed: a finger has no pointer that shows it first */
+.dq-grid:not(.dq-alt, .dq-show) .dq-tick, .dq-grid:not(.dq-alt, .dq-show) .dq-align, .dq-grid:not(.dq-alt, .dq-show) .dq-more, .dq-grid:not(.dq-alt, .dq-show) .dq-grid-foot { pointer-events: none; }
+@media (hover: hover) { .dq-grid.dq-grid:hover .dq-tick, .dq-grid.dq-grid:hover .dq-align, .dq-grid.dq-grid:hover .dq-more, .dq-grid.dq-grid:hover .dq-grid-foot { pointer-events: auto; } }
+.dq-grid-foot kbd { padding: 0 5px; border-radius: var(--r-xs); background: var(--hover); font: 11px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink-2); }
+.dq-grid-code { height: 22px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: var(--hover); color: var(--ink-2); font: inherit; font-weight: 600; cursor: pointer; }
+.dq-grid-code[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-text); }
+
+/* by touch: one button beside the table shows all of this, and again hides it */
+.dq-hands { display: none; }
+@media (hover: none) {
+  .dq-hands { position: absolute; z-index: 4; left: calc(100% + 6px); top: 50%; margin-top: -14px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-pill); background: var(--panel); box-shadow: var(--sh-1); color: var(--ink-2); cursor: pointer; }
+  .dq-hands::after { content: ''; position: absolute; inset: -8px; }
+  .dq-hands[aria-expanded='true'] { background: var(--accent-soft); color: var(--accent-text); }
+  .dq-hands svg { width: 16px; height: 16px; }
+  .dq-grid.dq-show .dq-hands { left: calc(100% + 26px); }
+  .dq-tick { width: 32px; height: 32px; }
+  .dq-tick b { width: 6px; height: 6px; }
+  .dq-rail-top .dq-tick { right: -16px; top: -33px; } .dq-rail-top .dq-tick.first { left: -16px; }
+  .dq-rail-left .dq-tick { left: -33px; bottom: -16px; } .dq-rail-left .dq-tick.first { top: -16px; }
+  .dq-align { top: -62px; width: 32px; height: 30px; }
+  .dq-align i { width: 14px; }
+  .dq-align i::after { width: 9px; }
+  .dq-align i.c::after { left: 2.5px; }
+  .dq-more { width: 26px; height: 26px; font-size: 17px; }
+  .dq-more::after { content: ''; position: absolute; inset: -7px; }
+  .dq-more.row { bottom: -31px; margin-left: -13px; } .dq-more.column { right: -24px; margin-top: -13px; }
+  .dq-grid-body::before { inset: -64px -34px -34px; }
+  .dq-grid-foot { top: calc(100% + 36px); padding: 4px; }
+  .dq-grid-foot span { display: none; }
+  .dq-grid-code { height: 36px; padding: 0 14px; }
+}
+/* a table wider than the page is moved sideways by itself, and its handles with it */
+.editor-host .math-editor.dq-table { max-width: 100%; }
+.dq-grid.dq-wide { max-width: 100%; min-width: 0; }
+.dq-grid.dq-wide .dq-scroll { margin: -64px 0 -40px -34px; padding: 64px 34px 40px; overflow: auto hidden; pointer-events: none; }
+.dq-grid.dq-wide .dq-grid-body { pointer-events: auto; }
+.dq-grid.dq-wide .dq-hands { left: auto; right: 0; top: calc(100% + 18px); }
+.dq-grid.dq-wide.dq-show .dq-hands { top: calc(100% + 54px); }
+/* a table that was just closed, until its picture is here (writing.js stayTable) */
+.dq-grid.dq-grid-stay { position: absolute; z-index: 1; left: 0; top: 0; pointer-events: none; }
+.dq-grid-stay * { pointer-events: none !important; }
+.dq-grid-stay .dq-lines::before { background: none !important; }

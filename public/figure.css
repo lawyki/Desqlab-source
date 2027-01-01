@@ -1,0 +1,397 @@
+/* Figures (public/figure.js) in task HTML, and the Figure editor (public/figureui.js). */
+
+/* a figure in a statement, an answer or an editor: a picture on its own line, white like paper in both themes */
+img[src*="/figure.svg?f="] { display: block; max-width: 100%; height: auto; margin: 6px 0; border-radius: 6px; background: #fff; box-shadow: 0 0 0 1px var(--line); }
+.editor-host img[src*="/figure.svg?f="] { cursor: pointer; }
+/* as wide while it is written as where it is shown (the editor package puts 5px round every picture) */
+.editor-host [contenteditable] img[src*="/figure.svg?f="] { padding: 0 !important; min-width: 0 !important; min-height: 0 !important; }
+/* a picture somebody added (picfile.js): its width is written on it */
+.dq-pic { max-width: 100%; height: auto; border-radius: 6px; background: #fff; }
+.editor-host [contenteditable] img.dq-pic { padding: 0 !important; min-width: 0 !important; min-height: 0 !important; }
+/* files that are pulled over an answer */
+.editor-host.dq-drop { box-shadow: 0 0 0 2px var(--accent-line); background: var(--accent-soft); }
+
+/* Things (graphs, figures, calculators) in an answer: 8px over and under each, wherever it stands (display.js, placing.js).
+   They share the line with the <br> or the mark that ends or begins it: a block would leave an empty line there. */
+.dq-own, :is(.dq-display, .dq-side) img:is([src*="/figure.svg?f="], [src*="&calc="], .dq-pic):where(:not(.dq-in)), .editor-host [contenteditable] img.dq-own, .editor-host [contenteditable] img.dq-own[src*="/math.svg"][src*="&calc="], .editor-host [contenteditable] :is(.dq-display, .dq-side) img[src*="/math.svg"][src*="&calc="]:where(:not(.dq-in)) { display: inline-block !important; vertical-align: top !important; }
+.dq-own:is([src*="/figure.svg?f="], .dq-pic), .dq-display img:is([src*="/figure.svg?f="], .dq-pic) { margin: 8px 0; }
+.dq-display:not(.dq-part):has(> img:is([src*="/figure.svg?f="], [src*="&calc="], .dq-pic):where(:not(.dq-in))) { margin: 0; }
+/* side by side: one height, the same room between them, in the middle */
+.dq-row { display: flex; justify-content: center; align-items: center; gap: 0; }
+.dq-row > img:is([src*="/figure.svg?f="], [src*="&calc="], .dq-pic) { flex: 0 1 auto; min-width: 0; }
+.dq-row > img ~ img[src*="/math.svg"] { margin-left: 16px; }
+.dq-row > img[src*="&calc="] { flex-shrink: 0; max-width: 50% !important; }
+.dq-row > img:is([src*="/figure.svg?f="], [src*="&calc="], .dq-pic) ~ img { margin: 8px 0 8px 16px; }
+.editor-host [contenteditable] .dq-display.dq-row > img[src*="/math.svg"][src*="&calc="] { margin-inline: 0; }
+.editor-host [contenteditable] .dq-display.dq-row > img ~ img[src*="/math.svg"][src*="&calc="] { margin-left: 16px; }
+/* at the right edge, the lines after it beside it (Tab once more). The answer around it is as tall as the figure. */
+.dq-side { float: right; clear: right; max-width: 50%; margin: 8px 0 8px 24px; }
+.dq-side img:is([src*="/figure.svg?f="], .dq-pic) { margin: 0; }
+/* at the left edge, the same */
+.dq-side.dq-display { float: left; clear: left; margin: 8px 24px 8px 0; text-align: left; }
+.dq-side.dq-side.dq-display:has(> img) { margin: 8px 24px 8px 0; }
+.dq-side.dq-display > img:is([src*="/figure.svg?f="], .dq-pic) { margin: 0; }
+/* (the class is set by display.js: `:has(> .dq-side)` made the browser ask every box of the page at each change) */
+.dq-sided { display: flow-root; }
+.dq-heading { clear: both; }
+@media screen and (max-width: 760px) {
+  .dq-side, .dq-side.dq-display, .dq-side.dq-side.dq-display:has(> img) { float: none; max-width: none; margin: 8px 0; text-align: center; }
+  .dq-row { flex-direction: column; }
+  .dq-row > img:is([src*="/figure.svg?f="], [src*="&calc="], .dq-pic) ~ img, .editor-host [contenteditable] .dq-display.dq-row > img ~ img[src*="/math.svg"][src*="&calc="] { margin-left: 0; }
+}
+
+/* the editor, over the page */
+.fig-modal { position: fixed; inset: 0; z-index: 400; display: grid; place-items: center; padding: 16px; background: var(--overlay); animation: fig-in 160ms var(--ease, ease) both; }
+.fig-modal.closing { animation: fig-out 150ms var(--ease, ease) both; }
+.fig-modal.home { animation: none; } /* it flies to its place in the answer (public/motion.js) */
+@keyframes fig-in { from { opacity: 0; } }
+@keyframes fig-out { to { opacity: 0; } }
+html.fig-open { overflow: hidden; }
+/* a message of the page stands under the buttons at the top, not on the tools of a builder */
+html.fig-open .toast { top: 70px; bottom: auto; height: fit-content; }
+
+/* the figure builder: the paper fills the window and the controls float over it, the same places and sizes as in the
+   graph builder (graph.css) */
+.fig-modal {
+  --fig-paper: #ffffff; --fig-line: #e6eaee; --fig-rule: #d9dfe5; --fig-lead: #0b5f9e;
+  --fig-glass: rgb(255 255 255 / 0.93); --fig-field: #f1f3f2; --fig-sh: 0 1px 2px rgb(30 45 60 / 0.08), 0 10px 30px -10px rgb(30 45 60 / 0.22);
+}
+:root[data-theme='dark'] .fig-modal {
+  --fig-paper: #16191d; --fig-line: #23282e; --fig-rule: #2d343b; --fig-lead: #7dbdf0;
+  --fig-glass: rgb(32 36 42 / 0.94); --fig-field: #2a2f35; --fig-sh: 0 1px 2px rgb(0 0 0 / 0.3), 0 12px 32px -10px rgb(0 0 0 / 0.6);
+}
+.fig-dialog { position: relative; transform-origin: 0 0; width: 100%; height: 100%; overflow: hidden; border-radius: var(--r-pop); background: var(--fig-paper); color: var(--ink); box-shadow: 0 30px 80px -20px var(--shadow); }
+.fig-dialog svg[viewBox='0 0 16 16'] { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.fig-dialog kbd { display: inline-block; min-width: 1.5em; padding: 1px 5px; border-radius: var(--r-sm); background: var(--fig-field); font: 11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink-2); text-align: center; }
+.fig-dialog input[hidden] { display: none; }
+.fig-dialog .muted { color: var(--muted); }
+.fig-dialog .small { font-size: 12.5px; }
+.fig-dialog h3 { margin: 0 0 8px; font-size: 15px; font-weight: 650; }
+
+/* top right: what closes the window. The task button (public/taskpin.js) stands beside the spacer. */
+.fig-head { position: absolute; z-index: 3; right: 14px; top: 14px; display: flex; align-items: center; gap: 6px; }
+.fig-head h2 { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.fig-head .btn { min-height: 38px; padding: 0 14px; font-size: 13.5px; font-weight: 600; }
+.fig-head .btn:not(.primary) { background: var(--fig-glass); box-shadow: var(--fig-sh); color: var(--ink-2); }
+.fi-lock { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--ink-2); cursor: pointer; }
+/* a button that says what it does */
+.fi-word { display: inline-flex; flex: none; align-items: center; gap: 6px; min-height: 34px; padding: 0 10px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--ink-2); font: inherit; font-size: 14px; white-space: nowrap; cursor: pointer; }
+:is(.fi-word, .fi-lock)[aria-pressed='true'], .fi-word[aria-expanded='true'] { background: var(--accent-soft); color: var(--accent-text); }
+
+/* two choices beside each other: the subject of the tools, the unit of angles */
+.fig-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--r-ctl); background: var(--track); }
+.fig-seg[hidden] { display: none; }
+.fig-seg button { flex: 1; min-width: 34px; height: 30px; padding: 0 10px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink-2); font: inherit; font-size: 14px; white-space: nowrap; cursor: pointer; }
+.fig-seg button[aria-pressed='true'] { background: var(--panel); color: var(--ink); font-weight: 600; box-shadow: 0 1px 3px var(--shadow); }
+
+/* top left: the subject, and the numbers of what is selected */
+.fig-side { position: absolute; z-index: 2; left: 14px; top: 14px; box-sizing: border-box; width: 306px; max-height: calc(100% - max(var(--fig-low, 160px) + 42px, var(--tp-h, 0px))); padding: 12px; overflow: auto; overscroll-behavior: contain; border-radius: var(--r-card); background: var(--fig-paper); box-shadow: var(--fig-sh); }
+.fig-top { display: flex; gap: 6px; }
+.fig-set { flex: 1; }
+.fig-insp:not(:empty) { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--fig-rule); }
+.fig-insp > p { margin: 0 0 8px; line-height: 1.4; }
+.fig-asks { display: flex; flex-wrap: wrap; gap: 2px; margin: 6px -4px -6px; }
+.fig-asks .fi-word { font-size: 13.5px; }
+
+/* below: every tool with its name, and over them what is selected. What is said stands over it all. */
+.fig-low { position: absolute; z-index: 2; left: 14px; right: 14px; bottom: 14px; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 10px; pointer-events: none; }
+.fig-low > :not(.fig-hint) { pointer-events: auto; }
+/* Desq AI's mark floats in the corner beside the dock */
+@media (min-width: 761px) { html:root.on-ai .fig-low { padding: 0 64px; } }
+.fig-tools { max-width: 100%; box-sizing: border-box; padding: 5px; border-radius: var(--r-card); background: var(--fig-paper); box-shadow: var(--fig-sh); }
+.fig-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 1px; }
+.fig-row + .fig-row { margin-top: 3px; padding-top: 3px; border-top: 1px solid var(--fig-rule); }
+.fig-row i { flex: none; width: 1px; height: 26px; margin: 0 5px; background: var(--fig-rule); }
+.fig-zoom, .fig-back { display: inline-flex; align-items: center; }
+.fig-bare { display: inline-grid; flex: none; place-items: center; width: 36px; height: 40px; padding: 0; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--ink-2); cursor: pointer; }
+.fig-bare:disabled { opacity: 0.4; cursor: default; }
+.fig-tool { position: relative; display: grid; flex: none; justify-items: center; align-content: center; gap: 5px; min-width: 56px; height: 48px; padding: 0 6px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--ink-2); font: inherit; font-size: 12px; line-height: 1; white-space: nowrap; cursor: pointer; }
+.fig-dialog .fig-tool svg { width: 19px; height: 19px; stroke-width: 1.3; }
+.fig-tool kbd { position: absolute; top: 3px; right: 4px; min-width: 0; padding: 0; background: none; font-size: 9.5px; line-height: 1.2; color: var(--muted); }
+.fig-tool[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-text); }
+.fig-tool[aria-expanded='true'] { color: var(--ink); background: var(--fig-field); }
+/* a tool that is another one while Ctrl is held (both builders): the two faces stand on a wheel that rolls upwards */
+.fig-two { overflow: hidden; }
+.fig-two > :not(kbd) { transition: opacity 0.2s var(--ease), transform 0.32s var(--ease); }
+.fig-two > .tn-2 { position: absolute; inset: 0; display: grid; justify-items: center; align-content: center; gap: 5px; opacity: 0; transform: perspective(160px) translateY(34px) rotateX(-75deg); }
+.ctrl .fig-two[aria-pressed='true'] > .tn-2 { opacity: 1; transform: none; }
+.ctrl .fig-two[aria-pressed='true'] > :not(.tn-2, kbd) { opacity: 0; transform: perspective(160px) translateY(-34px) rotateX(75deg); }
+@media (prefers-reduced-motion: reduce) { .fig-two > :not(kbd) { transition: none; } }
+/* a folded group: the arrow says that it opens upwards */
+.fig-dialog .fig-tool .fold { position: absolute; top: 5px; right: 5px; width: 11px; height: 11px; stroke-width: 1.8; color: var(--muted); }
+.fig-tool[aria-expanded='true'] .fold { rotate: 180deg; }
+
+/* what is selected: its name, its label, its look, what it can be */
+.fig-draw:not(:empty) { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 10px; margin-bottom: 3px; padding: 2px 8px 5px; border-bottom: 1px solid var(--fig-rule); font-size: 14px; }
+.fig-draw b { font-weight: 650; }
+.fig-draw .fig-words { width: 116px; height: 34px; padding: 0 9px; border: 0; border-radius: var(--r-ctl); background: var(--fig-field); color: var(--ink); font: inherit; font-size: 14px; }
+.fig-draw .fig-words.short { width: 58px; }
+.fig-vec { margin-left: -4px; }
+.fig-draw .fig-words::placeholder { color: var(--muted); opacity: 1; }
+.fig-draw .fig-words:focus-visible { outline: none; box-shadow: var(--ring); }
+.fig-look { display: flex; flex-wrap: wrap; align-items: center; gap: 1px; }
+.fig-look .fi-word { padding: 0 8px; }
+.fig-look .swatch { display: grid; place-items: center; width: 28px; height: 34px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; cursor: pointer; }
+.fig-look .swatch::before { content: ''; width: 16px; height: 16px; border-radius: 50%; corner-shape: round; background: var(--c); }
+:root[data-theme='dark'] .fig-look .swatch::before { background: var(--c-night); }
+.fig-look .swatch[aria-pressed='true'] { background: var(--accent-soft); }
+
+/* a tool drawn as the thing itself: thin lines at any size */
+.fig-dialog .fig-tool .fig-pic { width: 34px; height: 19px; }
+.fig-dialog .fig-pic :is(path, circle, ellipse, line, rect) { vector-effect: non-scaling-stroke; }
+.fig-tool .fig-pic :is([stroke-width='1.6'], [stroke-width='1.1']) { stroke-width: 1.2; }
+
+/* the eraser under the pointer */
+.fig-over .fig-rub { fill: none; stroke: var(--muted); vector-effect: non-scaling-stroke; pointer-events: none; }
+
+/* all parts, over the dock: a field and every tool as a tile */
+.fig-dialog .fig-parts { left: 50%; top: auto; bottom: calc(var(--fig-low, 160px) + 22px); width: min(760px, calc(100% - 28px)); max-height: min(560px, calc(100% - var(--fig-low, 160px) - 40px)); margin-left: calc(min(760px, 100% - 28px) / -2); padding: 0 14px 14px; overscroll-behavior: contain; }
+.fig-dialog .fig-seek { position: sticky; z-index: 1; top: 0; display: flex; align-items: center; box-sizing: border-box; height: 50px; margin: 0 -14px 6px; padding-right: 12px; border-bottom: 1px solid var(--fig-rule); background: var(--panel); }
+.fig-dialog .fig-find { flex: 1; min-width: 0; box-sizing: border-box; height: 100%; margin: 0; padding: 0 10px 0 18px; border: 0; border-radius: 0; outline: none; background: none; color: var(--ink); font: inherit; font-size: 16px; }
+.fig-find::-webkit-search-cancel-button { appearance: none; }
+.fig-find::placeholder { color: var(--muted); opacity: 1; }
+.fig-all h3 { margin: 12px 0 6px; font-size: 14px; }
+.fig-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 4px; }
+.fig-tiles[hidden], .fig-all section[hidden] { display: none; }
+.fig-tiles p { grid-column: 1 / -1; margin: 10px 0; font-size: 14px; }
+.fig-tile { display: grid; grid-template: 52px auto / minmax(0, 1fr); justify-items: center; align-items: center; gap: 4px; min-width: 0; padding: 6px 4px 7px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--ink-2); font: inherit; font-size: 13px; line-height: 1.2; text-align: center; cursor: pointer; }
+.fig-tile span { max-width: 100%; hyphens: auto; overflow-wrap: anywhere; }
+.fig-tile .fig-pic { width: 78px; height: 48px; }
+.fig-dialog .fig-tile svg[viewBox='0 0 16 16'] { width: 42px; height: 42px; stroke-width: 0.8; }
+.fig-tile:focus-visible { outline: none; box-shadow: inset var(--ring); }
+@media (hover: hover) { .fig-tile:hover { background: var(--hover); color: var(--ink); } }
+
+/* a figure to begin with, as small pictures */
+.fig-starters { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; max-width: 100%; }
+.fig-starters[hidden] { display: none; }
+.fs-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.fig-starters p { margin: 0 4px 0 0; font-size: 13px; color: var(--muted); }
+.fig-starters > .btn { box-shadow: var(--fig-sh); }
+.fig-starter { display: grid; grid-template-rows: 58px auto; justify-items: center; align-items: center; gap: 6px; width: 122px; padding: 8px 6px; border: 0; border-radius: var(--r-ctl); background: var(--fig-glass); box-shadow: var(--fig-sh); color: var(--ink-2); font: inherit; font-size: 12px; line-height: 1.2; cursor: pointer; }
+.fig-starter svg { width: 100px; height: 58px; }
+.fig-dialog .fs-more svg { width: 26px; height: 26px; stroke-width: 1.1; }
+/* rename and take away, at the corner of a template: under the pointer, and always where there is none */
+.fig-st { position: relative; }
+.fs-tools { position: absolute; top: 2px; right: 2px; display: flex; }
+.fs-small { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--r-sm); background: var(--fig-paper); color: var(--ink-2); cursor: pointer; }
+.fig-dialog .fs-small svg { width: 13px; height: 13px; }
+.fs-small:focus-visible { outline: none; box-shadow: inset var(--ring); }
+.fig-st.gone > .fig-starter { opacity: 0.55; }
+@media (hover: hover) {
+  .fs-tools { opacity: 0; transition: opacity 0.14s var(--ease); }
+  .fig-st:hover .fs-tools, .fs-tools:focus-within { opacity: 1; }
+  .fs-small:hover { background: var(--hover); color: var(--ink); }
+  .fig-st.gone > .fig-starter:hover { opacity: 1; }
+}
+@media (hover: none) {
+  .fs-small { width: 34px; height: 34px; background: none; }
+  .fig-st > .fig-starter { padding-top: 30px; }
+}
+/* all of them, and what was kept just now */
+.fig-temps .fig-seek h3 { flex: 1; margin: 0; padding-left: 20px; }
+:is(.fig-head, .fs-acts) button[hidden] { display: none; }
+.fig-temps .ft-all h3 { margin: 18px 0 2px; }
+.fig-temps .ft-all p { margin: 0 0 8px; }
+.ft-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; }
+.ft-grid .fig-starter { width: 100%; background: transparent; box-shadow: none; }
+.fig-keep svg { margin-right: 6px; }
+.fig-dialog .fig-saved { left: auto; right: 14px; top: 62px; width: 300px; }
+.fig-saved p { margin: 0 0 10px; font-size: 14px; line-height: 1.4; }
+.fs-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.fig-starter span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* what the grader reads, the keys: beside the panel */
+.fig-pop { position: absolute; pointer-events: none; z-index: 4; left: 334px; top: 14px; box-sizing: border-box; width: 340px; max-width: calc(100% - 28px); max-height: min(560px, calc(100% - 28px)); padding: 14px; overflow: auto; border-radius: var(--r-card); background: var(--panel); box-shadow: var(--sh-pop); visibility: hidden; opacity: 0; transform: translateY(-6px); transition: opacity 0.16s var(--ease), transform 0.16s var(--ease), visibility 0s 0.16s; }
+.fig-pop.on { visibility: visible; pointer-events: auto; opacity: 1; transform: none; transition-delay: 0s; }
+.fig-reads ol { margin: 0 0 12px; padding-left: 18px; font-size: 14px; line-height: 1.45; color: var(--ink-2); }
+.fig-reads li + li { margin-top: 4px; }
+.fig-exact { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 14px; color: var(--ink-2); cursor: pointer; }
+.fig-exact input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent-fill); }
+.fig-reads .fi-row { grid-template-columns: auto 1fr; }
+.fig-keys { width: 270px; }
+.fig-keys dl { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px 12px; margin: 0; font-size: 14px; }
+.fig-keys dt { display: flex; align-items: center; gap: 3px; color: var(--muted); }
+.fig-keys dd { margin: 0; color: var(--ink-2); }
+
+.fig-hint { width: fit-content; max-width: 460px; margin: 0; padding: 7px 13px; pointer-events: none; text-wrap: balance; text-align: center; border-radius: var(--r-ctl); background: var(--fig-paper); box-shadow: var(--fig-sh); color: var(--ink); font-size: 14px; line-height: 1.4; opacity: 0; transform: translateY(4px); transition: opacity 0.25s var(--ease), transform 0.25s var(--ease); }
+.fig-hint.on { opacity: 1; transform: none; }
+
+@media (hover: hover) {
+  .fig-tool:not([aria-pressed='true']):hover, :is(.fi-word, .fi-lock, .swatch):not([aria-pressed='true'], [aria-expanded='true']):hover, .fig-bare:not(:disabled):hover { background: var(--hover); color: var(--ink); }
+  .fig-starter:hover { background: var(--panel); color: var(--ink); }
+}
+:is(.fig-tool, .fig-starter, .fig-bare, .fig-look button, .fig-seg button, .fi-lock, .fi-word):focus-visible { outline: none; box-shadow: inset var(--ring); }
+
+.fig-stage { position: absolute; inset: 0; overflow: hidden; }
+.fig-canvas { position: absolute; inset: 0; overflow: hidden; outline: none; touch-action: none; user-select: none; -webkit-user-select: none; background-color: var(--fig-paper); background-image: linear-gradient(to right, var(--fig-line) 1px, transparent 1px), linear-gradient(to bottom, var(--fig-line) 1px, transparent 1px); }
+/* the page on the stage: its place and size come from the view (figureui.js); what is drawn past its edge still shows */
+.fig-canvas.on-light { --fig-paper: #ffffff; --fig-line: #e6eaee; --fig-lead: #0b5f9e; --ink: #1d2433; }
+.fig-canvas svg { position: absolute; top: 0; left: 0; height: auto; overflow: visible; transform-origin: 0 0; }
+.fig-canvas [data-id] { cursor: move; }
+.fig-canvas .name { cursor: grab; }
+.fig-canvas.placing .name { cursor: crosshair; }
+.fig-canvas.placing, .fig-canvas.placing [data-id] { cursor: crosshair; }
+.fig-canvas.panning, .fig-canvas.panning * { cursor: grabbing !important; }
+@media (hover: hover) { .fig-canvas:not(.placing) [data-id]:hover { filter: drop-shadow(0 0 2px rgba(11, 95, 158, 0.45)); } }
+.fig-canvas [data-id].sel { filter: drop-shadow(0 0 3px rgba(11, 95, 158, 0.85)); }
+.fig-canvas .fig-h { fill: var(--fig-paper); stroke: var(--fig-lead); stroke-width: 1.8; cursor: pointer; }
+.fig-canvas .fig-h * { vector-effect: non-scaling-stroke; }
+.fig-canvas .fig-h.turn, .fig-canvas .fig-h.end { cursor: grab; }
+.fig-canvas .fig-h.turn { fill: var(--fig-lead); }
+.fig-canvas .fig-h .hit { fill: transparent; stroke: none; }
+.fig-canvas .fig-stem { stroke: var(--fig-lead); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
+.fig-canvas .fig-box { fill: rgba(11, 95, 158, 0.1); stroke: var(--fig-lead); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.fig-canvas .fig-ring { fill: none; stroke: var(--fig-lead); vector-effect: non-scaling-stroke; pointer-events: none; transform-box: fill-box; transform-origin: center; animation: fig-ring 520ms var(--out, ease-out) both; }
+@keyframes fig-ring { from { opacity: 0.9; transform: scale(0.94); } to { opacity: 0; transform: scale(1.06); } }
+.fig-canvas .fig-note { fill: var(--fig-lead); stroke: var(--fig-paper); paint-order: stroke; font-family: system-ui, sans-serif; font-weight: 600; pointer-events: none; }
+.fig-canvas .fig-magnet { fill: none; stroke: var(--fig-lead); stroke-width: 2; vector-effect: non-scaling-stroke; pointer-events: none; }
+.fig-canvas .fig-tie { fill: var(--fig-lead); pointer-events: none; }
+.fig-canvas .fig-ink { fill: none; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
+.fig-canvas .fig-held { fill: none; stroke: var(--fig-lead); stroke-width: 5; stroke-opacity: 0.35; stroke-linecap: round; vector-effect: non-scaling-stroke; pointer-events: none; }
+.fig-canvas .fig-ghost { fill: none; stroke: var(--fig-lead); stroke-width: 1.6; stroke-dasharray: 5 4; }
+.fig-canvas .sel.typing { opacity: 0; }
+/* the key of the colors: only the words that are written now */
+.fig-canvas .kw.typing { opacity: 0; }
+.fi-key { display: grid; grid-template-columns: 34px 1fr 34px; align-items: center; gap: 4px; margin: 0 0 4px; }
+.fi-key input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 34px; padding: 3px 9px; border: 0; border-radius: var(--r-ctl); background: var(--fig-field); color: var(--ink); font: inherit; font-size: 15px; }
+.fi-key input::placeholder { color: var(--muted); opacity: 1; }
+.fi-key input:focus-visible { outline: none; box-shadow: var(--ring); }
+.fi-key .fk-line { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--c); }
+:root[data-theme='dark'] .fi-key .fk-line { color: var(--c-night); }
+.fi-key button.fk-line { cursor: pointer; background: var(--fig-field); }
+.fig-canvas.hand, .fig-canvas.hand * { cursor: grab; }
+/* while something is written the pointer is away, until the mouse moves */
+.fig-dialog.quiet, .fig-dialog.quiet * { cursor: none !important; }
+/* on a triangle in hand: each angle, to press and type, and the padlock of one that stays */
+.fig-canvas .fig-angle { cursor: text; }
+.fig-canvas .fig-angle .hit { fill: transparent; }
+.fig-canvas .fig-angle text { fill: var(--fig-lead); stroke: var(--fig-paper); paint-order: stroke; font-family: system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; }
+@media (hover: hover) { .fig-canvas .fig-angle:hover text { font-weight: 700; } }
+.fig-canvas .fig-lock { color: var(--fig-lead); fill: none; stroke: var(--fig-lead); stroke-width: 1.6; pointer-events: none; }
+/* words typed on the drawing, where they will stand */
+.fig-type { position: absolute; z-index: 1; transform: translateY(-50%); box-sizing: border-box; min-width: 0; margin: 0 0 0 -5px; padding: 1px 5px; border: 0; border-radius: var(--r-sm); outline: 2px solid var(--accent-line); background: var(--fig-paper); color: var(--ink); font-family: 'Times New Roman', Times, serif; line-height: 1.2; }
+.fig-type.m { margin: 0; transform: translate(-50%, -50%); font-style: italic; text-align: center; }
+
+.fig-type.tex { transform: translate(0, 0); font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; font-style: normal; text-align: left; }
+.fig-type.m.tex { transform: translateX(-50%); }
+/* the formula editor of the answers in place of a field */
+.fig-formula { display: inline-flex; align-items: center; min-width: 40px; }
+.fig-formula.fig-type { width: auto; white-space: pre; outline: 2px solid var(--accent-line); }
+.fig-insp .fig-formula { width: 100%; min-height: 28px; padding: 1px 6px; overflow-x: auto; box-sizing: border-box; border-radius: 6px; outline: 2px solid var(--accent-line); background: var(--panel); }
+.fig-formula .ff-field { min-width: 1.2em; border: 0; box-shadow: none; outline: 0; background: none; font-size: 1.15em; }
+.fig-insp .fig-formula .ff-field { font-size: 16px; }
+
+
+.fi-row { display: grid; grid-template-columns: 1fr 120px; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 14px; }
+.fi-row > :is(span, label) { color: var(--ink-2); }
+:is(.fi-row, .fi-corners, .fi-sides) :is(input, select, textarea) { box-sizing: border-box; width: 100%; min-width: 0; min-height: 34px; padding: 3px 9px; border: 0; border-radius: var(--r-ctl); background: var(--fig-field); color: var(--ink); font: inherit; font-size: 15px; }
+:is(.fi-row, .fi-corners, .fi-sides) input::placeholder { color: var(--muted); opacity: 1; }
+:is(.fi-row, .fi-corners, .fi-sides) :is(input, select, textarea):focus-visible { outline: none; box-shadow: var(--ring); }
+.fi-row.fi-col { grid-template-columns: 1fr; }
+.fi-row.fi-col textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; }
+.fi-row.locks { grid-template-columns: 1fr 82px 34px; gap: 4px; }
+.fi-corners { display: grid; grid-template-columns: 1fr 1.3fr 40px 46px; align-items: center; justify-items: stretch; gap: 4px 6px; margin: 0 0 10px; font-size: 14px; }
+.fi-corners .fi-lock { justify-self: center; }
+.fi-corners.many { grid-template-columns: 1fr 1.3fr 46px; }
+.fi-corners > span, .fi-sides > span, .fi-extra span:first-child { font-size: 13px; color: var(--ink-2); }
+.fi-corners > span:nth-child(n + 3):not(:has(~ span)), .fi-corners > span:nth-child(3) { text-align: center; }
+.fi-corners output { font-variant-numeric: tabular-nums; }
+.fi-as { grid-column: 1 / -1; display: grid; grid-template-columns: auto 90px; align-items: center; justify-content: end; gap: 8px; color: var(--ink-2); font-size: 13px; }
+.fi-sides { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 6px; margin: 0 0 10px; }
+.fi-sides > span { grid-column: 1 / -1; }
+.fi-quick { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.fi-quick .btn, .fig-insp > .btn { min-height: 34px; padding: 0 11px; border: 0; background: var(--fig-field); box-shadow: none; color: var(--ink); font-size: 14px; font-weight: 400; }
+.fi-extra { display: grid; grid-template-columns: 1fr repeat(3, 40px); align-items: center; gap: 2px 6px; margin: 0 0 8px; font-size: 14px; }
+.fi-extra b { text-align: center; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.fi-extra .fi-lock { justify-self: center; }
+.fi-extra span { color: var(--ink-2); }
+.fig-insp .fi-toggle[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-text); }
+.fi-pick { grid-template-columns: minmax(0, 1fr); gap: 3px; }
+.fi-pick .fig-seg button { flex: 1 1 auto; padding: 0 5px; font-size: 13.5px; }
+.fi-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 0 4px; margin: 6px -6px 0; }
+.fi-acts .fi-word { padding: 0 6px; font-size: 13.5px; }
+.fi-acts kbd { min-width: 0; margin-left: auto; padding: 0; background: none; font-size: 10px; color: var(--muted); }
+.fi-val { font-size: 15px; line-height: 1.6; }
+
+.fig-steps .crit .c-comment { grid-column: 2 / -1; }
+
+@media (max-width: 1000px) and (min-width: 761px) { .fig-side { max-height: calc(100% - var(--fig-low, 160px) - 90px); } }
+@media (max-width: 760px) {
+  .fig-modal:not(.gr-modal) { padding: 0; }
+  .fig-modal:not(.gr-modal) .fig-dialog { border-radius: 0; }
+  .fig-dialog :is(.fig-tool, .fi-acts) kbd, .fig-keys, .fig-asks, .fig-zoom, .fig-hint { display: none; }
+  .fig-head { left: 10px; right: 10px; top: 10px; }
+  .fig-head .grow { flex: 1; }
+  .fig-side { left: 10px; right: 10px; top: 58px; width: auto; max-height: 30%; }
+  .fig-pop { left: 10px; top: 10px; }
+  .fig-low { left: 0; right: 0; bottom: 0; justify-items: stretch; }
+  .fig-tools { border-radius: var(--r-card) var(--r-card) 0 0; padding-bottom: max(5px, env(safe-area-inset-bottom)); }
+  .fig-row, .fig-draw:not(:empty) { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
+  .fig-draw > *, .fig-look { flex: none; flex-wrap: nowrap; }
+  .fig-back { order: -1; }
+  .fig-back i { order: 1; }
+  .fig-bare { width: 44px; height: 44px; }
+  .fig-starters { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; padding: 4px 10px; scrollbar-width: none; }
+  .fs-row { flex: none; flex-wrap: nowrap; }
+  .fig-starter { flex: none; width: 108px; }
+  .fig-dialog .fig-saved { left: 10px; right: 10px; width: auto; }
+  .fig-head .btn.fig-keep { padding: 0 12px; }
+  .fig-keep svg { margin: 0; }
+  .fig-keep span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .fig-starters > .btn { flex: none; }
+}
+
+/* the task on screen (public/taskpin.js): over the Visualizers, and over the figure editor */
+.task-pin { position: fixed; z-index: 45; display: flex; flex-direction: column; background: var(--panel); color: var(--ink); border-radius: var(--r-card); box-shadow: var(--sh-pop); overflow: hidden; }
+html.fig-open .task-pin { z-index: 410; }
+.task-pin.hidden, html:not(.fig-open) .task-pin.on-task { display: none; opacity: 0; transform: translateY(10px); pointer-events: none; transition: opacity 0.2s var(--ease), transform 0.24s var(--ease), display 0s 0.24s allow-discrete; } /* a delay costs no frame, a duration of display each one */
+.task-pin { transition: opacity 0.2s var(--ease), transform 0.24s var(--ease); }
+@starting-style { .task-pin { opacity: 0; transform: translateY(10px); } }
+.task-pin.on-task, html:not(.fig-open) .task-pin.on-task { transition: none; } /* a builder opens, or a drawing goes into the answer: that is enough for one picture */
+.task-pin.moving { user-select: none; }
+.tp-head { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; cursor: grab; touch-action: none; }
+.task-pin.moving .tp-head { cursor: grabbing; }
+.tp-title { min-width: 0; margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; color: var(--ink); text-decoration: none; }
+.tp-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 2px 14px 14px; font-size: 15px; line-height: 1.5; outline: none; }
+.tp-body.more { -webkit-mask: linear-gradient(#000 calc(100% - 44px), transparent); mask: linear-gradient(#000 calc(100% - 44px), transparent); }
+/* the question and the answer: the notebook's finder (craft.css), where the one that is shown stays wide and the other
+   rests as its symbol until the pointer or the keyboard is on it */
+.tp-tabs { flex: none; margin: 2px 14px 8px; }
+.tp-tabs[hidden] { display: none; }
+.tp-tabs .f-part { flex-grow: var(--g); --g: 0; }
+.tp-tabs .f-part > .f-now { opacity: var(--g); }
+.tp-tabs .f-part[aria-selected='true'] { --g: 1; color: var(--ink); font-weight: 600; background: color-mix(in srgb, var(--ink) 7%, var(--hover)); }
+.tp-tabs .f-part[aria-selected='true'] > .ic { color: var(--accent-text); }
+.tp-tabs:has(.f-part:focus-visible) .f-part { --g: 0; }
+.tp-tabs:has(.f-part:focus-visible) .f-part:focus-visible { --g: 1; outline: none; box-shadow: inset var(--ring); }
+@media (hover: hover) {
+  .tp-tabs:has(.f-part:hover) .f-part { --g: 0; }
+  .tp-tabs:has(.f-part:hover) .f-part:hover { --g: 1; }
+}
+.tp-mine { overflow-wrap: anywhere; }
+.tp-none { margin: 4px 0; color: var(--muted); }
+.tp-all { margin: 12px 0 0 -8px; }
+.tp-body h3 { margin: 10px 0 2px; font-size: 14px; }
+.tp-grip { position: absolute; right: 2px; bottom: 2px; width: 18px; height: 18px; cursor: nwse-resize; touch-action: none; background: radial-gradient(circle, var(--muted) 1.1px, transparent 1.4px) 0 0 / 5px 5px; -webkit-mask: linear-gradient(135deg, transparent 50%, #000 50%); mask: linear-gradient(135deg, transparent 50%, #000 50%); }
+.tp-show { flex: none; white-space: nowrap; }
+@media (max-width: 760px) { .task-pin, .tp-show { display: none; } }
+@media print { .task-pin { display: none; } }
+
+/* the glass over a finger that sets a place (public/paperhand.js) */
+.dq-glass { position: absolute; z-index: 3; left: 0; top: 0; width: 116px; height: 116px; pointer-events: none; opacity: 0; transition: opacity 0.14s var(--ease); }
+.dq-glass.on { opacity: 1; }
+.dq-glass > div { position: relative; width: 100%; height: 100%; overflow: hidden; border-radius: 50%; corner-shape: round; background-color: var(--fig-paper, var(--gr-white)); box-shadow: var(--fig-sh), 0 0 0 1px var(--fig-rule); }
+.dq-glass canvas { display: block; width: 100%; height: 100%; }
+.dq-glass > div.fig-canvas { inset: auto; }
+.dq-glass > div > svg { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+
+@media (pointer: coarse) {
+  .tp-grip { width: 34px; height: 34px; background-position: 100% 100%; }
+}
+
+/* fingers: the window is the whole screen, and what is said of keys is left out */
+@media (hover: none) and (pointer: coarse) {
+  .fig-modal { padding: 0; }
+  .fig-modal :is(.fig-dialog, .gr-dialog), .cas-modal > .cas.full { border-radius: 0; }
+  .fig-dialog :is(.fig-tool, .fi-acts) kbd, .gr-bar kbd, .fig-asks [data-pop='keys'] { display: none; }
+}

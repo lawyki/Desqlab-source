@@ -1,0 +1,766 @@
+<!doctype html>
+<html lang="en" class="dq-morph">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>Desq</title>
+  <meta name="description" content="Desq: an exam-style notebook for mathematics and physics. Write full solutions in the matriculation exam's editor; every step is checked, and Claude grades the answer." />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="theme-color" content="#e9eff6" />
+  <link rel="icon" href="favicon.svg?v=8" type="image/svg+xml" />
+  <link rel="icon" href="favicon-32.png?v=8" type="image/png" sizes="32x32" />
+  <link rel="icon" href="favicon-64.png?v=8" type="image/png" sizes="64x64" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=6" sizes="180x180" />
+  <script>
+    // a first visit starts on the introduction page: nobody has signed in here, the introduction has not been seen,
+    // and the address asks for nothing in particular (not on a local copy, where the notebook is the owner's own)
+    try {
+      if (!localStorage.getItem('desq-was-signed-in') && !localStorage.getItem('desq-intro-seen') && !location.hash && !location.search && /\/(index\.html)?$/.test(location.pathname) && !/^(localhost|127\.|\[::1\])/.test(location.host)) {
+        localStorage.setItem('desq-intro-seen', '1')
+        location.replace('welcome')
+      }
+    } catch (e) {}
+    document.documentElement.classList.add('opening')
+    // another language than English: the page waits (at most a moment) until it can show in it (public/i18n.js takes this away)
+    try {
+      const l = localStorage.getItem('desq-lang')
+      if (l && l !== 'en') document.documentElement.classList.add('i18n-wait'), (document.documentElement.lang = l)
+    } catch (e) {}
+    // a teacher's home is Assembly: a new visit that asks for nothing in particular starts there
+    try {
+      if (localStorage.getItem('desq-home') === 'assembly' && !sessionStorage.getItem('desq-visit') && !location.hash && /\/(index\.html)?$/.test(location.pathname)) localStorage.setItem('desq-space', 'assembly')
+      sessionStorage.setItem('desq-visit', '1')
+    } catch (e) {}
+    // the theme before the first paint: the saved choice (light unless dark or the system's was chosen) (app.js keeps it up to date)
+    try {
+      const t = localStorage.getItem('desq-theme')
+      document.documentElement.dataset.theme = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'
+      // the browser bar follows the theme and the space (app.js keeps it up to date)
+      const dark = document.documentElement.dataset.theme === 'dark'
+      document.querySelector('meta[name="theme-color"]').content = localStorage.getItem('desq-space') === 'physics' ? (dark ? '#15131c' : '#efedf5') : dark ? '#0f161d' : '#e9eff6'
+    } catch (e) {}
+  </script>
+  <style>
+    /* The opening picture: over the page until the notebook is drawn (opened() in app.js takes it away). Written here so that it
+       is there before the style sheets. Absolute, never fixed: Safari keeps a strip of colour for what is fixed (phone.css) */
+    html { background: #e9eff6; }
+    html[data-theme='dark'] { background: #06070a; }
+    /* by its id and with colours of its own, so that no sheet changes it as they come in, one after another */
+    #dq-open { --o-bg: #e9eff6; display: none; position: absolute; z-index: 1000; top: 0; left: 0; width: 100%; height: 100vh; height: 100lvh; background: var(--o-bg); color: #0a6ad8; touch-action: none; }
+    [data-space='physics'] #dq-open { --o-bg: #efedf5; color: #8431d8; }
+    [data-space='assembly'] #dq-open { --o-bg: #ededea; color: #dc9c00; }
+    @media (max-width: 900px) {
+      #dq-open { --o-bg: #f4f7fb; }
+      [data-space='physics'] #dq-open { --o-bg: #f7f6fa; }
+      [data-space='assembly'] #dq-open { --o-bg: #f6f6f3; }
+    }
+    html[data-theme='dark'] #dq-open { --o-bg: #06070a; color: #5ab4ff; }
+    html[data-theme='dark'] [data-space='physics'] #dq-open { color: #c98fff; }
+    html[data-theme='dark'] [data-space='assembly'] #dq-open { color: #f6c844; }
+    html.opening #dq-open { display: block; visibility: visible; }
+    html.opened #dq-open { opacity: 0; pointer-events: none; transition: opacity 0.24s linear; }
+    html.opening .toast { z-index: 1001; }
+    #dq-open * { color: inherit; }
+    #dq-open b { position: absolute; left: 50%; top: 50vh; top: 50dvh; width: 168px; height: 104px; margin: -58px 0 0 -84px; animation: dq-open-in 0.3s linear 0.25s both; }
+    #dq-open svg { position: absolute; inset: 0; fill: none; stroke: currentColor; stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; }
+    #dq-open svg.t { opacity: 0.16; }
+    #dq-open :is(s, u) { position: absolute; text-decoration: none; }
+    #dq-open s { inset: -30px -8px; overflow: hidden; }
+    #dq-open u { inset: 30px 8px; }
+    #dq-open i { position: absolute; left: -7px; top: -7px; width: 14px; height: 14px; border-radius: 50%; corner-shape: round; background: currentColor; box-shadow: 0 0 0 6px color-mix(in srgb, currentColor 18%, transparent); }
+    @keyframes dq-open-in { from { opacity: 0; } }
+  </style>
+  <script src="vendor/rich-text-editor-bundle.js" type="module"></script>
+</head>
+<body data-space="math">
+  <script>
+    // the space, the sidebar and who is here from the first paint, so nothing jumps once the notebook has loaded:
+    // the sidebar starts folded on narrow screens (it is an overlay there) and when it was folded last time
+    try {
+      var sp = localStorage.getItem('desq-space')
+      if (sp === 'physics' || sp === 'assembly') document.body.dataset.space = sp
+      if (matchMedia('(max-width: 900px)').matches || localStorage.getItem('desq-sidebar') === '0') document.body.classList.add('sidebar-collapsed')
+      document.body.classList.add(localStorage.getItem('desq-was-signed-in') === '1' ? 'member' : 'guest-boot')
+      if (localStorage.getItem('desq-courses') === '1') document.documentElement.classList.add('cf-boot')
+    } catch (e) {}
+  </script>
+  <div id="dq-open" role="status" aria-label="Opening Desq"></div>
+  <script>
+    // A point goes along a curve of the space and draws it, then takes it away again. Mathematics: y = x³ − 4x, as in the band
+    // of Today. Physics: a swing that dies out. Assembly: joined lines. Only transforms, which go on while the scripts start
+    // and the page's own thread is busy: the window s slides over the curve, and u inside it slides back as much.
+    ;(function () {
+      var W = 168, H = 104, N = 48, box = document.getElementById('dq-open'), space = document.body.dataset.space
+      var joined = [0.1, 0.72, 0.3, 0.92, 0.5]
+      var y = function (x) {
+        if (space === 'physics') return 0.5 + 0.48 * Math.exp(-2 * x) * Math.cos(15 * x)
+        if (space === 'assembly') { var k = Math.min(3, Math.floor(x * 4)); return joined[k] + (joined[k + 1] - joined[k]) * (x * 4 - k) }
+        var v = 4.6 * x - 2.3
+        return 0.5 + (v * v * v - 4 * v) / 6.4
+      }
+      var d = ''
+      for (var n = 0; n <= 120; n++) d += (n ? 'L' : 'M') + (W * n / 120).toFixed(1) + ' ' + (H - H * y(n / 120)).toFixed(1)
+      var line = function (c) { return '<svg class="' + c + '" width="' + W + '" height="' + H + '" overflow="visible" viewBox="0 0 ' + W + ' ' + H + '" aria-hidden="true"><path d="' + d + '"/></svg>' }
+      box.innerHTML = '<b>' + line('t') + '<s><u>' + line('') + '</u></s><i></i></b>'
+      var calm = false
+      try { calm = localStorage.getItem('desq-motion') === 'still' || matchMedia('(prefers-reduced-motion: reduce)').matches } catch (e) {}
+      var point = box.querySelector('i'), s = box.querySelector('s'), u = box.querySelector('u'), dot = [], win = [], back = []
+      var at = function (x, k) { return 'translate(' + (W * x).toFixed(2) + 'px,' + (H - H * y(x)).toFixed(2) + 'px) scale(' + k + ')' }
+      if (calm || !point.animate) { // at rest: the whole curve, which breathes
+        point.style.transform = at(1, 1)
+        if (point.animate) s.animate([{ opacity: 1 }, { opacity: 0.35 }], { duration: 1100, direction: 'alternate', iterations: Infinity, easing: 'ease-in-out' })
+      } else {
+        // one way along takes 1.3 s: the point comes, goes and is gone again at the end
+        for (var j = 0; j <= N; j++) {
+          var t = j / N, x = (1 - Math.cos(Math.PI * Math.min(1, Math.max(0, (t - 0.07) / 0.86)))) / 2
+          dot.push({ transform: at(x, Math.min(1, t / 0.07, (1 - t) / 0.07).toFixed(3)) })
+          win.push(x)
+        }
+        // the window is 8 px wider than the curve at both ends, for its round ends; its edge goes with the point
+        var edge = function (x) { return W * x + 8 * (Math.max(0, 1 - (1 - x) / 0.04) - Math.max(0, 1 - x / 0.04)) + 8 }
+        win = win.map(function (x) { return edge(x) - W - 16 }).concat(win.slice(1).map(edge))
+        back = win.map(function (v) { return { transform: 'translateX(' + (-v).toFixed(2) + 'px)' } })
+        win = win.map(function (v) { return { transform: 'translateX(' + v.toFixed(2) + 'px)' } })
+        point.animate(dot, { duration: 1300, delay: 250, iterations: Infinity, fill: 'both' })
+        s.animate(win, { duration: 2600, delay: 250, iterations: Infinity, fill: 'both' })
+        u.animate(back, { duration: 2600, delay: 250, iterations: Infinity, fill: 'both' })
+      }
+      // takes the picture away. By itself only when the page can't say that it is ready
+      window.desqOpened = function () {
+        var root = document.documentElement
+        if (!root.classList.contains('opening') || root.classList.contains('opened')) return
+        root.classList.add('opened')
+        setTimeout(function () { box.remove(); root.classList.remove('opening', 'opened') }, 260)
+      }
+      addEventListener('load', function () { setTimeout(window.desqOpened, 12000) })
+      setTimeout(window.desqOpened, 40000)
+    })()
+  </script>
+  <!-- here and not in the head, or the browser would show nothing at all until every one of them is here -->
+  <link rel="stylesheet" href="mathquill/mathquill.css" />
+  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="round2.css" />
+  <link rel="stylesheet" href="typeset.css" />
+  <link rel="stylesheet" href="assembly.css" />
+  <link rel="stylesheet" href="slides.css" />
+  <link rel="stylesheet" href="texmath.css" />
+  <link rel="stylesheet" href="mathprint.css" />
+  <link rel="stylesheet" href="tablegrid.css" />
+  <link rel="stylesheet" href="viz.css" />
+  <link rel="stylesheet" href="lens.css" />
+  <link rel="stylesheet" href="figure.css" />
+  <link rel="stylesheet" href="statement.css" />
+  <link rel="stylesheet" href="picpin.css" />
+  <link rel="stylesheet" href="graph.css" />
+  <link rel="stylesheet" href="space.css" />
+  <link rel="stylesheet" href="calc.css" />
+  <link rel="stylesheet" href="placing.css" />
+  <link rel="stylesheet" href="calcfull.css" />
+  <link rel="stylesheet" href="plaincalc.css" />
+  <link rel="stylesheet" href="areas.css" />
+  <link rel="stylesheet" href="calm.css" />
+  <link rel="stylesheet" href="polish.css" />
+  <link rel="stylesheet" href="arrange.css" />
+  <link rel="stylesheet" href="progress.css" />
+  <link rel="stylesheet" href="command.css" />
+  <link rel="stylesheet" href="tone.css" />
+  <link rel="stylesheet" href="lobbymap.css" />
+  <link rel="stylesheet" href="brandmenu.css" />
+  <link rel="stylesheet" href="corners.css" />
+  <link rel="stylesheet" href="wordmark.css" />
+  <link rel="stylesheet" href="today.css" />
+  <link rel="stylesheet" href="lit.css" />
+  <link rel="stylesheet" href="motion.css" />
+  <link rel="stylesheet" href="touch.css" />
+  <link rel="stylesheet" href="morph.css" />
+  <link rel="stylesheet" href="craft.css" />
+  <link rel="stylesheet" href="academy.css" />
+  <link rel="stylesheet" href="profile.css" />
+  <link rel="stylesheet" href="account.css" />
+  <link rel="stylesheet" href="making.css" />
+  <link rel="stylesheet" href="lobbyicons.css" />
+  <link rel="stylesheet" href="calendar.css" />
+  <link rel="stylesheet" href="gradeview.css" />
+  <link rel="stylesheet" href="ribbon.css" />
+  <link rel="stylesheet" href="phone.css" />
+  <link rel="stylesheet" href="between.css" />
+  <link rel="stylesheet" href="tutor.css" />
+  <link rel="stylesheet" href="own-ai.css" />
+  <link rel="stylesheet" href="another.css" />
+  <script src="pagesize.js"></script>
+  <script src="nozoom.js"></script>
+  <a class="skip" href="#main">Skip to the page</a>
+
+  <div class="sky" id="sky" aria-hidden="true" hidden></div>
+  <div class="sky-edge" id="sky-edge" aria-hidden="true" hidden></div>
+  <header class="top" id="top">
+    <a href="#lobbies" id="top-back" class="top-back" hidden><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg><span></span></a>
+    <button type="button" id="sidebar-toggle" class="ibtn" aria-expanded="true" aria-controls="sidebar" aria-label="Show or hide the sidebar"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/></svg></button>
+    <div class="brandbox" id="brandbox">
+      <a href="./" class="brand" id="home-link" translate="no" aria-describedby="space-now"><span class="logo" id="logo" aria-hidden="true"><svg class="gm" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.2 6.4C9.3 4.6 10.9 3.7 12.6 3.7c2.7 0 4.4 2.5 4.4 6.6v4.9"/><circle cx="12.1" cy="15.2" r="4.9"/></svg><svg class="gp" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v16M5.6 8.3l6.8-1.7M9 14.4c0-2.300 1.500-3.900 3.500-3.900s3.500 1.500 3.500 3.900V20"/></svg><svg class="ga" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4.5v15M11.5 4.5v15M18 4.5h-7.5a4 4 0 0 0 0 8h1"/></svg></span><span class="wm">Desq<i>lab</i></span></a>
+      <button type="button" id="space-menu-btn" class="brand-more" aria-expanded="false" aria-controls="space-menu" aria-label="Spaces: Mathematics, Physics or Assembly" title="Spaces" aria-keyshortcuts="Control+Period Meta+Period"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></button>
+      <div class="space-menu" id="space-menu" hidden>
+        <div class="spaces sm-list" id="spaces" role="group" aria-label="Space"><button type="button" data-space="math" aria-pressed="true"><span class="sm-tile sm-math" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.2 6.4C9.3 4.6 10.9 3.7 12.6 3.7c2.7 0 4.4 2.5 4.4 6.6v4.9"/><circle cx="12.1" cy="15.2" r="4.9"/></svg></span><span class="sm-t"><b class="sm-n">Mathematics</b><span>Lobbies, tasks and progress</span></span><kbd class="sm-k" aria-hidden="true">1</kbd></button><button type="button" data-space="physics" aria-pressed="false"><span class="sm-tile sm-physics" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v16M5.6 8.3l6.8-1.7M9 14.4c0-2.300 1.500-3.900 3.500-3.900s3.500 1.500 3.500 3.900V20"/></svg></span><span class="sm-t"><b class="sm-n">Physics</b><span>Mechanics, fields and energy</span></span><kbd class="sm-k" aria-hidden="true">2</kbd></button><button type="button" data-space="assembly" aria-pressed="false"><span class="sm-tile sm-assembly" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4.5v15M11.5 4.5v15M18 4.5h-7.5a4 4 0 0 0 0 8h1"/></svg></span><span class="sm-t"><b class="sm-n">Assembly™</b><span>Documents from your work</span></span><kbd class="sm-k" aria-hidden="true">3</kbd></button></div>
+        <div class="sm-foot"><button type="button" class="sm-row" data-sm="sidebar"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/></svg><span class="sm-side">Hide sidebar</span></button></div>
+      </div>
+    </div>
+    <div class="top-slot" id="top-slot"></div>
+    <span class="sr-only" id="space-now">Home. Space: Mathematics</span>
+    <nav class="crumb" id="crumb" aria-label="Where you are"></nav>
+    <span class="grow"></span>
+    <div id="topbar" class="topbar" aria-live="polite"></div>
+    <div class="top-tools" id="top-tools">
+    <button type="button" id="tasks-btn" class="ibtn" data-tb="tasks" aria-controls="sidebar"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h7"/></svg><span class="sr-only" id="tb-tasks-label">Tasks</span></button>
+    <button type="button" id="palette-btn" class="btn small ghost palette-btn" aria-keyshortcuts="Control+K Meta+K"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg><span class="kb">Search</span><kbd class="kb" id="palette-kbd">Ctrl K</kbd></button>
+    <button type="button" id="arrange-btn" class="ibtn" aria-pressed="false" aria-label="Arrange the layout" title="Arrange the layout"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.9 1.9a3.8 3.8 0 0 0-3.6 5L2.6 11.6a1.4 1.4 0 0 0 2 2l4.7-4.7a3.8 3.8 0 0 0 5-3.6l-2.3.5-1.6-1.6z"/></svg></button>
+    <button type="button" id="theme-btn" class="ibtn" aria-label="Switch between light and dark"><svg class="ic i-moon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 9.5A5.5 5.5 0 0 1 6.5 3 5.5 5.5 0 1 0 13 9.5z"/></svg><svg class="ic i-sun" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1"/></svg></button>
+    <button type="button" id="save-indicator" class="save-ind hidden" aria-haspopup="dialog" aria-expanded="false" aria-controls="save-menu"><span class="si-dot" aria-hidden="true"></span><span class="si-text" aria-live="polite">Saved</span></button>
+    <button type="button" id="sample-leave" class="btn small primary only-sample">Leave the sample</button>
+    <button type="button" id="signin-top" class="btn small primary only-guest">Sign in</button>
+    <a href="#profile" id="account-btn" class="avatar only-member" aria-label="Profile"></a>
+    <a href="#settings" id="settings-btn" class="ibtn" aria-label="Settings" title="Settings"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.86 3.24L7.15 1.66L8.85 1.66L9.14 3.24L10.56 3.82L11.88 2.91L13.09 4.12L12.18 5.44L12.76 6.86L14.34 7.15L14.34 8.85L12.76 9.14L12.18 10.56L13.09 11.88L11.88 13.09L10.56 12.18L9.14 12.76L8.85 14.34L7.15 14.34L6.86 12.76L5.44 12.18L4.12 13.09L2.91 11.88L3.82 10.56L3.24 9.14L1.66 8.85L1.66 7.15L3.24 6.86L3.82 5.44L2.91 4.12L4.12 2.91L5.44 3.82z"/><circle cx="8" cy="8" r="2.1"/></svg></a>
+    </div>
+  </header>
+
+  <div class="app">
+    <div class="scrim" id="side-scrim" aria-hidden="true"></div>
+    <aside class="sidebar" id="sidebar" aria-label="Notebook">
+      <span class="sheet-grip" aria-hidden="true"></span>
+      <div class="seg spaces side-spaces" role="group" aria-label="Space">
+        <button type="button" data-space="math" aria-pressed="true"><span class="fm" aria-hidden="true">∂</span><span class="sn"> Mathematics</span></button><button type="button" data-space="physics" aria-pressed="false"><span class="fm" aria-hidden="true">ħ</span><span class="sn"> Physics</span></button><button type="button" data-space="assembly" aria-pressed="false"><span class="fm" aria-hidden="true">¶</span><span class="sn"> Assembly</span></button>
+      </div>
+      <div class="new-row"><button id="new-task" class="btn primary"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg><span id="new-task-label">New task</span></button><button id="new-set" class="btn" title="An ordered group of tasks: a course session, a homework sheet, a mock exam"><svg class="ic ns-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 5.5h7M3 8.5h7M3 11.5h4.5M12 9.5v4M10 11.5h4"/></svg><span>New set</span></button></div>
+      <nav class="nav" id="side-nav" aria-label="Views">
+        <a href="./" data-nav="home"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 7.2 8 2.8l5.5 4.4V13a.5.5 0 0 1-.5.5H9.5v-4h-3v4H3a.5.5 0 0 1-.5-.5z"/></svg><span id="nav-home-label">Today</span></a>
+        <a href="#lobbies" data-nav="lobbies"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg>Lobbies</a>
+        <a href="#academy" data-nav="academy"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 13.5h5a2.25 2.25 0 0 0 0-4.5h-3a2.25 2.25 0 0 1 0-4.5h3.2"/><circle cx="3" cy="13.5" r="1.3"/><path d="M10.5 2.5v4M10.5 2.7h3l-.9 1.2.9 1.2h-3"/></svg>Academy</a>
+        <a href="#review" data-nav="review" id="review-link"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.5h-2.5"/></svg>Review<span class="cnt hidden" id="review-count"></span></a>
+        <a href="#progress" data-nav="progress" id="progress-link"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13V8M8 13V3M13 13V6"/></svg>Progress</a>
+        <a href="#exams" data-nav="exams" class="only-member"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2.5" width="10" height="11" rx="1.5"/><path d="M5.5 6h5M5.5 8.5h5M5.5 11h3"/></svg>Exams</a>
+        <a href="#visualizers" data-nav="visualizers"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5v11M2.5 8h11"/><circle cx="10.4" cy="5.6" r=".9"/></svg>Visualizers</a>
+        <a href="#about" data-nav="about" class="only-guest"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 7.2v3.5M8 5.2v.1"/></svg>How it works</a>
+      </nav>
+      <nav id="doc-outline" class="doc-outline hidden" aria-label="Outline of the document"></nav>
+      <div id="doc-progress" class="doc-progress hidden" aria-label="Documents in assembly"></div>
+      <div class="side-links" id="side-links">
+        <button id="drive-open" class="srow drive-btn hidden" aria-label="Open from Drive" title="Make tasks from a file in your Google Drive"><span class="ctile"><svg class="gdrive-logo" viewBox="0 0 87.3 78" width="16" height="16" aria-hidden="true"><path d="m6.6 66.85 3.85 6.65c.8 1.4 1.95 2.5 3.3 3.3l13.75-23.8h-27.5c0 1.55.4 3.1 1.2 4.5z" fill="#0066da"/><path d="m43.65 25-13.75-23.8c-1.35.8-2.5 1.9-3.3 3.3l-25.4 44a9.06 9.06 0 0 0 -1.2 4.5h27.5z" fill="#00ac47"/><path d="m73.55 76.8c1.35-.8 2.5-1.9 3.3-3.3l1.6-2.75 7.65-13.25c.8-1.4 1.2-2.95 1.2-4.5h-27.502l5.852 11.5z" fill="#ea4335"/><path d="m43.65 25 13.75-23.8c-1.35-.8-2.9-1.2-4.5-1.2h-18.5c-1.6 0-3.15.45-4.5 1.2z" fill="#00832d"/><path d="m59.8 53h-32.3l-13.75 23.8c1.35.8 2.9 1.2 4.5 1.2h50.8c1.6 0 3.15-.45 4.5-1.2z" fill="#2684fc"/><path d="m73.4 26.5-12.7-22c-.8-1.4-1.95-2.5-3.3-3.3l-13.75 23.8 16.15 28h27.45c0-1.55-.4-3.1-1.2-4.5z" fill="#ffba00"/></svg></span><span class="sn"><span class="sl-long">Open from Drive</span><span class="sl-short" aria-hidden="true">Drive</span></span><svg class="ic go" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg></button>
+        <button type="button" id="claude-connect" class="srow drive-btn hidden" aria-label="Connect Claude" title="Let Claude read your notebook and add tasks"><span class="ctile claude-mark" aria-hidden="true"><svg class="ic" viewBox="0 0 16 16"><path d="m3.7 4.6 3.4 3.4-3.4 3.4M8.6 11.4h3.7"/></svg></span><span class="sn">Claude</span><svg class="ic go" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg></button>
+      </div>
+      <div id="sets-progress" class="sets-progress hidden" aria-label="Sets in progress"></div>
+      <div class="side-head"><span class="eyebrow" id="list-title">My notebook</span><span class="list-stats" id="stats"></span></div>
+      <div class="finder" id="finder">
+        <label class="f-part f-search"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.4"/><path d="M10.4 10.4 13.5 13.5"/></svg><input id="search" type="search" placeholder="Filter" aria-label="Filter tasks: titles, statements, answers and guidelines" enterkeyhint="search" /></label>
+        <button type="button" id="course-filter" class="f-part f-course hidden" popovertarget="course-menu" aria-haspopup="listbox" aria-expanded="false" aria-describedby="course-hint"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4.5c-1.5-1.2-3.5-1.5-5.5-1.5v9.5c2 0 4 .3 5.5 1.5 1.5-1.2 3.5-1.5 5.5-1.5V3c-2 0-4 .3-5.5 1.5zM8 4.5v9"/></svg><span class="f-now" id="course-now">Courses</span><svg class="ic f-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></button>
+        <button type="button" id="assigned-filter" class="f-part f-assigned hidden" aria-pressed="false" aria-label="Assigned" title="Only what your teacher assigned"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.8 3.5H4.5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1.3M5.8 2.5h4.4v2.2H5.8zM5.8 9.2l1.6 1.6 2.9-3.2"/></svg></button>
+        <button type="button" id="training-filter" class="f-part f-assigned hidden" aria-pressed="false" aria-label="Matriculation training" title="Only the matriculation training set"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3 1.8 6 8 9l6.2-3zM4.4 7.4v3.2c1 1 2.2 1.5 3.6 1.5s2.6-.5 3.6-1.5V7.4M14.2 6v3.6"/></svg></button>
+        <span id="course-hint" hidden>Show the sets of one course</span>
+        <div id="course-menu" class="course-menu" popover role="listbox" aria-label="Show the sets of one course"></div>
+      </div>
+      <a href="#search" id="search-all" class="search-all hidden">Search all content</a>
+      <div id="select-bar" class="select-bar hidden" role="toolbar" aria-label="Selected tasks"></div>
+      <ul id="task-list" class="task-list" aria-label="Tasks" aria-busy="true"><li class="skeleton" aria-hidden="true"><span class="skel w75"></span><span class="skel w40"></span></li><li class="skeleton" aria-hidden="true"><span class="skel w60"></span><span class="skel w30"></span></li><li class="skeleton" aria-hidden="true"><span class="skel w85"></span><span class="skel w40"></span></li></ul>
+      <div class="sidebar-foot">
+        <div class="note only-sample"><p><b>Sample notebook</b><br />Try anything. Nothing here touches your own notebook.</p><button type="button" class="btn small wide" id="sample-back">Back to my notebook</button></div>
+        <div id="signin-box" class="note signin-note hidden">
+          <p id="signin-text">Your pages stay in this browser. Sign in to keep them on every device and in Google Drive.</p>
+          <button type="button" class="btn small wide" id="signin-open">Sign in or create an account</button>
+        </div>
+        <div id="move-box" class="note move-note hidden"></div>
+        <div class="only-member not-sample connected" id="connected">
+          <div class="eyebrow">Connected</div>
+          <a href="#connections" class="srow cn hidden" id="drive-mini"><span class="ctile"><svg class="gdrive-logo" viewBox="0 0 87.3 78" width="16" height="16" aria-hidden="true"><path d="m6.6 66.85 3.85 6.65c.8 1.4 1.95 2.5 3.3 3.3l13.75-23.8h-27.5c0 1.55.4 3.1 1.2 4.5z" fill="#0066da"/><path d="m43.65 25-13.75-23.8c-1.35.8-2.5 1.9-3.3 3.3l-25.4 44a9.06 9.06 0 0 0 -1.2 4.5h27.5z" fill="#00ac47"/><path d="m73.55 76.8c1.35-.8 2.5-1.9 3.3-3.3l1.6-2.75 7.65-13.25c.8-1.4 1.2-2.95 1.2-4.5h-27.502l5.852 11.5z" fill="#ea4335"/><path d="m43.65 25 13.75-23.8c-1.35-.8-2.9-1.2-4.5-1.2h-18.5c-1.6 0-3.15.45-4.5 1.2z" fill="#00832d"/><path d="m59.8 53h-32.3l-13.75 23.8c1.35.8 2.9 1.2 4.5 1.2h50.8c1.6 0 3.15-.45 4.5-1.2z" fill="#2684fc"/><path d="m73.4 26.5-12.7-22c-.8-1.4-1.95-2.5-3.3-3.3l-13.75 23.8 16.15 28h27.45c0-1.55-.4-3.1-1.2-4.5z" fill="#ffba00"/></svg></span><span class="sn">Google Drive</span><span class="m cst" id="drive-mini-state"></span></a>
+          <a href="#connections" class="srow cn" id="claude-mini"><span class="ctile claude-mark" aria-hidden="true"><svg class="ic" viewBox="0 0 16 16"><path d="m3.7 4.6 3.4 3.4-3.4 3.4M8.6 11.4h3.7"/></svg></span><span class="sn">Your Claude</span><span class="m cst" id="claude-mini-state"></span></a>
+          <nav class="nav" aria-label="Account">
+            <a href="#connections" data-nav="connections"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2.5v3M10 2.5v3M4.5 5.5h7v2a3.5 3.5 0 0 1-7 0zM8 11v2.5"/></svg>Connections</a>
+            <a href="#settings" data-nav="settings"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6 5 5M11 11l1.4 1.4M3.6 12.4 5 11M11 5l1.4-1.4"/></svg>Settings</a>
+          </nav>
+        </div>
+        <nav class="foot-links" aria-label="More">
+          <a href="#trash" id="trash-link">Trash</a><a href="about.html" target="_blank" rel="noopener">About</a><a href="privacy.html" target="_blank" rel="noopener">Privacy</a><a href="terms.html" target="_blank" rel="noopener" id="terms-link" class="hidden">Terms</a><a href="https://github.com/lawyki/Desqlab-source" target="_blank" rel="noopener">GitHub</a>
+        </nav>
+      </div>
+    </aside>
+
+    <main class="main" id="main" tabindex="-1">
+      <!-- the home: Start (not signed in) or Today (signed in), drawn by app.js -->
+      <div class="home view" id="empty">
+        <div id="home-body" aria-busy="true"></div>
+      </div>
+
+      <div class="lobbies-view view hidden" id="lobbies-view">
+        <header class="page-head lobbies-head">
+          <div><p class="eyebrow" id="lobbies-eyebrow">Lobbies</p>
+          <h1 id="lobbies-title">Lobbies</h1></div>
+          <p class="legend"><span class="lvchip lv-m"><span class="lvcap lv-m" aria-hidden="true">M</span><span>Mechanical</span></span><span class="lvchip lv-m2"><span class="lvcap lv-m2" aria-hidden="true">M2</span><span>Mechanical, hard</span></span><span class="lvchip lv-1"><span class="lvcap lv-1" aria-hidden="true">I</span><span>Book level</span></span><span class="lvchip lv-2"><span class="lvcap lv-2" aria-hidden="true">II</span><span id="legend-2">Matriculation</span></span><span class="lvchip lv-pink"><span class="lvcap lv-pink" aria-hidden="true">III</span><span>Beyond the book</span></span></p>
+          <p class="legend map-legend" aria-hidden="true"><span><i></i>not started</span><span><i class="c2"></i>under way</span><span><i class="c3"></i>done</span><span><i class="u"></i>university</span></p>
+          <div class="seg-switch" id="lobbies-mode" role="group" aria-label="Show the lobbies as"><button type="button" data-mode="cards" aria-pressed="true">Cards</button><button type="button" data-mode="map" aria-pressed="false">Map</button></div>
+        </header>
+        <div class="lobby-grid" id="lobby-grid" aria-busy="true"></div>
+        <p class="sort-offer hidden" id="sort-offer"><span id="sort-offer-text"></span> <button type="button" class="link-btn" id="sort-open">Sort my tasks into lobbies</button></p>
+        <div class="empty-actions home-actions">
+          <button class="btn" id="new-task-2">Start a task of your own</button>
+          <a class="btn ghost" href="lobbies" target="_blank" rel="noopener">The public lobby pages</a>
+        </div>
+      </div>
+
+      <div class="lobby-view view hidden" id="lobby-view">
+        <h1 class="sr-only">Lobby</h1>
+        <div id="lobby-body"></div>
+      </div>
+
+      <div class="set-view view hidden" id="set-view">
+        <h1 class="sr-only">Set</h1>
+        <nav class="lobby-crumbs hidden" id="set-crumbs" aria-label="Where this set belongs"></nav>
+        <header class="task-head set-head-box">
+          <div class="phead"><span class="tile l" id="set-tile" aria-hidden="true">≡</span>
+            <input id="set-title" class="title-input" placeholder="Set title, e.g. MAA02 · polynomial inequalities" aria-label="Set title" /></div>
+          <div class="meta-row">
+            <label>Course <input id="set-course" list="course-list" placeholder="e.g. MAA02" size="8" /></label>
+            <label>Subject
+              <select id="set-subject">
+                <option>Mathematics (long)</option>
+                <option>Mathematics (short)</option>
+                <option>Physics</option>
+                <option>Chemistry</option>
+                <option>Biology</option>
+                <option>Other</option>
+              </select>
+            </label>
+            <label>Mode
+              <select id="set-mode"><option value="practice">Practice</option><option value="exam">Exam</option></select>
+            </label>
+            <label id="set-time-wrap">Time limit <input id="set-time" type="number" min="1" max="1440" placeholder="360" /> min</label>
+            <label title="University-level set: shown in purple, always drill"><input type="checkbox" id="set-purple" /> University level</label>
+            <label class="as-check"><input type="checkbox" id="set-assigned" /> Assigned by your teacher</label>
+            <span class="save-state" id="set-save-state"></span>
+            <button class="btn" id="grade-set" title="Grade every task in this set whose answer is new or changed since its last grading, three at a time. Each one is graded on its own, exactly like the Grade button.">Grade answered</button>
+            <button class="btn ghost" id="print-set" title="Print the set or save it as PDF, with answers or as an exam paper (Ctrl+P)">Print</button>
+            <button class="btn ghost danger" id="delete-set" title="Move the set to the trash folder; its tasks stay">Delete set</button>
+          </div>
+        </header>
+        <textarea id="set-description" rows="2" placeholder="Description (optional)" aria-label="Set description"></textarea>
+        <div id="set-exam" class="set-exam"></div>
+        <div id="set-next" class="set-next hidden"></div>
+        <div class="table-card">
+          <table class="set-table">
+            <thead><tr><th>#</th><th>Task</th><th class="num">Max</th><th class="num">Score</th><th>Status</th><th class="bar-col"><span class="sr-only">Score bar</span></th></tr></thead>
+            <tbody id="set-rows"></tbody>
+            <tfoot id="set-total"></tfoot>
+          </table>
+        </div>
+        <div class="set-actions">
+          <button class="btn" id="set-add-task">Add task to set</button>
+          <button class="btn hidden" id="set-copy">Copy this set to My own</button>
+          <span class="hint" id="set-actions-hint">Drag tasks from the sidebar onto the set to add them; drag within it to reorder (or Alt+↑/↓).</span>
+        </div>
+      </div>
+      <datalist id="course-list"></datalist>
+
+      <div class="review-view view hidden" id="review-view">
+        <header class="page-head">
+          <h1>Review</h1>
+          <p class="muted lede">Skills you missed on a first try come back here, and so do tasks you solved where a quicker way exists.</p>
+          <details class="pg-how"><summary>How Review works</summary><p class="muted small">Review tests skills, not tasks. A skill returns about 3, 7 and then 21 days after the miss. Skills, topics and lobbies come mixed, and a task shows only “Review” until you grade it. A task you leave below the bar with Move on keeps its skills here. A skill is mastered once two different tasks, at least a week apart, are done at the first try without help.</p></details>
+        </header>
+        <ol id="review-list" class="review-list list" aria-label="Tasks to review"></ol>
+      </div>
+
+      <div class="way-view view hidden" id="way-view"></div>
+
+      <div class="progress-view view hidden" id="progress-view">
+        <header class="page-head pg-band lit">
+          <span class="lit-art pg-art" aria-hidden="true"><span class="lit-in"><i class="w"></i><i class="s0"><i class="d"></i></i><i class="s1"></i><i class="s2"></i><i class="s3"></i><i class="s4"></i><i class="sp"></i></span></span>
+          <h1>Progress</h1>
+          <p class="muted lede">What you have finished, where you stand, and what to work on next.</p>
+          <details class="pg-how"><summary>How Desq counts</summary><p class="muted small">First try: your first grading of each task, kept as it was. Done: the latest grading has no major issue and at least 5/6 of the points (5/6, 10/12), or you moved on with the grade you had. Mastered: done at the first try without help on two different tasks with the skill, at least a week apart. Official scores count only in Exams. University-level (purple) sets are counted apart.</p></details>
+          <div class="pg-band-stats stats" id="pg-band-stats"></div>
+        </header>
+        <div id="progress-body"></div>
+      </div>
+
+      <div class="academy-view view hidden" id="academy-view"><div id="academy-body"></div></div>
+      <div class="profile-view view hidden" id="profile-view"><div id="profile-body"></div></div>
+
+      <div class="exams-view view hidden" id="exams-view">
+        <header class="page-head">
+          <h1>Exams</h1>
+        </header>
+        <div class="exams-body" id="exams-body"></div>
+      </div>
+
+      <div class="viz-view view hidden" id="viz-view" aria-label="Visualizers"></div>
+
+      <div class="connect-view view hidden" id="connect-view">
+        <header class="page-head">
+          <h1>Connections</h1>
+          <p class="muted lede">Desq is the portal: the same tasks are here, in your Google Drive as Markdown, and reachable by your own Claude.</p>
+        </header>
+        <div class="conn-list">
+          <section class="card conn" id="conn-drive" aria-labelledby="conn-drive-h">
+            <img src="google-drive-logo.png" alt="" width="36" height="36" />
+            <div class="conn-body">
+              <div class="row"><h2 id="conn-drive-h">Google Drive</h2><span class="pill" id="drive-pill"></span></div>
+              <p class="muted">Two-way: one Markdown file per task in your Drive's <code>Desq</code> folder, in the same lobbies and sets as here. Edit either side; Desq never deletes a file in your Drive.</p>
+              <div id="drive" class="drive-lines"><p class="muted">Google Drive sync is available when you sign in on www.desqlab.com.</p></div>
+            </div>
+          </section>
+          <section class="card conn" aria-labelledby="conn-claude-h">
+            <span class="tile claude-mark" aria-hidden="true"><svg class="ic" viewBox="0 0 16 16"><path d="m3.7 4.6 3.4 3.4-3.4 3.4M8.6 11.4h3.7"/></svg></span>
+            <div class="conn-body">
+              <div class="row"><h2 id="conn-claude-h">Your Claude</h2><span class="pill" id="claude-pill"></span></div>
+              <div id="connector" class="connector hidden">
+                <p class="muted">Connect Claude and it can read your notebook and add new tasks. It never changes your answers or scores.</p>
+                <div class="connector-url"><code id="connector-url" translate="no"></code><button type="button" class="btn small" id="connector-copy">Copy the address</button></div>
+                <ol class="connector-steps">
+                  <li><span>In Claude, open</span> <a href="https://claude.ai/customize/connectors" target="_blank" rel="noopener">Connectors</a><span>, press Add and choose Add custom connector.</span></li>
+                  <li>Paste the address and press Connect.</li>
+                  <li>Choose what to allow on Desq's page and press Allow.</li>
+                </ol>
+                <ul class="connector-list" id="connector-list" aria-label="Connected apps"></ul>
+              </div>
+              <p class="muted only-wide">Your own agent adds tasks and sets with <code>POST /api/import</code> and reads the notebook with <code>GET /api/export</code>, or works on the Drive files directly.</p>
+              <div class="row"><button type="button" class="btn small" id="copy-import"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M3.5 10.5h-1v-8h8v1"/></svg>Copy the import format</button><a class="btn small ghost" id="export-link" href="api/export" download="desq-export.json">Download the export</a></div>
+            </div>
+          </section>
+          <section class="card conn hidden" id="chatgpt" aria-labelledby="conn-chatgpt-h">
+            <span class="tile a-none" aria-hidden="true"><svg class="ic" viewBox="0 0 16 16"><path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5z"/></svg></span>
+            <div class="conn-body">
+              <div class="row"><h2 id="conn-chatgpt-h" translate="no">ChatGPT</h2><span class="pill" id="chatgpt-pill"></span></div>
+              <div class="connector">
+                <p class="muted">ChatGPT connects to the same address. It can read your notebook and add new tasks, and never changes your answers or scores.</p>
+                <div class="connector-url"><button type="button" class="btn small" id="chatgpt-copy">Copy the address</button></div>
+                <ol class="connector-steps">
+                  <li>In ChatGPT, open Plugins, press Add and choose Add custom MCP server.</li>
+                  <li>Name it Desq, paste the address and leave the sign-in as OAuth.</li>
+                  <li>Choose what to allow on Desq's page and press Allow.</li>
+                </ol>
+                <ul class="connector-list" id="chatgpt-list" aria-label="Connected apps"></ul>
+              </div>
+            </div>
+          </section>
+          <section class="card conn" id="conn-cal" aria-labelledby="conn-cal-h">
+            <span class="tile cal-mark" aria-hidden="true"><svg class="ic" viewBox="0 0 16 16"><path d="M2.6 6.4h10.8M5.3 1.9v2.4M10.7 1.9v2.4"/><rect x="2.6" y="3.2" width="10.8" height="10.2" rx="2.2"/><path d="M10 10.3h.01" stroke-width="2.6"/></svg></span>
+            <div class="conn-body">
+              <div class="row"><h2 id="conn-cal-h">Calendar</h2><span class="pill hidden" id="cal-pill"></span></div>
+              <p class="muted">Your exam days and coming reviews, in the calendar you already use. Desq fills it in; it cannot see anything else in your calendar.</p>
+              <div id="cal-body"></div>
+            </div>
+          </section>
+          <section class="card conn" aria-labelledby="conn-src-h">
+            <span class="tile a-none" aria-hidden="true"><svg class="ic" viewBox="0 0 16 16"><circle cx="4.5" cy="4" r="1.5"/><circle cx="4.5" cy="12" r="1.5"/><circle cx="11.5" cy="6" r="1.5"/><path d="M4.5 5.5v5M11.5 7.5c0 2-3 2-7 3"/></svg></span>
+            <div class="conn-body">
+              <div class="row"><h2 id="conn-src-h">Source</h2><span class="pill">Non-commercial</span></div>
+              <p class="muted">Desq is source-available, free for non-commercial use. Run it on your own computer or your own Cloudflare account, and change it as you like.</p>
+              <a class="btn small" href="https://github.com/lawyki/Desqlab-source" target="_blank" rel="noopener">github.com/lawyki/Desqlab-source</a>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <div class="settings-view view hidden" id="settings-view">
+        <header class="page-head set-head">
+          <h1>Settings</h1>
+          <input id="set-find" class="set-find" type="search" placeholder="Find a setting" aria-label="Find a setting" autocomplete="off" enterkeyhint="search" />
+        </header>
+        <section class="set-account card" aria-labelledby="set-account-h">
+          <span class="set-avatar" id="set-avatar" aria-hidden="true">D</span>
+          <div class="set-account-body">
+            <h2 id="set-account-h">Account</h2>
+            <p class="muted small" id="account-sub">Not signed in: your pages stay in this browser</p>
+            <div id="who" class="who hidden"></div>
+            <p class="model-line small muted" id="set-model-line"></p>
+          </div>
+          <div class="set-account-acts">
+            <button type="button" class="btn small primary only-guest" id="signin-settings">Sign in</button>
+            <a class="btn small only-member" href="#connections">Connections</a>
+            <a class="btn small only-member" id="set-export" href="api/export" download="desq-export.json">Download the notebook</a>
+          </div>
+        </section>
+        <div class="set-layout">
+          <nav class="set-nav" id="settings-nav" aria-label="Sections of Settings"></nav>
+          <div class="set-body" id="set-body"></div>
+        </div>
+        <p class="set-empty muted hidden" id="set-none">No setting matches. Try another word, or press ⌘K to search everything.</p>
+        <section class="set-about" id="set-about" aria-labelledby="set-about-h">
+          <h2 id="set-about-h" class="eyebrow">About Desq</h2>
+          <div class="set-links">
+            <a class="set-link" href="#about"><span class="sl-ic" aria-hidden="true"><svg class="ic" viewBox="0 0 16 16"><path d="M8 4.5c-1.5-1.2-3.5-1.5-5.5-1.5v9.5c2 0 4 .3 5.5 1.5 1.5-1.2 3.5-1.5 5.5-1.5V3c-2 0-4 .3-5.5 1.5zM8 4.5v9"/></svg></span><span><b>How Desq works</b><span>Grading, step checks, levels, what is stored</span></span></a>
+            <a class="set-link" href="privacy.html" target="_blank" rel="noopener"><span class="sl-ic" aria-hidden="true"><svg class="ic" viewBox="0 0 16 16"><path d="M8 2.5 13 4.5v3.5c0 3-2.2 5-5 5.5-2.8-.5-5-2.5-5-5.5V4.5z"/></svg></span><span><b>Privacy</b><span>What Desq™ keeps, and where</span></span></a>
+            <a class="set-link" href="licenses.html" target="_blank" rel="noopener"><span class="sl-ic" aria-hidden="true"><svg class="ic" viewBox="0 0 16 16"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12M6 8h4M6 10.5h2.5"/></svg></span><span><b>Licences</b><span>The code and fonts Desq uses from others</span></span></a>
+            <a class="set-link" href="https://github.com/lawyki/Desqlab-source" target="_blank" rel="noopener"><span class="sl-ic" aria-hidden="true"><svg class="ic" viewBox="0 0 16 16"><circle cx="4.5" cy="4" r="1.5"/><circle cx="4.5" cy="12" r="1.5"/><circle cx="11.5" cy="6" r="1.5"/><path d="M4.5 5.5v5M11.5 7.5c0 2-3 2-7 3"/></svg></span><span><b>Source on GitHub</b><span>github.com/lawyki/Desqlab-source · PolyForm Noncommercial licence</span></span></a>
+            <a class="set-link hidden" id="set-terms" href="#" target="_blank" rel="noopener"><span class="sl-ic" aria-hidden="true"><svg class="ic" viewBox="0 0 16 16"><path d="M3.5 2.5h9v11h-9z"/><path d="M5.5 5h5M5.5 7.5h5M5.5 10h3"/></svg></span><span><b>Terms of use</b><span>The rules for using Desq™</span></span></a>
+            <button type="button" class="set-link" id="set-keys"><span class="sl-ic" aria-hidden="true"><svg class="ic" viewBox="0 0 16 16"><rect x="1.5" y="4" width="13" height="8" rx="1.5"/><path d="M4 6.5h.1M6.5 6.5h.1M9 6.5h.1M11.5 6.5h.1M5 9.5h6"/></svg></span><span><b>Keyboard shortcuts</b><span>Every key on one sheet (?)</span></span></button>
+          </div>
+          <p class="set-fine muted small">Desq is free, and its source is public for non-commercial use. It is not made, approved or supported by the Matriculation Examination Board (YTL).</p>
+        </section>
+      </div>
+
+      <div class="about-view view hidden" id="about-view">
+        <article class="prose" id="about-body" aria-busy="true"></article>
+      </div>
+
+      <div class="search-view view hidden" id="search-view">
+        <header class="page-head">
+          <h1>Search</h1>
+          <p class="muted lede">Titles, statements in English and Finnish, answers and marking guidelines. Formulas count as their LaTeX; “quoted words” go together.</p>
+        </header>
+        <input id="content-search" class="content-search" type="search" placeholder="e.g. derivative, ääriarvo, x^2" aria-label="Search in task content" enterkeyhint="search" autocomplete="off" />
+        <div class="search-filters" role="group" aria-label="Filters">
+          <label>Course <select id="sf-course"><option value="">Any</option></select></label>
+          <label>Set <select id="sf-set"><option value="">Any</option><option value="none">Not in a set</option></select></label>
+          <label>Status
+            <select id="sf-status">
+              <option value="">Any</option>
+              <option value="unanswered">Not answered</option>
+              <option value="answered">Answered, not graded</option>
+              <option value="graded">Graded</option>
+            </select>
+          </label>
+          <span class="score-range" role="group" aria-label="Score range in percent">Score
+            <input id="sf-min" type="number" min="0" max="100" step="5" placeholder="0" aria-label="Lowest score, percent" />
+            to <input id="sf-max" type="number" min="0" max="100" step="5" placeholder="100" aria-label="Highest score, percent" /> %</span>
+          <button type="button" class="btn ghost" id="sf-clear">Clear filters</button>
+        </div>
+        <p id="search-count" class="muted small" role="status"></p>
+        <ol id="search-results" class="search-results" aria-label="Results"></ol>
+      </div>
+
+      <div class="trash-view view hidden" id="trash-view">
+        <header class="page-head">
+          <h1>Trash</h1>
+          <p class="muted lede">Deleted tasks and sets wait here. “Restore” puts them back: a task returns to its set, a set gets its tasks back.</p>
+        </header>
+        <div id="trash-body" aria-live="polite"></div>
+      </div>
+
+      <div class="editor-view hidden" id="editor-view">
+        <h1 class="sr-only">Task</h1>
+        <div class="task-bar" id="task-bar">
+        <button type="button" class="ibtn tb-back" id="task-back" aria-label="Back"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg></button>
+        <div class="phone-tabs seg" id="phone-tabs" role="tablist" aria-label="Answer, steps and grade">
+          <button type="button" role="tab" data-ptab="answer" aria-selected="true">Answer</button><button type="button" role="tab" data-ptab="steps" aria-selected="false">Steps</button><button type="button" role="tab" data-ptab="grade" aria-selected="false">Grade</button>
+        </div>
+        <span class="tb-save" id="tb-save"></span>
+        </div>
+        <div class="ribbon" id="ribbon" role="toolbar" aria-label="Editor">
+          <button type="button" data-bar="typeset" class="btn small primary rb-main" id="rb-typeset" title="Typeset: Claude lays your answer out as LaTeX, and Export as PDF"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.500h5.500L12 5v8.500H4zM9.500 2.500V5H12M6 8.500h4M6 11h2.500"/></svg>Typeset</button>
+          <button type="button" data-bar="center" class="btn small ghost rb-w1" data-rb="center" title="Center this line for a key result, or put it back to the left (Tab). A figure goes to the middle, then beside your steps"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11M5 8h6M3.5 12.5h9"/></svg><span class="rb-word1">Center</span></button>
+          <button type="button" data-bar="table" class="btn small ghost rb-w1" data-rb="table" title="Add a table where the cursor is: rows, columns and lines by hand (more shapes in Ctrl+K)"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v9h-11zM2.5 8h11M6.5 3.5v9"/></svg><span class="rb-word1">Table</span></button>
+          <button type="button" data-bar="figure" class="btn small ghost rb-w1" data-rb="figure"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 13.5h11l-11-7z"/><path d="M8 5.5V1.8M8 1.8 6.6 3.4M8 1.8l1.4 1.6"/></svg><span class="rb-word1">Figure</span></button>
+          <button type="button" data-bar="graph" class="btn small ghost rb-w2" data-rb="graph"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5v10.5h10.5"/><path d="M4.5 11C7 11 7.5 4.5 12.5 4"/></svg><span class="rb-word2">Graph</span></button>
+          <button type="button" data-bar="space" class="btn small ghost" data-rb="space" title="Draw in three dimensions where the cursor is: solids, planes, vectors, surfaces"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2l5.2 3v6L8 14l-5.2-3V5zM8 8v6M8 8l5.2-3M8 8 2.8 5"/></svg>3D</button>
+          <button type="button" data-bar="picture" class="btn small ghost rb-w1" data-rb="picture" aria-label="Picture" title="Add a picture: a photo of your paper, a screenshot. You can also paste one or drop it in the answer"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M2.500 11.500 6 8l2.500 2.500L10.500 8.500l3 3M10.500 6h.01"/></svg><span class="rb-word1">Picture</span></button>
+          <span class="rb-calc left" data-bar="calc"><button type="button" class="btn small ghost rb-w2" data-rb="calc" aria-expanded="false" title="Calculate where the cursor is: exact values, equations, derivatives, integrals (Ctrl+Enter)"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2" width="10" height="12" rx="2"/><path d="M5.5 5h5M5.5 8.2h.01M8 8.2h.01M10.5 8.2h.01M5.5 11h.01M8 11h.01M10.5 11h.01"/></svg><span class="rb-word2">Calculator</span></button><span class="rb-two" role="group" aria-label="Calculator"><button type="button" data-rb="calc-in" title="A calculator where the cursor is, as a part of the answer (Ctrl+Enter)">In the answer</button><button type="button" data-rb="calc-float" title="A small window that stays over every page (Ctrl+Shift+Enter)">Floating</button></span></span>
+          <button type="button" data-bar="sheet" class="btn small ghost" data-rb="sheet" title="A spreadsheet for measurements: formulas, a fit and a graph of the table"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.500 3.500h11v9.500h-11zM2.500 6.500h11M2.500 9.700h11M6 6.500V13M9.700 6.500V13"/></svg>Spreadsheet</button>
+          <span class="rb-head left only-doc" data-bar="heading"><button type="button" class="btn small ghost" data-rb="heading" title="Make this line a section heading, or put it back to text (type # and a space at the start of a line)"><span class="fm" aria-hidden="true">H</span><span class="rb-word"><span>Heading</span><b aria-hidden="true">Heading</b></span></button><span class="rb-size" role="group" aria-label="Text size"><button type="button" data-size="-1" aria-label="Smaller"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6h7"/></svg></button><span class="rb-track" role="slider" tabindex="0" aria-label="Text size"><i></i></span><button type="button" data-size="1" aria-label="Larger"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 2.5v7M2.5 6h7"/></svg></button><input class="rb-num" type="text" inputmode="numeric" maxlength="3" autocomplete="off" aria-label="Text size"></span></span>
+          <button type="button" data-bar="formulas" class="btn small ghost fs-toggle" id="formula-btn" aria-controls="formula-panel" aria-expanded="false" aria-keyshortcuts="F" title="The formulas the exam tables allow (F)"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h6l2.5 2.5v8.5H4zM6.5 7h3M6.5 9.5h3"/></svg>Formula sheet</button>
+          <button type="button" data-bar="lens" class="btn small ghost lens-btn hidden" id="lens-btn" title="Lens: a small visualizer that floats over the task"><svg class="lens-mark" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><circle cx="2" cy="2" r="0.62" opacity="0.4"/><circle cx="2" cy="6" r="0.62" opacity="0.4"/><circle cx="2" cy="10" r="0.62" opacity="0.4"/><circle cx="2" cy="14" r="0.62" opacity="0.4"/><circle cx="2" cy="18" r="0.62" opacity="0.4"/><circle cx="6" cy="2" r="0.62" opacity="0.4"/><circle cx="6" cy="6" r="1.41"/><circle cx="6" cy="10" r="1.61"/><circle cx="6" cy="14" r="1.41"/><circle cx="6" cy="18" r="0.62" opacity="0.4"/><circle cx="10" cy="2" r="0.62" opacity="0.4"/><circle cx="10" cy="6" r="1.61"/><circle cx="10" cy="10" r="1.80"/><circle cx="10" cy="14" r="1.61"/><circle cx="10" cy="18" r="0.62" opacity="0.4"/><circle cx="14" cy="2" r="0.62" opacity="0.4"/><circle cx="14" cy="6" r="1.41"/><circle cx="14" cy="10" r="1.61"/><circle cx="14" cy="14" r="1.41"/><circle cx="14" cy="18" r="0.62" opacity="0.4"/><circle cx="18" cy="2" r="0.62" opacity="0.4"/><circle cx="18" cy="6" r="0.62" opacity="0.4"/><circle cx="18" cy="10" r="0.62" opacity="0.4"/><circle cx="18" cy="14" r="0.62" opacity="0.4"/><circle cx="18" cy="18" r="0.62" opacity="0.4"/></svg>Lens</button>
+          <button type="button" data-bar="print" class="btn small ghost only-member" id="rb-print" title="Print the task or save it as PDF (Ctrl+P)"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6V2.5h7V6M4.5 11h-2V6h11v5h-2M4.5 9h7v4.5h-7z"/></svg><span class="rb-label">Print</span></button>
+          <button type="button" data-bar="copy" class="btn small ghost only-guest" id="copy-link" title="Copy a link to this task"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M7 9a2.5 2.5 0 0 0 3.5 0l2-2A2.5 2.5 0 0 0 9 3.5L8.5 4M9 7a2.5 2.5 0 0 0-3.5 0l-2 2A2.5 2.5 0 0 0 7 12.5l.5-.5"/></svg><span class="rb-label">Copy link</span></button>
+          <button type="button" data-bar="image" class="btn small ghost only-guest" id="save-image" title="Save the statement and the answer as a PNG image"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="9" rx="1.5"/><circle cx="6" cy="7" r="1.2"/><path d="m3 12 3.5-3 2.5 2 2-1.5 2.5 2"/></svg><span class="rb-label">Save as image</span></button>
+          <button type="button" data-bar="lang" class="btn small ghost" id="lang-btn" popovertarget="lang-menu" aria-haspopup="listbox" aria-expanded="false" aria-label="EN, language: English" title="Language"><span id="lang-now" translate="no">EN</span><svg class="ic lang-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></button>
+          <button type="button" data-bar="duplicate" class="rb-off btn small ghost only-member" id="rb-dup" title="A copy of this task with its answer"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M3.5 10.5h-1v-8h8v1"/></svg><span class="rb-label">Duplicate</span></button>
+          <button type="button" data-bar="formula" class="rb-off btn small ghost" data-rb="formula" title="Add a formula where the cursor is (Ctrl+E)"><span class="fm" aria-hidden="true">√x</span>Formula</button>
+          <button type="button" data-bar="text" class="rb-off btn small ghost" data-rb="text" title="Back to text (Esc in a formula)">Text</button>
+          <span class="rb-off rb-pair" data-bar="arrows"><button type="button" class="btn small ghost sym" data-rb="implies" aria-label="Insert implies" title="Implies">⇒</button><button type="button" class="btn small ghost sym" data-rb="iff" aria-label="Insert equivalent" title="Equivalent">⇔</button></span>
+        </div>
+        <div class="pic-dock" id="pic-dock"></div>
+        <div class="page">
+          <div id="drive-conflict" class="drive-conflict hidden" role="status"></div>
+          <div id="review-note" class="review-note hidden" role="status"></div>
+          <nav id="set-nav" class="set-nav hidden" aria-label="Tasks of this set">
+            <span id="set-nav-crumbs" class="set-nav-crumbs"></span><a href="#" id="set-nav-title"></a><span id="set-nav-pos"></span>
+            <span class="set-nav-buttons">
+              <button type="button" class="btn ghost" id="prev-task" title="Previous task (K or Ctrl+←)">‹ Previous</button>
+              <button type="button" class="btn ghost" id="next-task" title="Next task (J or Ctrl+→)">Next ›</button>
+            </span>
+          </nav>
+          <header class="task-head" id="task-head">
+            <div class="phead">
+              <span class="tile l" id="task-tile" aria-hidden="true">≡</span>
+              <div class="phead-text">
+                <p class="muted small task-crumb" id="task-crumb"></p>
+                <input id="title" class="title-input" placeholder="Task title, e.g. Extreme values of a cubic" aria-label="Task title" />
+              </div>
+              <span class="pill area" id="task-points"></span>
+              <button type="button" class="ibtn" id="edit-task" aria-label="Edit task" title="Edit the task itself: statement, points, marking guidelines"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.800 2.900a1.500 1.500 0 0 1 2.300 2.300L5.500 12.800l-3 .700.700-3z"/><path d="m9.500 4.200 2.300 2.300"/></svg></button>
+            </div>
+            <div class="chips-row" id="task-chips"></div>
+          </header>
+
+          <div class="deck hidden" id="deck"></div>
+
+          <section class="stmt" id="prompt-block">
+            <div class="stmt-head"><h2 class="chip-s" id="prompt-title">Task</h2>
+              <span class="hint" id="prompt-hint">Paste or write the task statement. Formulas: Ctrl+E</span>
+              <button type="button" class="ibtn stmt-copy" id="prompt-copy" aria-label="Copy the statement" title="Copy the statement"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.500" y="5.500" width="8" height="8" rx="1.500"/><path d="M3.500 10.500h-1v-8h8v1"/></svg></button></div>
+            <div id="prompt-view" class="stmt-view selectable"></div>
+            <div id="prompt-host" class="editor-host prompt"></div>
+            <div id="prompt-fi-host" class="editor-host prompt hidden" lang="fi"></div>
+          </section>
+
+          <nav class="ways" id="ways" aria-label="Ways at this task"></nav>
+          <div class="try-note" id="try-note"></div>
+          <section class="block answer-block" id="answer-block">
+            <div class="block-head"><h2 class="eyebrow">Answer</h2><span class="hint keys" id="answer-hint">Two spaces open a formula and close it again (Ctrl+E works too). Tab centers a line. Write one step per formula so each step can be checked.</span><button type="button" class="source-toggle" aria-pressed="false" title="Show the LaTeX beside the answer"><span class="st-tex">T<sub>e</sub>X</span> beside</button></div>
+            <div id="answer-host" class="editor-host answer"></div>
+            <div class="step-badges" id="step-badges" aria-hidden="true"></div>
+            <button type="button" class="doc-src hidden" id="doc-src">Open source</button>
+          </section>
+
+          <div id="parts" class="parts"></div>
+          <div class="part-add"><button type="button" class="btn" id="add-part" title="Long tasks have parts a), b), c), each with its own statement, answer and step check">Split into parts a), b)</button></div>
+          <details class="guide stmt" id="guidelines-block">
+            <summary class="stmt-head"><span class="chip-s"><svg class="ic guide-lock" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.500" y="7" width="9" height="6.500" rx="1.750"/><path d="M5.500 7V5.250a2.500 2.500 0 0 1 5 0V7"/></svg><svg class="ic guide-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.500 10.500 8 6 12.500"/></svg><span id="guidelines-name">Marking guidelines</span></span><span class="hint" id="guidelines-hint"></span></summary>
+            <div id="guidelines-view" class="stmt-view selectable"></div>
+            <textarea id="guidelines" rows="3" aria-label="Marking guidelines" placeholder="e.g. 2 p: derivative correct. 2 p: zeros of the derivative. 2 p: sign table and justification ..."></textarea>
+          </details>
+          <details class="guide stmt task-details" id="task-details">
+            <summary class="stmt-head"><span class="chip-s"><svg class="ic guide-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.500 10.500 8 6 12.500"/></svg><span>Details</span></span><span class="hint" id="details-hint">Subject, source, points, set, skills and tools</span></summary>
+            <div class="meta-row">
+              <label>Subject
+                <select id="subject">
+                  <option>Mathematics (long)</option>
+                  <option>Mathematics (short)</option>
+                  <option>Physics</option>
+                  <option>Chemistry</option>
+                  <option>Biology</option>
+                  <option>Other</option>
+                  <option hidden>Document</option>
+                </select>
+              </label>
+              <label>Source <input id="source" placeholder="e.g. K2025 task 5" /></label>
+              <a id="origin-link" class="hint hidden" target="_blank" rel="noopener">Open file in Drive</a>
+              <label>Max points <input id="max-points" type="number" min="1" max="60" /></label>
+              <label>Set <select id="task-set"><option value="">None</option></select></label>
+              <label>Skills <input id="skills" placeholder="e.g. quadratic-formula, discriminant" title="1 to 4 skills this task practises (lower case, words joined by hyphens). Review picks new tasks by skill. Left empty, the task practises its lobby topic." /></label>
+              <label title="A maths task has what its lobby gives: a calculator with decimals, and the grapher after Algebra I. Basic drills (M and M2) are done by hand. Open CAS only where it can’t solve the task. Physics always has it, part A of an exam has nothing.">Calculator <select id="task-tools"><option value="none">None, by hand</option><option value="off">Decimals only</option><option value="graph">Decimals and a grapher that doesn’t solve the task</option><option value="grapher">Decimals and the whole grapher</option><option value="on">CAS and graphs</option><option value="physics">CAS and graphs, with units (physics)</option></select></label>
+              <label class="as-check"><input type="checkbox" id="task-assigned" /> Assigned by your teacher</label>
+              <label class="as-check"><input type="checkbox" id="task-training" /> Matriculation training</label>
+              <div class="meta-actions">
+                <span class="save-state" id="save-state"></span>
+                <button class="btn ghost" id="print-task" title="Print the task or save it as PDF (Ctrl+P)"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6V2.5h7V6M4.5 11h-2V6h11v5h-2M4.5 9h7v4.5h-7z"/></svg>Print</button>
+                <button class="btn ghost" id="duplicate-task" title="A copy of this task with its answer"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M3.5 10.5h-1v-8h8v1"/></svg>Duplicate</button>
+                <button class="btn ghost danger" id="delete-task" title="Move to trash">Delete</button>
+              </div>
+            </div>
+          </details>
+        </div>
+      </div>
+    </main>
+
+    <aside class="results hidden" id="results" aria-label="Checks and grading">
+      <div class="actions">
+        <button type="button" class="btn act-fm" id="act-formula" aria-label="Add a formula"><span class="fm" aria-hidden="true">√x</span></button>
+        <button class="btn" id="check-btn">Check steps</button>
+        <button class="btn primary" id="grade-btn">Grade answer</button>
+      </div>
+      <div class="model-line" id="model-line"></div>
+      <div class="score-line hidden" id="score-line"></div>
+      <div class="tabs" role="tablist" aria-label="Checks, grading and history">
+        <button type="button" data-tab="steps" class="active" role="tab" id="tabbtn-steps" aria-controls="tab-steps" aria-selected="true">Steps</button>
+        <button type="button" data-tab="grade" role="tab" id="tabbtn-grade" aria-controls="tab-grade" aria-selected="false" tabindex="-1">Grade</button>
+        <button type="button" data-tab="lean" role="tab" id="tabbtn-lean" aria-controls="tab-lean" aria-selected="false" tabindex="-1" class="hidden" title="Verify the steps with the Lean proof assistant">Lean</button>
+        <button type="button" data-tab="history" role="tab" id="tabbtn-history" aria-controls="tab-history" aria-selected="false" tabindex="-1">History</button>
+        <button type="button" data-tab="versions" role="tab" id="tabbtn-versions" aria-controls="tab-versions" aria-selected="false" tabindex="-1" title="Saved versions of this task: see what changed and restore one">Versions</button>
+      </div>
+      <div class="tab-body selectable" id="tab-steps" role="tabpanel" aria-labelledby="tabbtn-steps" tabindex="0"><p class="empty">Run “Check steps” to compare each formula with the one before it.</p></div>
+      <div class="tab-body selectable hidden" id="tab-grade" role="tabpanel" aria-labelledby="tabbtn-grade" tabindex="0"><p class="empty">No grading yet.</p></div>
+      <div class="tab-body selectable hidden" id="tab-lean" role="tabpanel" aria-labelledby="tabbtn-lean" tabindex="0"></div>
+      <div class="tab-body selectable hidden" id="tab-history" role="tabpanel" aria-labelledby="tabbtn-history" tabindex="0"><p class="empty">No gradings yet.</p></div>
+      <div class="tab-body selectable hidden" id="tab-versions" role="tabpanel" aria-labelledby="tabbtn-versions" tabindex="0"></div>
+      <div class="doc-rail" id="doc-rail"></div>
+      <div class="deck-rail" id="deck-rail"></div>
+      <div class="actions grade-bar" id="grade-bar"><button type="button" class="btn" id="gb-try">Try again</button><button type="button" class="btn primary" id="gb-next">Next task</button></div>
+    </aside>
+  </div>
+
+  <!-- phone: the places in one glass bar and the profile on a button of its own, which closes the tasks while they are out (hidden while a task is open: its actions
+       take the bottom). Reading down the page folds the bar into the place you are on; that button opens it again. -->
+  <nav class="tabbar" id="tabbar" aria-label="Main">
+    <div class="tb-cap" id="tb-cap">
+      <a href="./" data-tb="home"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 7.2 8 2.8l5.5 4.4V13a.5.5 0 0 1-.5.5H9.5v-4h-3v4H3a.5.5 0 0 1-.5-.5z"/></svg><span id="tb-home-label">Today</span></a>
+      <a href="#lobbies" data-tb="lobbies"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg>Lobbies</a>
+      <a href="#visualizers" data-tb="visualizers"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5v11M2.5 8h11"/><circle cx="10.4" cy="5.6" r=".9"/></svg>Visualizers</a>
+      <a href="#academy" data-tb="academy"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 13.5h5a2.25 2.25 0 0 0 0-4.5h-3a2.25 2.25 0 0 1 0-4.5h3.2"/><circle cx="3" cy="13.5" r="1.3"/><path d="M10.5 2.5v4M10.5 2.7h3l-.9 1.2.9 1.2h-3"/></svg>Academy</a>
+    </div>
+    <button type="button" class="tb-mini" id="tb-mini" aria-label="Show the tabs" tabindex="-1"></button>
+    <a href="#profile" class="tb-me" data-tb="profile" aria-label="Profile"><span class="avatar" id="tb-face" aria-hidden="true" translate="no"><svg class="ic" viewBox="0 0 16 16"><circle cx="8" cy="5.5" r="2.7"/><path d="M3 13.5c.6-2.7 2.5-4 5-4s4.4 1.3 5 4"/></svg></span></a>
+    <button type="button" class="tb-more" data-tb="tasks" aria-controls="sidebar"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg><span class="sr-only">Close</span></button>
+  </nav>
+
+  <div class="modal hidden" id="drive-browser" role="dialog" aria-label="Open from Google Drive">
+    <div class="modal-card">
+      <div class="modal-head"><h2 id="drive-browser-title">Open from Google Drive</h2><button class="btn ghost" id="drive-close" aria-label="Close">✕</button></div>
+      <p class="muted small" id="drive-browser-help">The files you picked (PDF, Google Doc, Word, text, LaTeX or image). Desq can open these files only, not the rest of your Drive. Their tasks become separate Desq tasks that link back to the file; answers in the file become the marking guidelines.</p>
+      <label class="hint drive-newset" id="drive-newset-wrap"><input type="checkbox" id="drive-newset" checked /> <span id="drive-newset-label">Put the new tasks in a new set, named after the file</span></label>
+      <ul class="drive-list" id="drive-list"></ul>
+      <div class="drive-status" id="drive-status"></div>
+    </div>
+  </div>
+  <div class="modal hidden" id="edit-dialog" role="alertdialog" aria-modal="true" aria-labelledby="edit-title" aria-describedby="edit-text">
+    <div class="modal-card edit-card">
+      <h2 id="edit-title">Edit this task?</h2>
+      <p id="edit-text">Edit mode opens the statement, the points and the marking guidelines for changes. It also unlocks the marking guidelines, which usually give the answer away, so a ready-made task can be spoiled. Your answers and gradings stay as they are.</p>
+      <div class="modal-foot"><button type="button" class="btn primary" id="edit-no">No, keep solving</button><button type="button" class="btn danger-fill" id="edit-yes">Yes, edit</button></div>
+    </div>
+  </div>
+  <div class="modal hidden" id="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+    <div class="modal-card edit-card">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-text"></p>
+      <div class="modal-foot"><button type="button" class="btn primary" id="confirm-no">No</button><button type="button" class="btn danger-fill" id="confirm-yes">Yes</button></div>
+    </div>
+  </div>
+  <div class="modal hidden" id="examday-dialog" role="dialog" aria-modal="true" aria-labelledby="examday-title">
+    <div class="modal-card examday-card">
+      <div class="modal-head"><h2 id="examday-title">Add an exam day</h2><button type="button" class="btn ghost" id="examday-close" aria-label="Close">✕</button></div>
+      <form id="examday-form">
+        <p class="examday-set hidden" id="examday-set" translate="no"></p>
+        <label id="examday-name-row"><span>Name</span><input id="examday-name" maxlength="120" placeholder="MAA05 course exam" autocomplete="off" /></label>
+        <label><span>Day</span><input id="examday-date" type="date" min="2020-01-01" max="2099-12-31" required /></label>
+        <div class="examday-times"><label><span>Starts (optional)</span><input id="examday-time" type="time" /></label><label id="examday-end-row"><span>Ends (optional)</span><input id="examday-end" type="time" /></label></div>
+        <p id="examday-error" role="alert"></p>
+        <div class="modal-foot"><button type="button" class="btn ghost hidden" id="examday-remove">Remove the day</button><button type="button" class="btn" id="examday-cancel">Cancel</button><button type="submit" class="btn primary">Save</button></div>
+      </form>
+    </div>
+  </div>
+  <div class="modal hidden" id="sort-dialog" role="dialog" aria-modal="true" aria-labelledby="sort-title">
+    <div class="modal-card sort-card">
+      <div class="modal-head"><h2 id="sort-title">Sort my tasks into lobbies</h2><button type="button" class="btn ghost" id="sort-close" aria-label="Close">✕</button></div>
+      <div id="sort-body" class="sort-body"></div>
+      <div class="modal-foot"><button type="button" class="btn" id="sort-cancel">Cancel</button><button type="button" class="btn primary" id="sort-go" disabled>Move</button></div>
+    </div>
+  </div>
+  <div class="modal hidden" id="print-dialog" role="dialog" aria-modal="true" aria-labelledby="print-title">
+    <div class="modal-card print-card">
+      <div class="modal-head"><h2 id="print-title">Print</h2><button type="button" class="btn ghost" id="print-close" aria-label="Close">✕</button></div>
+      <fieldset class="print-field" id="print-scope-box"><legend>What</legend>
+        <label><input type="radio" name="print-scope" value="task" checked /> This task</label>
+        <label><input type="radio" name="print-scope" value="set" /> <span id="print-set-label">The whole set</span></label>
+      </fieldset>
+      <fieldset class="print-field"><legend>Version</legend>
+        <label><input type="radio" name="print-mode" value="answers" checked /> With the answers</label>
+        <label><input type="radio" name="print-mode" value="paper" /> Exam paper: statements and points, no answers</label>
+      </fieldset>
+      <label class="print-opt"><input type="checkbox" id="print-grading" /> Include the grading <span class="hint" id="print-grading-hint"></span></label>
+      <label class="print-opt">Statements in <select id="print-lang"><option value="en">English</option><option value="fi">Finnish</option></select></label>
+      <p class="hint">For a PDF, choose “Save as PDF” in the print dialog.</p>
+      <div class="modal-foot"><button type="button" class="btn" id="print-cancel">Cancel</button><button type="button" class="btn primary" id="print-go">Print</button></div>
+    </div>
+  </div>
+  <div id="print-root" class="print-root"></div>
+  <aside class="formula-panel hidden" id="formula-panel" aria-labelledby="fs-title">
+    <div class="fs-head">
+      <h2 id="fs-title">Formula sheet</h2>
+      <button type="button" class="ibtn" id="fs-close" aria-label="Hide the formula sheet" title="Hide (F)"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
+    </div>
+    <input id="fs-search" class="search" type="search" placeholder="Search, e.g. derivative or sinilause" aria-label="Search formulas, in English or Finnish" autocomplete="off" />
+    <p class="fs-help">Click a formula to copy it, then paste it into an answer.</p>
+    <div id="fs-body" class="fs-body"></div>
+  </aside>
+  <div id="save-menu" class="save-menu hidden" role="dialog" aria-label="Saving"></div>
+  <div id="toast" class="toast hidden" role="status"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

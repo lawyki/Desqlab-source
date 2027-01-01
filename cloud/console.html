@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex" />
+<meta name="color-scheme" content="light dark" />
+<title>Desq · Console</title>
+<link rel="icon" href="/favicon.svg?v=8" type="image/svg+xml" />
+<link rel="stylesheet" href="/corners.css" />
+<style nonce="__NONCE__">
+/* Everything here is text of a request: it is always put in with textContent, never as HTML. */
+@font-face { font-family: Inter; src: url(/fonts/inter-latin.woff2) format('woff2'); font-weight: 100 900; font-display: swap; }
+:root {
+  --bg: #f2f5fa; --panel: #fff; --sunk: #edf1f7; --hover: #e8edf6; --on: #dfe8fb; --ink: #17202c; --soft: #526072; --faint: #66748a;
+  --blue: #2a5bd0; --green: #17753a; --red: #bd2333; --amber: #8a5b00; --lift: 0 1px 2px rgb(30 45 80 / .06), 0 14px 34px -22px rgb(30 45 80 / .4);
+  --mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+}
+:root[data-theme='dark'] {
+  --bg: #0d1118; --panel: #151b25; --sunk: #0f141c; --hover: #1d2531; --on: #1f2f50; --ink: #e8edf5; --soft: #a5b1c2; --faint: #8794a8;
+  --blue: #96c0fe; --green: #6dd17f; --red: #ff8d95; --amber: #f3c14f; --lift: 0 1px 2px rgb(0 0 0 / .4), 0 18px 40px -24px rgb(0 0 0 / .9);
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; gap: 12px; padding: 14px 16px 16px; background: var(--bg); color: var(--ink); font: 400 14px/1.45 Inter, system-ui, sans-serif; }
+button, input { font: inherit; color: inherit; border: 0; background: none; }
+button { cursor: pointer; border-radius: var(--r-ctl); }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+[hidden] { display: none !important; }
+header { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; min-height: 34px; }
+h1 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
+.live { display: flex; align-items: center; gap: 7px; padding: 5px 10px; color: var(--soft); font-size: 13px; }
+.live i { width: 8px; height: 8px; border-radius: 50%; corner-shape: round; background: var(--green); }
+.live.off i { background: var(--faint); }
+.live.bad i { background: var(--red); }
+.sum { color: var(--soft); font-size: 13px; font-variant-numeric: tabular-nums; }
+.grow { flex: 1; }
+.kinds { display: flex; gap: 2px; padding: 3px; border-radius: var(--r-card); background: var(--sunk); }
+.kinds button { padding: 5px 11px; color: var(--soft); font-size: 13px; }
+.kinds button[aria-pressed='true'] { background: var(--panel); color: var(--ink); box-shadow: var(--lift); }
+main { display: grid; grid-template-columns: minmax(330px, 5fr) minmax(0, 8fr); gap: 12px; min-height: 0; }
+.pane { min-height: 0; overflow: auto; overscroll-behavior: contain; border-radius: var(--r-pop); background: var(--panel); box-shadow: var(--lift); }
+#list { padding: 6px; }
+.row { display: grid; grid-template-columns: 62px minmax(0, 1fr) auto; gap: 1px 10px; width: 100%; padding: 8px 10px; text-align: left; border-radius: var(--r-card); }
+.row time { color: var(--faint); font-size: 12px; line-height: 20px; font-variant-numeric: tabular-nums; }
+.row b { font-weight: 550; }
+.row .ms { color: var(--soft); font-size: 13px; font-variant-numeric: tabular-nums; }
+.row small { grid-column: 2 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font: 12px/1.5 var(--mono); }
+.row small.err { color: var(--red); font-family: Inter, system-ui, sans-serif; }
+.row[aria-current='true'] { background: var(--on); }
+.st { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; corner-shape: round; background: var(--green); }
+.st.bad { background: var(--red); }
+.st.warn { background: var(--amber); }
+.st.run { background: var(--blue); animation: beat 1.2s ease-in-out infinite alternate; }
+@keyframes beat { to { opacity: .25; } }
+.empty { padding: 44px 24px; color: var(--soft); text-align: center; }
+#detail { padding: 20px 22px 26px; }
+#detail h2 { margin: 0 0 2px; font-size: 20px; font-weight: 650; letter-spacing: -.015em; }
+#detail h3 { margin: 24px 0 8px; font-size: 14px; font-weight: 650; }
+.addr { color: var(--soft); font: 12.5px/1.5 var(--mono); overflow-wrap: anywhere; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px 18px; margin: 16px 0 0; }
+.facts dt { color: var(--faint); font-size: 12px; }
+.facts dd { margin: 0; font-weight: 550; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.wrong { margin-top: 14px; padding: 10px 13px; border-radius: var(--r-card); background: color-mix(in srgb, var(--red) 11%, var(--panel)); color: var(--red); overflow-wrap: anywhere; }
+.call { margin-top: 10px; padding: 12px 14px; border-radius: var(--r-card); background: var(--sunk); }
+.call .top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; color: var(--soft); font-size: 13px; font-variant-numeric: tabular-nums; }
+.call .top b { color: var(--ink); font-size: 14px; }
+.bar { height: 4px; margin: 9px 0 3px; border-radius: 2px; corner-shape: round; background: var(--hover); }
+.bar i { display: block; height: 100%; min-width: 3px; border-radius: 2px; corner-shape: round; background: var(--blue); }
+.bar i.bad { background: var(--red); }
+.act { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.btn { padding: 6px 12px; background: var(--hover); font-weight: 550; font-size: 13px; }
+.call .btn { background: var(--panel); }
+.btn.main, .call .btn.main { background: var(--blue); color: var(--panel); }
+.ask { padding: 9px 12px; border-radius: var(--r-card); background: color-mix(in srgb, var(--amber) 13%, var(--panel)); }
+#back { margin-bottom: 14px; }
+details { margin-top: 8px; }
+summary { cursor: pointer; padding: 3px 0; font-weight: 550; font-size: 13px; color: var(--blue); }
+.body { padding: 10px 12px; border-radius: var(--r-ctl); background: var(--sunk); font: 12.5px/1.55 var(--mono); overflow-wrap: anywhere; }
+.call .body { background: var(--panel); }
+.body .k { color: var(--blue); }
+.body .v { white-space: pre-wrap; }
+.body .n { color: var(--green); }
+.body .in { padding-left: 16px; }
+.body details { margin: 0; }
+.body summary { font: inherit; color: var(--soft); }
+.cut { margin-top: 6px; color: var(--amber); font-size: 12.5px; }
+footer { position: relative; }
+.cmd { display: flex; align-items: center; gap: 10px; padding: 0 14px; border-radius: var(--r-pop); background: var(--panel); box-shadow: var(--lift); font-family: var(--mono); }
+.cmd span { color: var(--blue); font-weight: 700; }
+.cmd input { flex: 1; min-width: 0; padding: 13px 0; outline: none; }
+.cmd input::placeholder { color: var(--faint); }
+#out { position: absolute; right: 0; bottom: calc(100% + 10px); left: 0; max-height: 56vh; overflow: auto; overscroll-behavior: contain; padding: 14px 18px 16px; border-radius: var(--r-pop); background: var(--panel); box-shadow: 0 24px 70px -20px rgb(10 20 45 / .55), 0 2px 8px rgb(10 20 45 / .12); }
+#out table { border-spacing: 0; }
+#out th { padding: 10px 0 4px; text-align: left; font-weight: 650; }
+#out td { padding: 2px 22px 2px 0; vertical-align: top; overflow-wrap: anywhere; }
+#out td:first-child { color: var(--soft); }
+#out code { font-family: var(--mono); color: var(--blue); }
+#out .x { float: right; }
+@media (hover: hover) { .row:hover, .live:hover { background: var(--hover); } .row[aria-current='true']:hover { background: var(--on); } .btn:hover { filter: brightness(.96); } .live { border-radius: var(--r-ctl); } }
+@media (max-width: 820px) {
+  main { grid-template-columns: minmax(0, 1fr); }
+  body.open #list, body:not(.open) #detail { display: none; }
+  .kinds { order: 9; width: 100%; overflow-x: auto; }
+  .kinds button { flex: none; }
+  .cmd input { font-size: 16px; }
+}
+@media (min-width: 821px) { #back { display: none; } }
+@media (prefers-reduced-motion: reduce) { .st.run { animation: none; } }
+</style>
+<script nonce="__NONCE__">
+try {
+  const t = localStorage.getItem('desq-theme')
+  document.documentElement.dataset.theme = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'
+} catch (e) {}
+</script>
+</head>
+<body>
+<header>
+  <h1>Console</h1>
+  <button type="button" class="live" id="live" aria-pressed="true"><i></i><span>Live</span></button>
+  <span class="sum" id="sum"></span>
+  <span class="grow"></span>
+  <div class="kinds" id="kinds" role="group" aria-label="Show"></div>
+</header>
+<main>
+  <section class="pane" id="list" aria-label="Requests"></section>
+  <section class="pane" id="detail" aria-label="One request" tabindex="-1"></section>
+</main>
+<footer>
+  <div id="out" hidden role="status"></div>
+  <form class="cmd" id="cmd"><span aria-hidden="true">›</span><input id="line" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Command" placeholder="Type a command, or help" /></form>
+</footer>
+<script nonce="__NONCE__">
+const $ = (id) => document.getElementById(id)
+const el = (tag, props = {}, ...kids) => {
+  const e = Object.assign(document.createElement(tag), props)
+  e.append(...kids.filter((k) => k !== null && k !== undefined && k !== false))
+  return e
+}
+const API = new URL('api/console/', location.href)
+async function api(path, init = {}) {
+  const res = await fetch(new URL(path, API), { ...init, headers: { 'content-type': 'application/json' } })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw Object.assign(new Error(res.status === 401 ? 'You are signed out. Sign in to Desq and reload this page.' : data.error || `Status ${res.status}`), { status: res.status })
+  return data
+}
+const st = { rows: [], view: 'All', find: '', slow: 0, open: null, rec: null, live: true, lost: '' }
+const clock = (at) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
+const took = (ms) => (ms === undefined ? '' : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`)
+const money = (d) => (d === null || d === undefined ? '' : d === 0 ? '$0' : d < 0.0001 ? '< $0.0001' : `$${d.toFixed(d < 0.01 ? 4 : d < 1 ? 3 : 2)}`)
+const many = (n, one, more = one + 's') => `${n.toLocaleString('en')} ${n === 1 ? one : more}`
+const short = (id) => id.slice(-6)
+const lost = (r) => r.state === 'running' && Date.now() - r.at > 10 * 60 * 1000
+const look = (r) => (r.err ? 'bad' : lost(r) ? 'warn' : r.state === 'running' ? 'run' : r.failed ? 'warn' : '')
+
+// ---------------------------------------------------------------- the list
+const VIEWS = {
+  All: () => true, Errors: (r) => r.err || r.failed || lost(r), Claude: (r) => r.asked, Grading: (r) => r.kind === 'grading', 'Desq AI': (r) => r.kind === 'Desq AI',
+  Calculator: (r) => ['calculator', 'step check'].includes(r.kind), Drive: (r) => r.kind === 'Drive', Saving: (r) => r.kind === 'saving',
+}
+const shown = () => st.rows.filter((r) => (VIEWS[st.view] || ((x) => x.kind.toLowerCase() === st.view.toLowerCase()))(r) && (!st.slow || r.ms >= st.slow * 1000) && (!st.find || `${r.kind} ${r.method} ${r.path} ${r.err || ''} ${r.model || ''} ${r.status} ${short(r.id)}`.toLowerCase().includes(st.find)))
+const rowEls = new Map()
+function rowEl(r) {
+  const key = JSON.stringify(r) + (lost(r) ? 'lost' : '')
+  let have = rowEls.get(r.id)
+  if (have?.key !== key) {
+    const under = r.err || [`${r.method} ${r.path}`, r.asked ? `${many(r.asked, 'call')} to Claude${r.failed ? `, ${r.failed} failed` : ''}${r.cost ? ', ' + money(r.cost) : ''}` : ''].filter(Boolean).join(' · ')
+    const e = el('button', { type: 'button', className: 'row' }, el('time', { textContent: clock(r.at) }), el('span', {}, el('i', { className: 'st ' + look(r) }), el('b', { textContent: r.kind[0].toUpperCase() + r.kind.slice(1) })),
+      el('span', { className: 'ms', textContent: lost(r) ? 'no end seen' : r.state === 'running' ? 'running' : took(r.ms) }), el('small', { className: r.err ? 'err' : '', textContent: under }))
+    e.addEventListener('click', () => open(r.id))
+    have?.e.replaceWith(e)
+    rowEls.set(r.id, (have = { key, e }))
+  }
+  have.e.setAttribute('aria-current', String(st.open === r.id))
+  return have.e
+}
+function draw() {
+  const rows = shown()
+  const list = $('list')
+  const want = rows.map(rowEl)
+  if (!want.length) want.push(el('p', { className: 'empty', textContent: st.lost || (st.rows.length ? 'Nothing here matches. Type all to see everything.' : 'Nothing yet. Use Desq in another window, and each request shows up here.') }))
+  // only what changed is touched, so the focus and the scrolling stay
+  want.forEach((e, i) => list.children[i] !== e && list.insertBefore(e, list.children[i] || null))
+  while (list.children.length > want.length) list.lastChild.remove()
+  const alive = new Set(st.rows.map((r) => r.id))
+  for (const id of rowEls.keys()) if (!alive.has(id)) rowEls.delete(id)
+  const bad = st.rows.filter(VIEWS.Errors).length
+  $('sum').textContent = st.rows.length ? [many(rows.length, 'request'), many(bad, 'error'), `Claude ${money(st.rows.reduce((n, r) => n + (r.cost || 0), 0) || 0)}`].join(' · ') : ''
+  $('kinds').replaceChildren(...Object.keys(VIEWS).map((v) => {
+    const b = el('button', { type: 'button', textContent: v })
+    b.setAttribute('aria-pressed', String(st.view === v))
+    b.addEventListener('click', () => show(v))
+    return b
+  }))
+  const l = $('live')
+  l.className = 'live' + (st.lost ? ' bad' : st.live ? '' : ' off')
+  l.setAttribute('aria-pressed', String(st.live))
+  l.lastChild.textContent = st.lost ? 'No connection' : st.live ? 'Live' : 'Paused'
+}
+function show(view, { find = '', slow = 0 } = {}) {
+  Object.assign(st, { view, find, slow })
+  draw()
+}
+let timer = null
+async function load() {
+  clearTimeout(timer)
+  try {
+    const { rows } = await api('requests')
+    const before = st.rows.find((r) => r.id === st.open)
+    st.rows = rows
+    st.lost = ''
+    const now = rows.find((r) => r.id === st.open)
+    if (now && before && JSON.stringify(now) !== JSON.stringify(before)) open(now.id, { quiet: true })
+  } catch (e) {
+    st.lost = e.message
+  }
+  draw()
+  clearTimeout(timer)
+  if (!st.live || document.hidden) return
+  const last = st.rows[0]
+  timer = setTimeout(load, last && Date.now() - last.at < 60000 ? 2000 : 5000)
+}
+document.addEventListener('visibilitychange', () => (document.hidden ? clearTimeout(timer) : st.live && load()))
+
+// ---------------------------------------------------------------- one request
+// a value with its long texts as they read, not with \n in them
+function tree(v, name, depth = 0) {
+  const label = name === undefined ? null : el('span', { className: 'k', textContent: name + ': ' })
+  if (v && typeof v === 'object') {
+    const keys = Object.keys(v)
+    if (!keys.length) return el('div', {}, label, Array.isArray(v) ? '[]' : '{}')
+    const inside = () => el('div', { className: 'in' }, ...keys.map((k) => tree(v[k], k, depth + 1)))
+    if (depth === 0) return el('div', {}, ...keys.map((k) => tree(v[k], k, 1)))
+    const small = JSON.stringify(v).length < 2500
+    const d = el('details', { open: small }, el('summary', {}, label, Array.isArray(v) ? many(v.length, 'item') : many(keys.length, 'field')))
+    const fill = () => d.open && d.children.length < 2 && d.append(inside())
+    d.addEventListener('toggle', fill)
+    fill()
+    return d
+  }
+  if (typeof v === 'string' && v.length > 1500) {
+    return el('details', {}, el('summary', {}, label, `text, ${many(v.length, 'character')}`), el('div', { className: 'in v', textContent: v }))
+  }
+  return el('div', {}, label, el('span', { className: typeof v === 'string' ? 'v' : 'n', textContent: String(v) }))
+}
+function bodyEl(title, b, isOpen) {
+  if (!b) return null
+  return el('details', { open: isOpen }, el('summary', { textContent: title }), el('div', { className: 'body' }, b.json !== undefined ? tree(b.json) : el('div', { className: 'v', textContent: b.text })),
+    b.cut && el('p', { className: 'cut', textContent: `Left out: ${b.cut.join(', ')}.` }))
+}
+const button = (text, run, cls = 'btn') => {
+  const b = el('button', { type: 'button', className: cls, textContent: text })
+  b.addEventListener('click', () => run(b))
+  return b
+}
+async function again(place, id, call, cost) {
+  const go = async (yes) => {
+    place.replaceChildren(el('span', { textContent: 'Sending …' }))
+    try {
+      await api('repeat', { method: 'POST', body: JSON.stringify({ id, call, yes }) })
+      place.replaceChildren(el('span', { textContent: 'Sent. The answer is at the top of the list.' }))
+    } catch (e) {
+      place.replaceChildren(el('span', { className: 'wrong', textContent: e.message }))
+    }
+    load()
+  }
+  if (call === undefined) return go()
+  place.replaceChildren(el('span', { className: 'ask', textContent: `This asks Claude again and costs ${cost ? 'about ' + money(cost) : 'money'}. Your notebook stays as it is.` }), button('Send again', () => go(true), 'btn main'), button('Cancel', () => paint()))
+}
+const repeatable = (r) => r.state === 'done' && (r.method === 'GET' || (r.method === 'POST' && r.path === '/api/calc'))
+function paint() {
+  const r = st.rec
+  const box = $('detail')
+  if (!r) return box.replaceChildren(el('p', { className: 'empty', textContent: 'Choose a request to see what was sent and what came back.' }))
+  const row = st.rows.find((x) => x.id === r.id) || {}
+  const task = /\/api\/tasks\/\d{4}-\d{2}-\d{2}-([a-z0-9]+)/.exec(r.path)
+  const facts = [['Time', clock(r.at)], ['Took', r.state === 'running' ? (lost(r) ? 'no end seen' : 'still running') : took(r.ms)], ['Status', r.status ?? '-'], ['Data centre', r.colo], ['Tokens', row.asked && `${row.in.toLocaleString('en')} in, ${row.out.toLocaleString('en')} out`], ['Claude cost', row.cost ? money(row.cost) : null]]
+  const acts = el('div', { className: 'act' })
+  acts.append(button('Copy all', async (b) => {
+    await navigator.clipboard.writeText(JSON.stringify(r, null, 2))
+    b.textContent = 'Copied'
+  }))
+  if (repeatable(r)) acts.append(button('Repeat', () => again(acts, r.id)))
+  if (task) acts.append(button('Open the task', () => window.open(new URL('t/' + task[1], location.href))))
+  const total = Math.max(1, r.ms || 0, ...r.calls.map((c) => c.after + (c.ms || 0)))
+  const calls = r.calls.map((c, i) => {
+    const wrong = c.error || (c.status >= 400 && (c.response?.json?.error?.message || `Status ${c.status}`))
+    const bar = el('i', { className: wrong ? 'bad' : '' })
+    bar.style.marginLeft = `${(100 * c.after) / total}%`
+    bar.style.width = `${Math.min(100 - (100 * c.after) / total, (100 * (c.ms || 0)) / total)}%`
+    const u = c.usage
+    const more = el('div', { className: 'act' })
+    if (c.to === 'Claude' && c.path === '/v1/messages' && c.request && c.ms !== undefined) more.append(button('Send again', () => again(more, r.id, i, c.cost)))
+    return el('div', { className: 'call' }, el('div', { className: 'top' }, el('b', { textContent: c.to === 'Claude' ? c.model || 'Claude' : c.to }), el('span', { textContent: c.to === 'Claude' ? '' : c.path }), el('span', { textContent: c.ms === undefined ? 'running' : took(c.ms) }), el('span', { textContent: c.status ? `status ${c.status}` : '' }),
+      u && el('span', { textContent: `${((u.input_tokens || 0) + (u.cache_creation_input_tokens || 0)).toLocaleString('en')} tokens in${u.cache_read_input_tokens ? ` + ${u.cache_read_input_tokens.toLocaleString('en')} from the cache` : ''}, ${(u.output_tokens || 0).toLocaleString('en')} out` }), c.cost > 0 && el('span', { textContent: money(c.cost) })),
+      el('div', { className: 'bar' }, bar), wrong && el('p', { className: 'wrong', textContent: wrong }), c.left && el('p', { className: 'cut', textContent: 'The texts of this call were too much for one record.' }),
+      bodyEl('What was sent', c.request, false), bodyEl('What came back', c.response, Boolean(wrong)), more.childElementCount ? more : null)
+  })
+  const err = row.err || r.error
+  box.replaceChildren(button('Back to the list', () => close(), 'btn'), el('h2', { textContent: r.kind[0].toUpperCase() + r.kind.slice(1) }), el('div', { className: 'addr', textContent: `${r.method} ${r.path}  ·  ${short(r.id)}` }), el('dl', { className: 'facts' }, ...facts.filter(([, v]) => v !== null && v !== undefined && v !== false).map(([k, v]) => el('div', {}, el('dt', { textContent: k }), el('dd', { textContent: String(v) })))),
+    ...(err ? [el('div', { className: 'wrong', textContent: err })] : []), acts, ...(calls.length ? [el('h3', { textContent: 'Behind it' }), ...calls] : []), el('h3', { textContent: 'The request itself' }), bodyEl('What the page sent', r.request, true) || el('p', { className: 'addr', textContent: 'Nothing but the address.' }), ...[bodyEl('What the page got', r.response, true)].filter(Boolean))
+  box.firstChild.id = 'back'
+}
+async function open(id, { quiet = false } = {}) {
+  st.open = id
+  document.body.classList.add('open')
+  if (!quiet) draw()
+  try {
+    const rec = await api('requests/' + id)
+    if (st.open !== id) return
+    st.rec = rec
+    paint()
+    if (!quiet) $('detail').scrollTop = 0
+  } catch (e) {
+    if (st.open === id) $('detail').replaceChildren(el('p', { className: 'empty', textContent: e.message }))
+  }
+}
+function close() {
+  st.open = st.rec = null
+  document.body.classList.remove('open')
+  draw()
+  paint()
+}
+
+// ---------------------------------------------------------------- commands: this list and nothing else
+const say = (...kids) => {
+  const x = button('Close', () => ($('out').hidden = true))
+  x.classList.add('x')
+  $('out').replaceChildren(x, ...kids.map((k) => (typeof k === 'string' ? el('div', { textContent: k }) : k)))
+  $('out').hidden = false
+}
+const table = (groups) => el('table', {}, el('tbody', {}, ...Object.entries(groups).flatMap(([title, rows]) => [el('tr', {}, el('th', { colSpan: 2, textContent: title })), ...Object.entries(rows).map(([k, v]) => el('tr', {}, el('td', { textContent: k }), el('td', { textContent: String(v) })))])))
+const pick = (word) => (word ? st.rows.find((r) => short(r.id) === word || short(r.id).startsWith(word)) : st.rows.find((r) => r.id === st.open) || shown()[0])
+const accountTable = (rows) => el('table', {}, el('tbody', {}, ...rows.flatMap((r) => {
+  const of = (o, own) => Object.entries(o).map(([k, n]) => `${k} ${n}${own?.includes(k) ? '*' : ''}`).join(' · ')
+  return [
+    el('tr', {}, el('th', { colSpan: 2, textContent: `${r.code}  ${r.who}${r.with ? ` · ${r.with}` : ''}${r.seen ? ` · here ${r.seen}` : ''}${r.blocked ? ' · BLOCKED' : ''}` })),
+    ...(r.used ? [el('tr', {}, el('td', { textContent: 'used today (UTC)' }), el('td', { textContent: of(r.used) || 'nothing' }))] : []),
+    ...(r.limits ? [el('tr', {}, el('td', { textContent: 'limits a day' }), el('td', { textContent: of(r.limits, r.own) }))] : []),
+    ...(r.lock != null ? [el('tr', {}, el('td', { textContent: 'full grading opens at' }), el('td', { textContent: `${r.lock}%${r.ownLock ? '*' : ''}` }))] : []),
+  ]
+})))
+// one account changes, and the answer shows how it stands now
+async function setAccount(account, set) {
+  const res = await fetch(new URL('accounts', API), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ account, set }) })
+  const data = await res.json().catch(() => ({}))
+  if (res.ok) say(set ? 'Done. It counts from now on.' : 'As it stands (* = set by you):', accountTable([data.row]))
+  else say(data.error || `Status ${res.status}`, ...(data.rows ? [accountTable(data.rows)] : []))
+}
+const COMMANDS = {
+  help: ['help', 'this list', () => say(el('table', {}, el('tbody', {}, ...Object.values(COMMANDS).map(([use, what]) => el('tr', {}, el('td', {}, el('code', { textContent: use })), el('td', { textContent: what }))))))],
+  all: ['all', 'every request again', () => show('All')],
+  errors: ['errors', 'only what went wrong', () => show('Errors')],
+  kind: ['kind grading', 'one kind: grading, Desq AI, calculator, step check, translation, saving, reading, Drive …', (a) => (a ? show(a) : say('Which kind? For example: kind grading'))],
+  find: ['find tool_choice', 'requests whose address, error or model has this in it', (a) => show('All', { find: a.toLowerCase() })],
+  slow: ['slow 5', 'what took at least so many seconds', (a) => show('All', { slow: Number(a) > 0 ? Number(a) : 3 })],
+  open: ['open 3fa2c1', 'one request by its number; without one, the newest', (a) => (pick(a) ? open(pick(a).id) : say('There is no such request in the list.'))],
+  repeat: ['repeat', 'the open request once more (reading and calculating)', async (a) => {
+    const r = pick(a)
+    if (!r) return say('Open a request first.')
+    if (!repeatable(r)) return say('Only reading and calculating can be repeated as a whole. For a grading, open it and press Send again at one of its calls to Claude.')
+    await api('repeat', { method: 'POST', body: JSON.stringify({ id: r.id }) })
+    await load()
+    say('Done. It is at the top of the list.')
+  }],
+  status: ['status', 'version, models, what works right now and how fast', async () => {
+    say('Asking the storage, the container and Claude …')
+    say(table(await api('status')))
+  }],
+  account: ['account', 'your account and notebook; all settings of one account: account 3fa2c1d4, or its address', async (a) => (a ? setAccount(a, null) : say(table(await api('account'))))],
+  accounts: ['accounts', 'the other accounts: what each used today, its limits (* = set by you)', async () => {
+    say('Counting …')
+    const { rows, more } = await api('accounts')
+    if (!rows.length) return say('There are no other accounts yet.')
+    say(accountTable(rows), ...(more ? [`and ${more} more, not here for longer`] : []))
+  }],
+  limit: ['limit 3fa2c1d4 x10', 'raise all limits of one account ten times; or one of them: limit 3fa2c1d4 chat 300; back: limit 3fa2c1d4 usual. Instead of its number, a part of its address works too', (a) => {
+    const [account, what, n] = a.toLowerCase().split(/\s+/)
+    if (!account || !what) return say('Which account, and what? For example: limit 3fa2c1d4 x10, or limit 3fa2c1d4 chat 300')
+    if (what === 'usual') return setAccount(account, { usual: true })
+    if (/^x\d+$/.test(what)) return setAccount(account, { times: Number(what.slice(1)) })
+    return setAccount(account, { kind: what, limit: /^\d+$/.test(n || '') ? Number(n) : null })
+  }],
+  lock: ['lock 80', 'the full grading opens at 80% of the points, for everyone; for one account: lock 80 3fa2c1d4, or its address, or me; back: lock usual. Without a number it only tells', async (a) => {
+    const [n, account] = a.toLowerCase().split(/\s+/)
+    if (n && !/^(\d{1,3}%?|usual)$/.test(n)) return say('First the number, then the account. For example: lock 80, or lock 60 3fa2c1d4')
+    const to = n === 'usual' ? n : parseInt(n, 10)
+    if (account) return setAccount(account, { lock: to })
+    const res = await fetch(new URL('lock', API), n ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ lock: to }) } : {})
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) return say(data.error || `Status ${res.status}`)
+    say(`${n ? 'Done. ' : ''}The full grading opens at ${data.lock}% of the points for everyone without a lock of their own.`, ...(data.mine != null ? [`Your own notebook: ${data.mine}%.`] : []))
+  }],
+  reset: ['reset 3fa2c1d4', 'limits and lock of one account as they are for everyone. A block stays: use unblock', (a) => (a ? setAccount(a, { reset: true }) : say('Which account?'))],
+  block: ['block 3fa2c1d4', 'stop one account at once: it can only read its notebook, and nothing is deleted', (a) => setAccount(a, { blocked: true })],
+  unblock: ['unblock 3fa2c1d4', 'let it go on', (a) => setAccount(a, { blocked: false })],
+  pause: ['pause', 'stop following', () => follow(false)],
+  live: ['live', 'follow again', () => follow(true)],
+  clear: ['clear', 'empty this log (your notebook is not touched)', async () => {
+    const { removed } = await api('requests', { method: 'DELETE' })
+    close()
+    await load()
+    say(`${many(removed, 'record')} removed.`)
+  }],
+}
+function follow(on) {
+  st.live = on
+  clearTimeout(timer)
+  if (on) load()
+  else draw()
+}
+const past = []
+let back = 0
+$('cmd').addEventListener('submit', async (e) => {
+  e.preventDefault()
+  const line = $('line').value.trim()
+  if (!line) return
+  past.push(line)
+  back = past.length
+  $('line').value = ''
+  $('out').hidden = true
+  const [word, ...rest] = line.split(/\s+/)
+  const c = Object.hasOwn(COMMANDS, word.toLowerCase()) ? COMMANDS[word.toLowerCase()] : null
+  try {
+    if (!c) say(`There is no command “${word}”. Type help to see them all.`)
+    else await c[2](rest.join(' '))
+  } catch (err) {
+    say(err.message)
+  }
+})
+$('line').addEventListener('keydown', (e) => {
+  if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+  e.preventDefault()
+  back = Math.min(past.length, Math.max(0, back + (e.key === 'ArrowUp' ? -1 : 1)))
+  $('line').value = past[back] || ''
+})
+$('live').addEventListener('click', () => follow(!st.live))
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (!$('out').hidden) $('out').hidden = true
+    else if (matchMedia('(max-width: 820px)').matches) close()
+  } else if (e.key === '/' && !e.ctrlKey && !e.metaKey && document.activeElement !== $('line')) {
+    e.preventDefault()
+    $('line').focus()
+  }
+})
+paint()
+load()
+</script>
+</body>
+</html>

@@ -1,0 +1,527 @@
+/* Desq AI (tutor.js): the mark, the line that slides out of it and the chat. Blue asks, amber looks, green holds. Only
+   transform and opacity move. Loaded after phone.css: its phone rules are at the end of this file. */
+/* --tu-f: the mark and the student's own words, --tu-on: what is written on them */
+.tutor, body > .tu-tour { --tu-f: var(--accent-fill); --tu-on: #fff; --tu-g: linear-gradient(150deg, color-mix(in oklch, var(--tu-f) 76%, #fff), var(--tu-f) 62%); }
+/* it floats over the whole site: over the pages, the task window (45, over a builder 410), Lens and the builders (400).
+   Under a slide show (500) and the ⌘K palette (600). The steps after sign-up are a page of their own: under them */
+.tutor { --tu-b: 20px; --tu-r: 20px; position: fixed; z-index: 420; right: 0; bottom: 0; font-size: var(--fs-md); color: var(--ink); }
+html:root.on-signup .tutor { z-index: 44; }
+:root[data-theme='dark'] :is(.tutor, .tu-tour) { --tu-f: color-mix(in srgb, var(--accent-fill) 48%, #0038b0); }
+:root[data-theme='dark'] body[data-space='physics'] :is(.tutor, .tu-tour) { --tu-f: color-mix(in srgb, var(--accent-fill) 48%, #4a10a0); }
+:root[data-theme='dark'] body[data-space='assembly'] :is(.tutor, .tu-tour) { --tu-f: var(--accent-fill); --tu-on: #15161a; }
+/* where the mark stands: --fx and --fy (tutor.js) say how far it is moved from its corner, 0 to 1 of the free space, so
+   it stays on the page in any window and above the bars that come and go. --mr, --mb: its right and bottom edge */
+.tutor {
+  --tu-s: 52px; --tu-top: calc(var(--header-h, 48px) + 10px); --tu-w: 392px; --tu-h: min(640px, 100dvh - var(--tu-top) - var(--tu-b));
+  --tu-fw: calc(100vw - var(--tu-s) - 2 * var(--tu-r)); --tu-fh: calc(100dvh - var(--tu-s) - var(--tu-b) - var(--tu-top));
+  --mr: calc(var(--tu-r) + var(--fx, 0) * var(--tu-fw)); --mb: calc(var(--tu-b) + var(--fy, 0) * var(--tu-fh));
+  --pr: clamp(16px, var(--mr), 100vw - var(--tu-w) - 16px); --pb: min(var(--mb), 100dvh - var(--tu-top) - var(--tu-h));
+}
+.tutor.left { --pr: clamp(16px, var(--mr) + var(--tu-s) - var(--tu-w), 100vw - var(--tu-w) - 16px); }
+.tu-room { position: fixed; right: 0; bottom: 0; width: var(--tu-fw); height: var(--tu-fh); visibility: hidden; pointer-events: none; }
+.tutor.hidden { display: none; }
+.tutor.under .tu-line { visibility: hidden; } /* two of them, and the other's chat takes the whole window */
+.tutor h2, .tutor h3, .tutor p { margin: 0; }
+
+/* ---- the line and the mark */
+.tu-line { position: fixed; right: var(--mr); bottom: var(--mb); display: flex; justify-content: flex-end; width: 52px; height: 52px; transition: transform var(--m-move) var(--out), opacity 160ms; }
+.peek .tu-line { width: min(348px, calc(100vw - 40px)); }
+.left .tu-line { right: auto; left: calc(100vw - var(--mr) - var(--tu-s)); justify-content: flex-start; }
+.tu-bubble { position: relative; z-index: 1; flex: none; display: grid; width: 52px; height: 52px; padding: 0; place-items: center; border: 0; border-radius: var(--r-pill); corner-shape: round; background: none; color: var(--tu-on); cursor: pointer; touch-action: none; -webkit-user-select: none; user-select: none; transition: transform 420ms var(--out); }
+.tu-bubble.carried { cursor: grabbing; }
+/* its body is a path that bends towards the mouse (public/magnet.js), and the shadow comes from a smaller
+   round under it, so that no gap opens where the body gets thin */
+.tu-bubble::before { content: ''; position: absolute; z-index: -1; inset: 8px; border-radius: inherit; corner-shape: round; box-shadow: 0 10px 26px -2px color-mix(in srgb, var(--accent-fill) 75%, transparent), 0 2px 6px 5px rgb(13 23 33 / 0.14); }
+/* away from its corner it may stand on a blue card: a darker round keeps it apart */
+:is(.away .tu-bubble, .tu-bubble.carried)::before { box-shadow: 0 8px 22px 1px rgb(13 23 33 / 0.34), 0 1px 5px 6px rgb(13 23 33 / 0.16); }
+.tu-skin { grid-area: 1 / 1; width: 100%; height: 100%; overflow: visible; }
+.tu-skin .a { stop-color: color-mix(in oklch, var(--tu-f) 76%, #fff); }
+.tu-skin .b { stop-color: var(--tu-f); }
+.tu-bubble .tu-mark { grid-area: 1 / 1; }
+.tu-bubble:active { transform: scale(0.93); transition-duration: 90ms; }
+.tu-bubble .tu-mark { width: 27px; height: 27px; }
+/* the tape (createTape() in magnet.js): it is as long as the line and a little more, and what is not out yet is cut off
+   at the reel. The shadow is on the box round it, so it follows the cut */
+.tu-ask { position: absolute; top: 0; right: 0; display: block; width: calc(min(348px, 100vw - 40px) + 14px); height: 100%; pointer-events: none; filter: drop-shadow(0 2px 4px rgb(13 23 33 / 0.13)) drop-shadow(0 12px 18px rgb(13 23 33 / 0.15)); }
+.left .tu-ask { right: auto; left: 0; }
+.tu-tape { display: block; width: 100%; height: 100%; overflow: clip; /* or the page could be moved aside to what is rolled in */ visibility: hidden; background: var(--panel); }
+.peek .tu-tape { pointer-events: auto; }
+.tu-print { position: relative; display: block; height: 100%; }
+.tu-ticks { position: absolute; inset: auto 0 0; height: 9px; opacity: calc(var(--fast, 0) * 0.5); background: repeating-linear-gradient(90deg, var(--muted) 0 1px, transparent 1px 9px) 0 100% / 100% 5px no-repeat, repeating-linear-gradient(90deg, var(--muted) 0 1px, transparent 1px 45px) 0 100% / 100% 9px no-repeat; }
+.tu-ask input { width: 100%; height: 100%; padding: 0 64px 0 36px; border: 0; border-radius: 0; background: none; font: inherit; font-size: 15px; color: inherit; outline: none; }
+.left .tu-ask input { padding: 0 36px 0 64px; }
+.tu-line:focus-within .tu-ask { filter: drop-shadow(0 0 1.5px color-mix(in srgb, var(--accent) 60%, transparent)) drop-shadow(0 12px 18px rgb(13 23 33 / 0.15)); }
+.tu-ph { position: absolute; inset: 0 60px 0 36px; display: grid; align-items: center; overflow: hidden; color: var(--muted); font-size: 15px; pointer-events: none; }
+.tu-ph span { grid-area: 1 / 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tu-ask input:is(:focus, :focus-visible) { outline: none; }
+.left .tu-ph { inset: 0 36px 0 64px; }
+.winged .tu-ticks { display: none; }
+.winged .tu-ph { opacity: calc(var(--in, 1) * 1.6 - 0.6); }
+.tu-line.has .tu-ph { visibility: hidden; }
+.open .tu-line { opacity: 0; transform: scale(0.8); pointer-events: none; }
+
+/* ---- the wing (tutor-wing.js): three dots that come off the mark when it is not in its corner. Their outline is two paths, and what is on them is moved by transforms */
+.tu-wing { position: fixed; z-index: -1; right: var(--mr); bottom: var(--mb); width: 52px; height: 52px; visibility: hidden; pointer-events: none; }
+.tutor:not(.winged) .tu-wing, .open .tu-wing, .flying .tu-wing { display: none; }
+.tu-wskin { position: absolute; inset: 0; width: 52px; height: 52px; overflow: visible; fill: var(--panel); }
+:root[data-theme='dark'] .tu-wskin { fill: color-mix(in srgb, var(--panel) 90%, #a9c4ff); }
+/* a few soft edges in place of a blur, which would be worked out again for every frame */
+.tu-wskin g { fill: none; stroke: rgb(13 23 33 / 0.022); stroke-linejoin: round; transform: translateY(3px); }
+:root[data-theme='dark'] .tu-wskin g { stroke: rgb(0 0 0 / 0.08); }
+.tu-part { position: absolute; top: 8px; left: 8px; display: grid; width: 36px; height: 36px; box-shadow: 0 9px 20px -5px rgb(13 23 33 / 0.26), 0 1px 4px rgb(13 23 33 / 0.12); padding: 0; place-items: center; border: 0; border-radius: var(--r-pill); corner-shape: round; background: none; color: var(--ink-2); visibility: visible; opacity: 0; cursor: pointer; transition: color 160ms, background-color 160ms; } /* the Tab key finds them in the closed wing too */
+.tu-wing.on .tu-part { pointer-events: auto; }
+.tu-part .ic { width: 17px; height: 17px; transition: transform 320ms var(--out); }
+.tu-part[data-part='chat'] { cursor: text; }
+/* the same sign on the line itself, which lies over the dot, until it has begun to run. 61: MID in tutor-wing.js */
+.tu-first { position: absolute; top: 0; bottom: 0; right: calc(26px + 61px - 8.5px); display: none; width: 17px; align-items: center; opacity: calc(1 - var(--in, 1) * 5); color: var(--ink-2); pointer-events: none; }
+.winged .tu-first { display: flex; }
+.left .tu-first { right: auto; left: calc(26px + 61px - 8.5px); }
+.tu-first .ic { width: 17px; height: 17px; }
+.tu-part:not([data-part='chat']).aimed { background: var(--tu-f); color: var(--tu-on); }
+.tu-part.aimed .ic { transform: scale(1.12); }
+.tu-part:active .ic { transform: scale(0.9); }
+.tu-part:focus-visible { outline: none; box-shadow: var(--ring); }
+/* the line has the colour of its dot in the dark too */
+:root[data-theme='dark'] .winged .tu-tape { background: color-mix(in srgb, var(--panel) 90%, #a9c4ff); }
+
+/* the light that runs along a line it reads */
+.tu-ray { position: fixed; z-index: -1; overflow: hidden; border-radius: var(--r-xs); pointer-events: none; }
+.tu-ray i { position: absolute; inset: 0; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--tu-f) 34%, transparent) 78%, transparent); transform: translateX(-101%); }
+.flying .tu-line, .winged .tu-skin { pointer-events: none; } /* the skin bends out over the parts beside it */
+
+/* ---- beside the mark for a moment (tutor-pod.js): what it said about the page, or the quick actions */
+.tu-pod { position: fixed; z-index: 1; width: 324px; visibility: hidden; border-radius: var(--r-band); background: color-mix(in srgb, var(--accent-fill) 3%, var(--panel)); box-shadow: 0 34px 80px -28px rgb(13 23 33 / 0.5), 0 8px 24px -12px rgb(13 23 33 / 0.24); }
+:root[data-theme='dark'] .tu-pod { box-shadow: 0 34px 80px -28px #000, 0 0 0 1px rgb(255 255 255 / 0.06) inset; }
+/* closed it lies inside the window: outside, the page could be scrolled aside to it */
+.tu-pod:not(.on) { left: 0 !important; top: 0 !important; bottom: auto !important; }
+.tu-pod.on { visibility: visible; }
+.tu-podin { max-height: var(--tu-most, 70dvh); padding: 14px; box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.tu-pod[data-kind='said'] { width: 340px; }
+.tu-pod[data-kind='said'] .tu-podin { padding: 12px; }
+.tu-podhead { display: flex; align-items: center; justify-content: space-between; margin: -4px -4px 2px 6px; }
+.tu-podhead b { color: var(--muted); font-size: 13px; font-weight: 600; }
+.tu-podx { color: var(--muted); }
+.tu-pod .tu-wait { min-height: 34px; }
+.tu-pod .tu-reply .tu-next { display: flex; }
+.tu-asks { display: flex; align-items: center; margin-top: 10px; border-radius: var(--r-pill); corner-shape: round; background: var(--panel); box-shadow: var(--sh-1), 0 8px 20px -14px rgb(13 23 33 / 0.35); }
+:root[data-theme='dark'] .tu-asks { background: var(--hover); box-shadow: none; }
+.tu-asks:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
+.tu-asks input { flex: 1; min-width: 0; height: 40px; padding: 0 4px 0 16px; border: 0; border-radius: inherit; background: none !important; box-shadow: none !important; color: inherit; font: inherit; font-size: 14.5px; }
+.tu-asks input:is(:focus, :focus-visible) { outline: none; }
+.tu-asks button { flex: none; display: grid; width: 30px; height: 30px; margin: 5px; padding: 0; place-items: center; border: 0; border-radius: var(--r-pill); corner-shape: round; background: var(--tu-f); color: var(--tu-on); cursor: pointer; transition: transform 300ms var(--out); }
+.tu-asks button .ic { width: 15px; height: 15px; }
+.tu-asks button:active { transform: scale(0.9); }
+.tu-tool + .tu-tool { margin-top: 16px; }
+.tu-tool > header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 0 4px 8px; }
+.tu-tool h3 { font-family: var(--disp); font-size: 14.5px; font-weight: 650; letter-spacing: -0.01em; }
+.tu-tool header small { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.tu-tool .tu-rt b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tu-skill { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 12px; width: 100%; min-height: 36px; margin-top: 4px; padding: 0 12px; border: 0; border-radius: var(--r-ctl); background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.tu-skill > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tu-skill em { color: var(--accent-text); font-size: 13px; font-style: normal; font-weight: 600; }
+.tu-steps { display: flex; gap: 4px; }
+.tu-steps i { width: 7px; height: 7px; border-radius: var(--r-pill); corner-shape: round; background: color-mix(in srgb, var(--muted) 32%, transparent); }
+.tu-steps i.on { background: var(--ok); }
+.tu-fits { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+.tu-fit { display: grid; justify-items: center; align-content: center; gap: 5px; height: 60px; padding: 0; border: 0; border-radius: var(--r-card); background: var(--panel); color: var(--ink-2); font: 550 12.5px/1.2 var(--font); box-shadow: var(--sh-1); cursor: pointer; transition: transform var(--m-touch) var(--press), background 200ms, color 200ms; }
+:root[data-theme='dark'] .tu-fit { background: var(--hover); box-shadow: none; }
+.tu-fit .ic { width: 18px; height: 18px; }
+.tu-fit[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-text); }
+button.tu-fit:active { transform: scale(0.96); }
+.tu-sizes { grid-template-columns: 1fr 1fr; padding: 0 6px; cursor: default; }
+.tu-sizes button { display: grid; width: 26px; height: 24px; padding: 0; place-items: center; border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: 650 13px/1 var(--font); cursor: pointer; }
+.tu-sizes button + button { font-size: 18px; }
+.tu-sizes span { grid-column: 1 / -1; }
+:is(.tu-fit, .tu-skill, .tu-sizes button):focus-visible { outline: none; box-shadow: var(--ring); }
+@media (hover: hover) {
+  .tu-skill:hover, .tu-sizes button:hover { background: var(--accent-soft); }
+  .tu-fit:not([aria-pressed='true'], .tu-sizes):hover { color: var(--accent-text); }
+}
+
+/* the mark: seven dots. The ring turns while it thinks and closes in while it checks */
+.tu-mark { display: block; width: 24px; height: 24px; fill: currentColor; overflow: visible; }
+.tu-ring, .tu-mid, .tu-ring circle { transform-box: view-box; transform-origin: 12px 12px; }
+.tu-ring circle { opacity: 0.85; transition: transform 500ms var(--out); }
+.tu-ring { transition: transform 700ms var(--out); }
+.busy .tu-panel :is(.tu-head, .tu-wait) .tu-ring { animation: tu-turn 3.6s linear infinite; }
+.busy .tu-panel :is(.tu-head, .tu-wait) .tu-ring circle { animation: tu-breathe 1.2s ease-in-out calc(var(--i) * 0.2s) infinite; }
+.busy .tu-panel :is(.tu-head, .tu-wait) .tu-mid { animation: tu-mid 1.2s ease-in-out infinite; }
+.busy .tu-wait:is([data-stage='checking'], [data-stage='again']) .tu-ring circle { animation: tu-close 0.9s ease-in-out infinite alternate; }
+@keyframes tu-turn { to { transform: rotate(360deg); } }
+@keyframes tu-breathe { 0%, 100% { opacity: 0.35; transform: scale(0.94); } 40% { opacity: 1; transform: scale(1.06); } }
+@keyframes tu-close { from { transform: none; } to { transform: scale(0.62); } }
+@keyframes tu-mid { 50% { transform: scale(0.78); } }
+
+/* ---- the chat */
+.tu-panel { position: fixed; right: var(--pr); bottom: var(--pb); width: min(var(--tu-w), 100vw - 32px); height: var(--tu-h); visibility: hidden; }
+.open .tu-panel, .moving .tu-panel { visibility: visible; }
+/* On its way out of the mark or back into it (createShape() in magnet.js) the chat is cut, and a shadow of its own would be
+   cut with it. So the shadow is a box behind it that is scaled along with the cut: drawn once. Never a filter on the
+   moving panel that has something to work out for every frame. */
+/* one that changes nothing makes the closing chat a single picture for the browser: two to three times as many frames */
+.moving:not(.open) .tu-panel { filter: opacity(1); }
+.tu-shade { position: absolute; z-index: -1; inset: 0; border-radius: var(--r-band); pointer-events: none; box-shadow: 0 34px 80px -28px rgb(13 23 33 / 0.5), 0 8px 24px -12px rgb(13 23 33 / 0.24); }
+:root[data-theme='dark'] .tu-shade { box-shadow: 0 34px 80px -28px #000; }
+.moving:not(.open) .tu-line { z-index: 1; }
+.tutor.big { --tu-w: 580px; --tu-h: min(860px, 100dvh - var(--tu-top) - var(--tu-b)); }
+.tu-body { display: flex; flex-direction: column; height: 100%; overflow: hidden; border-radius: var(--r-band); background: color-mix(in srgb, var(--accent-fill) 3%, var(--panel)); box-shadow: 0 1px 0 rgb(255 255 255 / 0.6) inset; }
+:root[data-theme='dark'] .tu-body { box-shadow: 0 0 0 1px rgb(255 255 255 / 0.06) inset; }
+.tu-head { display: flex; align-items: center; gap: 10px; padding: 12px 10px 10px 14px; }
+.tu-head .ibtn { color: var(--muted); }
+.tu-name { flex: 1; min-width: 0; line-height: 1.25; }
+.tu-name b { display: block; font-family: var(--disp); font-size: 16px; font-weight: 650; letter-spacing: -0.01em; }
+.tu-name small { color: var(--muted); font-size: var(--fs-sm); }
+.tu-face { flex: none; display: grid; width: 34px; height: 34px; place-items: center; border-radius: var(--r-pill); corner-shape: round; background: var(--tu-g); color: var(--tu-on); }
+.tu-face .tu-mark { width: 19px; height: 19px; }
+.tu-face.big { width: 60px; height: 60px; }
+.tu-face.big .tu-mark { width: 33px; height: 33px; }
+.tu-log { flex: 1; display: flex; flex-direction: column; gap: 14px; min-height: 0; padding: 8px 14px 14px; overflow-y: auto; overscroll-behavior: contain; position: relative; }
+:is(.tu-log, .tu-past, .tu-write)[hidden] { display: none; }
+.tu-log:focus-visible { outline: none; box-shadow: var(--ring) inset; }
+.tu-log > :first-child { margin-top: auto; }
+
+/* the name: Desq as in the top corner (wordmark.css), and AI drawn for it. The A has no bar, like a
+   big lambda, and a light runs through the letters when the chat opens and for as long as it thinks */
+.tu-name b.wm { font-family: 'Desq Mark', 'Space Grotesk', 'Inter', sans-serif; font-size: 18px; font-weight: 700; letter-spacing: -0.015em; }
+.tu-ai { position: relative; display: inline-block; width: 18px; height: 12.6px; margin-left: 6px; overflow: hidden; background: linear-gradient(180deg, color-mix(in srgb, var(--accent-text) 72%, #fff), var(--accent-text)); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 14'%3E%3Cpath d='M0 14 5.35 0h2.9l5.35 14h-2.75L6.8 2.75 2.75 14z'/%3E%3Cpath d='M16.6 0h2.65v14H16.6z'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 14'%3E%3Cpath d='M0 14 5.35 0h2.9l5.35 14h-2.75L6.8 2.75 2.75 14z'/%3E%3Cpath d='M16.6 0h2.65v14H16.6z'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat; }
+.tu-ai::after { content: ''; position: absolute; inset: 0 -60%; background: linear-gradient(105deg, transparent 38%, color-mix(in srgb, var(--accent-text) 25%, #fff) 50%, transparent 62%); transform: translateX(-75%); }
+.open .tu-ai::after { animation: tu-scan 1.1s var(--ease) 260ms; }
+.busy .tu-ai::after { animation: tu-scan 1.5s var(--ease) infinite; }
+@keyframes tu-scan { to { transform: translateX(75%); } }
+
+/* the start: what to ask, one suggestion turning into another now and then */
+.tu-start { display: flex; flex-direction: column; align-items: center; gap: 14px; margin-block: auto; padding: 6px 6px 20px; text-align: center; }
+.tu-start h2 { font-family: var(--disp); font-size: 22px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.2; }
+.tu-chips { display: grid; gap: 8px; width: 100%; max-width: 300px; }
+.tu-chip { display: grid; align-items: center; min-height: 42px; padding: 0 16px; overflow: hidden; border: 0; border-radius: var(--r-pill); corner-shape: round; background: var(--panel); color: var(--ink); font: 550 14px/1.25 var(--font); box-shadow: var(--sh-1), 0 8px 20px -14px rgb(13 23 33 / 0.35); cursor: pointer; transition: transform var(--m-touch) var(--press); }
+.tu-chip.quiet { background: none; box-shadow: none; color: var(--accent-text); }
+.tu-chip > span { grid-area: 1 / 1; }
+:root[data-theme='dark'] .tu-chip:not(.quiet) { background: var(--hover); }
+.tu-chip:active, .tu-row:active, .tu-course:active { transform: scale(0.98); }
+.open .tu-start > * { animation: dq-land-s var(--m-land) var(--out) backwards; }
+.open .tu-start > :nth-child(2) { animation-delay: 60ms; }
+.open .tu-start > :nth-child(3) { animation-delay: 110ms; }
+.tu-in { animation: tu-in 420ms var(--out) backwards; }
+.tu-out { animation: tu-out 220ms var(--ease) forwards; }
+@keyframes tu-in { from { opacity: 0; transform: translateY(9px); } }
+@keyframes tu-out { to { opacity: 0; transform: translateY(-9px); } }
+
+/* what the student says */
+.tu-me { align-self: flex-end; max-width: 84%; padding: 9px 14px; border-radius: var(--r-pop) var(--r-pop) var(--r-xs) var(--r-pop); background: var(--tu-f); color: var(--tu-on); font-size: 14.5px; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; }
+
+/* while a reply is on its way */
+.tu-wait { display: flex; align-items: center; gap: 10px; min-height: 34px; color: var(--muted); font-size: 14px; animation: dq-land-s 420ms var(--out) backwards; }
+.tu-stage { display: grid; }
+.tu-stage span { grid-area: 1 / 1; white-space: nowrap; }
+.tu-fail { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: var(--r-card); background: var(--warn-soft); color: var(--ink); font-size: 14px; }
+.tu-fail .btn { flex: none; }
+
+/* ---- the cards of a reply */
+.tu-reply { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.tu-reply.live > * { animation: tu-land 560ms var(--out) backwards; }
+@keyframes tu-land { from { opacity: 0; transform: translateY(12px) scale(0.985); } }
+.live .tu-w { animation: tu-word 380ms var(--out) backwards; }
+.live .tu-w:not(.tu-m) { display: inline-block; }
+@keyframes tu-word { from { opacity: 0; transform: translateY(5px); } }
+.tu-card { padding: 12px 14px; border-radius: var(--r-card); background: var(--panel); box-shadow: var(--sh-1), 0 12px 28px -22px rgb(13 23 33 / 0.4); font-size: 14.5px; line-height: 1.5; overflow-wrap: anywhere; }
+:root[data-theme='dark'] .tu-card { background: var(--hover); box-shadow: none; }
+.tu-card h3 { font-size: 13.5px; font-weight: 650; line-height: 1.35; }
+.tu-card .tu-sub { margin-top: 8px; color: var(--ink-2); font-size: 13.5px; }
+.tu-m.raw, .tu-formula.raw { font-family: var(--mth); }
+.tu-m .katex { font-size: 1.08em; }
+.tu-ico { flex: none; display: grid; width: 30px; height: 30px; place-items: center; border-radius: var(--r-ctl); background: var(--accent-soft); color: var(--accent-text); }
+.tu-ico .ic { width: 16px; height: 16px; }
+
+:is(.tutor, :root[data-theme='dark'] .tutor) .tu-text { padding: 2px 4px; background: none; box-shadow: none; }
+.tu-question { position: relative; background: var(--accent-soft); box-shadow: none; }
+:root[data-theme='dark'] .tu-question { background: var(--accent-soft); }
+.tu-question p { font-weight: 600; }
+.tu-hint { display: flex; gap: 12px; }
+.tu-hint .tu-ico { background: var(--warn-soft); color: var(--warn); }
+.tu-hint h3 { margin-bottom: 1px; }
+.tu-rule { text-align: center; }
+.tu-rule h3 { color: var(--muted); font-weight: 600; }
+.tu-formula { padding: 8px 0 4px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.tu-formula .katex-display { margin: 0; }
+.tu-formula .katex { font-size: 1.22em; }
+.tu-look .tu-tag { display: inline-flex; align-items: center; gap: 5px; color: var(--warn); font-size: 12.5px; font-weight: 650; }
+.tu-look .tu-tag .ic { width: 14px; height: 14px; }
+.tu-look.good .tu-tag { color: var(--ok); }
+.tu-look blockquote { margin: 7px 0; padding: 9px 12px; border-radius: var(--r-sm); background: var(--warn-soft); overflow-x: auto; font-size: 15px; scrollbar-width: none; }
+.tu-look.good blockquote { background: var(--ok-soft); }
+.tu-look blockquote:last-child { margin-bottom: 0; }
+.tu-look ol { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.tu-howto ol { display: grid; gap: 9px; margin: 9px 0 0; padding: 0; list-style: none; counter-reset: s; }
+.tu-howto li { display: grid; grid-template-columns: 24px 1fr; gap: 10px; counter-increment: s; }
+.tu-howto li::before { content: counter(s); display: grid; width: 24px; height: 24px; place-items: center; border-radius: var(--r-pill); corner-shape: round; background: var(--accent-soft); color: var(--accent-text); font-size: 12.5px; font-weight: 700; }
+
+/* a card that goes somewhere */
+.tu-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 54px; border: 0; color: inherit; font: inherit; font-size: 14.5px; text-align: left; cursor: pointer; transition: transform var(--m-touch) var(--press); }
+.tu-rt { flex: 1; display: grid; min-width: 0; line-height: 1.35; }
+.tu-rt b { font-weight: 620; }
+.tu-rt small { color: var(--muted); font-size: 13px; }
+.tu-row > .ic { flex: none; width: 16px; height: 16px; color: var(--muted); transition: transform 260ms var(--out); }
+.tu-score { flex: none; color: var(--ink-2); font-weight: 600; font-variant-numeric: tabular-nums; }
+.tu-setting { display: flex; align-items: center; gap: 12px; }
+.tu-insert { display: grid; justify-items: center; gap: 8px; }
+.tu-insert .tu-formula { max-width: 100%; }
+
+/* what to say next: small buttons under the last reply, gone when the talk goes on */
+.tu-next { display: flex; flex-wrap: wrap; gap: 6px; }
+.tu-next .tu-chip { min-height: 36px; padding: 0 14px; font-size: 13.5px; }
+.tu-reply:not(:last-child) .tu-next { display: none; }
+
+/* a session to say yes to */
+.tu-phead { display: flex; align-items: center; gap: 12px; }
+.tu-phead .tu-ico { width: 38px; height: 38px; }
+.tu-phead .tu-ico .ic { width: 19px; height: 19px; }
+.tu-phead b { font-family: var(--disp); font-size: 16.5px; font-weight: 660; letter-spacing: -0.01em; }
+.tu-plist { display: grid; margin-top: 12px; padding: 4px; border-radius: var(--r-ctl); background: var(--panel-2); }
+:root[data-theme='dark'] .tu-plist { background: var(--panel); }
+.tu-prow { display: grid; grid-template-columns: 18px 1fr auto; align-items: center; gap: 10px; min-height: 38px; padding: 4px 10px; border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; font-size: 14px; line-height: 1.3; text-align: left; cursor: pointer; }
+.tu-prow i { display: grid; justify-self: center; width: 8px; height: 8px; place-items: center; border-radius: var(--r-pill); corner-shape: round; background: color-mix(in srgb, var(--muted) 45%, transparent); }
+.tu-prow.here i { background: var(--accent-text); }
+.tu-prow.here { font-weight: 620; }
+.tu-prow.done i { width: 18px; height: 18px; background: var(--ok-soft); color: var(--ok); }
+.tu-prow.done i .ic { width: 12px; height: 12px; }
+.tu-prow.done span { color: var(--muted); }
+.tu-prow em { color: var(--muted); font-size: 13px; font-style: normal; font-variant-numeric: tabular-nums; }
+.tu-pact { display: flex; align-items: center; gap: 6px; margin-top: 12px; }
+.tu-pact:empty { display: none; }
+.tu-pact .btn.primary { flex: 1; justify-content: center; min-height: 42px; }
+.tu-pact .btn.ghost:not(.small) { min-height: 42px; }
+.tu-pdone { color: var(--ok); font-weight: 620; }
+.tu-plan[data-chosen='no'] .tu-plist { display: none; }
+.tu-plan[data-chosen='no'] .tu-phead { opacity: 0.7; }
+.live .tu-plist:not(.still) .tu-prow { animation: tu-land 420ms var(--out) backwards; }
+.live .tu-plist:not(.still) .tu-prow:nth-child(2) { animation-delay: 70ms; }
+.live .tu-plist:not(.still) .tu-prow:nth-child(3) { animation-delay: 140ms; }
+.live .tu-plist:not(.still) .tu-prow:nth-child(n + 4) { animation-delay: 210ms; }
+
+/* a picture */
+/* blue, orange, purple in every space: the tutor calls a curve by its colour (server/tutor.mjs) */
+:is(.tu-graph, .tu-visual, .tu-roots) { --k0: #0a5cc4; --k1: #d2600a; --k2: #7c3aed; padding: 10px; }
+:root[data-theme='dark'] :is(.tu-graph, .tu-visual, .tu-roots) { --k0: #6cb6ff; --k1: #f5a04e; --k2: #b79bff; }
+.tu-fig { position: relative; aspect-ratio: 1.62; overflow: hidden; border-radius: var(--r-sm); background: var(--panel-2); }
+.tu-fig.sq { aspect-ratio: 1.25; }
+.tu-fig.sq canvas { width: 100%; height: auto; aspect-ratio: 1; top: 50%; translate: 0 -50%; }
+.tu-fig canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: pan-y; cursor: crosshair; }
+.tu-fig canvas:focus-visible { outline: none; }
+.tu-fig:has(:focus-visible) { box-shadow: var(--ring); }
+.tu-keys { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 8px 4px 0; }
+.tu-key { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 7px; max-width: 100%; }
+.tu-key::before { content: ''; width: 14px; height: 3px; border-radius: 2px; background: var(--k0); }
+.tu-key.k1::before { background: var(--k1); }
+.tu-key.k2::before { background: var(--k2); }
+.tutor output { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+/* numbers under the pointer: as wide as the longest of them and one line high, also while empty (roomFor in tutor.js) */
+.tutor output:has([data-room]) { display: inline-flex; flex: none; white-space: pre; }
+.tutor [data-room] { display: inline-grid; grid-template-rows: 20px 0; line-height: 20px; }
+.tutor [data-room]::after { content: attr(data-room); grid-row: 2; overflow: hidden; visibility: hidden; }
+.tu-key [data-room]:first-child { justify-items: end; }
+.tu-cap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; padding: 8px 4px 0; }
+
+.tu-key.fill::before { width: 12px; height: 12px; border-radius: 3px; opacity: .45; }
+.tu-key.pt::before { width: 9px; height: 9px; border-radius: 50%; }
+.tu-roots .tu-fig { aspect-ratio: 1.5; }
+.tu-roots .tu-fig canvas { cursor: grab; }
+.tu-roots .tu-fig canvas.grabbing { cursor: grabbing; }
+.tu-lift { display: flex; align-items: center; gap: 12px; padding: 10px 4px 0; color: var(--ink-2); font-size: 13.5px; }
+.tu-lift input { flex: 1; min-width: 0; margin: 0; accent-color: var(--k0); }
+.tu-lift.k1 input { accent-color: var(--k1); }
+.tu-lift input:focus-visible { outline: none; border-radius: var(--r-sm); box-shadow: var(--ring); }
+:is(.tu-graph, .tu-visual, .tu-roots) .tu-sub { margin: 4px 4px 0; }
+.tu-visual .btn { margin: 10px 0 0 4px; }
+
+/* the course */
+.tu-chead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.tu-chead b { display: block; font-family: var(--disp); font-size: 21px; font-weight: 680; letter-spacing: -0.02em; line-height: 1.15; }
+.tu-chead small { color: var(--muted); font-size: 13.5px; }
+.tu-ringp { flex: none; width: 48px; height: 48px; }
+.tu-ringp circle { fill: none; stroke: var(--track); stroke-width: 4; }
+.tu-ringp .on { stroke: var(--ok); stroke-linecap: round; transform: rotate(-90deg); transform-origin: center; }
+.tu-ringp text { fill: var(--ink); font: 700 11px var(--font); }
+.tu-topics { display: grid; gap: 2px; margin: 8px -8px -4px; }
+.tu-topic { display: grid; grid-template-columns: 1fr 54px 44px; align-items: center; gap: 10px; min-height: 34px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; font-size: 13.5px; text-align: left; }
+.tu-topic[hidden] { display: none; }
+button.tu-topic { cursor: pointer; }
+span.tu-topic { color: var(--muted); }
+.tu-topic > i { height: 5px; overflow: hidden; border-radius: var(--r-pill); background: var(--track); }
+.tu-topic > i > i { display: block; height: 100%; border-radius: inherit; background: var(--ok); transform: scaleX(var(--p)); transform-origin: left; }
+.live .tu-topic > i > i { animation: tu-fill 900ms var(--out) 300ms backwards; }
+@keyframes tu-fill { from { transform: scaleX(0); } }
+.tu-topic em { color: var(--muted); font-size: 12.5px; font-style: normal; font-variant-numeric: tabular-nums; text-align: right; }
+.tu-more { margin: 8px 0 -4px; padding: 4px 0; border: 0; background: none; color: var(--accent-text); font: 600 13px var(--font); cursor: pointer; }
+.tu-courses { display: grid; gap: 14px; }
+.tu-cgroup h3 { margin-bottom: 6px; color: var(--muted); }
+.tu-cgroup > div { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.tu-course { display: grid; align-content: center; min-height: 50px; padding: 6px 12px; border: 0; border-radius: var(--r-ctl); background: var(--panel-2); color: inherit; font: inherit; line-height: 1.25; text-align: left; cursor: pointer; transition: transform var(--m-touch) var(--press); }
+:root[data-theme='dark'] .tu-course { background: var(--panel); }
+.tu-course b { font-weight: 660; }
+.tu-course small { color: var(--muted); font-size: 12px; }
+
+/* ---- writing to it */
+.tu-write { padding: 0 12px 10px; }
+.tu-sees { display: flex; gap: 6px; margin: 0 6px 6px; color: var(--muted); font-size: 12.5px; }
+.tu-sees[hidden] { display: none; }
+.tu-sees b { min-width: 0; overflow: hidden; color: var(--ink-2); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.tu-field { position: relative; display: flex; align-items: flex-end; border-radius: var(--r-band); background: var(--panel); box-shadow: var(--sh-1), 0 12px 28px -20px rgb(13 23 33 / 0.45); }
+:root[data-theme='dark'] .tu-field { background: var(--hover); box-shadow: none; }
+.tu-field:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent), 0 12px 28px -20px rgb(13 23 33 / 0.45); }
+.tu-field textarea[name='q'] { field-sizing: content; display: block; width: 100%; min-height: 48px; max-height: 132px; padding: 13px 4px 13px 18px; border: 0; border-radius: inherit; background: none !important; box-shadow: none !important; font-size: 15px; line-height: 22px; resize: none; }
+.tu-field textarea[name='q']:is(:focus, :focus-visible) { outline: none; }
+/* the editor of the answers in the field, without the look it has on a page and without its symbol bar */
+.tu-pen { position: relative; flex: 1; min-width: 0; border-radius: inherit; cursor: text; }
+.tu-pen .rich-text-editor { min-height: 48px; max-height: 168px; overflow-y: auto; padding: 12px 4px 12px 18px !important; background: none !important; box-shadow: none !important; font-size: 15px; line-height: 24px; overflow-wrap: anywhere; }
+.tu-pen [contenteditable] img[src*='/math.svg'] { max-width: 100%; }
+.tutor:not(.bar) .tu-pen .rich-text-editor-toolbar-root { display: none; }
+/* put there in Settings, it is a few small rows over the words instead of the wide bar of a page */
+.bar .tu-pen > div { display: flex; flex-direction: column; }
+.bar .tu-pen .rich-text-editor-toolbar-root { order: -1; }
+.bar .tu-pen [data-testid='toolbar'] { --k: 29px; position: static !important; display: block !important; width: auto !important; padding: 8px 0 0 12px !important; border: 0 !important; background: none !important; box-shadow: none !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.bar .tu-pen [data-testid='toolbar'] > :is(div:first-child, div:nth-child(3)), .bar .tu-pen [data-testid='math-toolbar'] > div:nth-child(2) { display: none !important; }
+.bar .tu-pen :is([data-testid='toolbar'] > div:nth-child(2), [data-testid='math-toolbar'] > div:first-child) { display: flex !important; flex-wrap: wrap; gap: 0 !important; justify-content: flex-start; margin: 0 0 4px; padding: 0; overflow: visible; background: none !important; }
+.tutor.bar .tu-pen [data-testid='toolbar'] > div:nth-child(2) > [cols] { display: contents !important; }
+.tutor.bar .tu-pen [data-testid='toolbar'] > div button:is([data-testid='special-character'], [data-testid^='math-command']) { flex: 0 0 var(--k) !important; margin: 0 !important; padding: 0 !important; width: var(--k) !important; min-width: 0 !important; height: var(--k) !important; }
+.bar .tu-pen [data-testid^='math-command'] img { max-width: 21px; max-height: 21px; }
+.bar .tu-pen .dq-tb-hold { display: none !important; }
+.bar .tu-hintline { inset: auto 4px 12px 18px; }
+.tu-hintline { position: absolute; z-index: 0; inset: 12px 4px auto 18px; overflow: hidden; color: var(--muted); font-size: 15px; line-height: 24px; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+.tu-pen.has .tu-hintline { visibility: hidden; }
+.tu-send { flex: none; display: grid; width: 36px; height: 36px; margin: 6px; padding: 0; place-items: center; border: 0; border-radius: var(--r-pill); corner-shape: round; background: var(--tu-f); color: var(--tu-on); cursor: pointer; transition: transform 300ms var(--out), opacity 200ms; }
+.tu-send .ic { grid-area: 1 / 1; width: 17px; height: 17px; transition: transform 300ms var(--out), opacity 160ms; }
+.tu-send .ic:last-child { opacity: 0; transform: scale(0.4); }
+.busy .tu-send .ic:last-child { opacity: 1; transform: none; }
+.busy .tu-send .ic:first-child { opacity: 0; transform: translateY(-12px); }
+.tu-send:active { transform: scale(0.9); }
+/* dictation: while it listens, the field shows how loud it is instead of the words */
+.tu-ear { margin: 0 6px 6px; color: var(--muted); font-size: 12.5px; }
+.tu-said { max-height: 96px; margin: 0 6px 8px; overflow-y: auto; color: var(--ink-2); font-size: 14px; line-height: 20px; }
+:is(.tu-ear, .tu-said)[hidden] { display: none; }
+.tu-ear .btn { margin: 6px 6px 2px 0; }
+.tu-mic { flex: none; display: grid; width: 36px; height: 36px; margin: 6px -4px 6px 0; padding: 0; place-items: center; border: 0; border-radius: var(--r-pill); corner-shape: round; background: none; color: var(--muted); cursor: pointer; transition: color 160ms, background 200ms, transform 300ms var(--out); }
+.tu-mic .ic { grid-area: 1 / 1; width: 17px; height: 17px; transition: transform 300ms var(--out), opacity 160ms; }
+.tu-mic .ic:last-child, .hearing .tu-mic .ic:first-child { opacity: 0; transform: scale(0.4); }
+.hearing .tu-mic .ic:last-child { opacity: 1; transform: none; }
+.hearing .tu-mic { background: color-mix(in srgb, var(--tu-f) 14%, transparent); color: var(--ink); }
+.tu-mic:active { transform: scale(0.9); }
+.tu-mic:disabled { opacity: 0.45; cursor: default; }
+@media (hover: hover) { .tu-mic:hover { color: var(--ink); } }
+.hearing .tu-pen { opacity: 0; }
+.tu-voice { position: absolute; inset: auto 92px 0 18px; display: flex; gap: 12px; align-items: center; height: 48px; opacity: 0; pointer-events: none; }
+.hearing .tu-voice { opacity: 1; transition: opacity 160ms; } /* gone at once when the words are there */
+.tu-wave { flex: 1; display: flex; justify-content: space-between; align-items: center; min-width: 0; height: 24px; overflow: hidden; }
+.tu-wave i { flex: none; width: 3px; height: 24px; border-radius: var(--r-pill); background: var(--tu-f); transform: scaleY(0.12); }
+.tu-time { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.noting .tu-wave { animation: tu-noting 900ms ease-in-out infinite alternate; }
+@keyframes tu-noting { to { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .noting .tu-wave { animation: none; opacity: 0.5; } }
+.tu-report { display: block; width: max-content; margin: 1px auto 0; padding: 2px 6px; color: var(--muted); font-size: 11.5px; text-decoration: none; }
+.tu-note { padding: 7px 6px 0; color: var(--muted); font-size: 11.5px; text-align: center; }
+
+/* ---- the conversations: by course and lobby, the last one first */
+.tu-past { flex: 1; min-height: 0; padding: 6px 14px 18px; overflow-y: auto; overscroll-behavior: contain; }
+.tu-past:focus-visible { outline: none; }
+.tu-new { width: 100%; margin-bottom: 6px; color: var(--accent-text); font-weight: 620; }
+.tu-new > span { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.tu-new .ic { width: 15px; height: 15px; }
+.tu-past section { padding-top: 14px; }
+.tu-past h3 { display: flex; gap: 8px; margin: 0 10px 4px; color: var(--muted); font-size: 13px; font-weight: 500; }
+.tu-past h3 b { color: var(--ink); font-weight: 660; }
+.tu-chat { display: flex; align-items: center; min-height: 52px; border-radius: var(--r-ctl); }
+.tu-chat.here { background: var(--accent-soft); }
+.tu-chatgo { flex: 1; display: grid; gap: 1px; min-width: 0; padding: 7px 4px 7px 10px; border: 0; border-radius: inherit; background: none; color: inherit; font: inherit; font-size: 14.5px; line-height: 1.35; text-align: left; cursor: pointer; }
+.tu-chatname { overflow: hidden; font-weight: 560; text-overflow: ellipsis; white-space: nowrap; }
+.tu-chatgo small { overflow: hidden; color: var(--muted); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
+.tu-chat .ibtn { flex: none; color: var(--muted); }
+.tu-chat .ibtn .ic { width: 13px; height: 13px; }
+.tu-chat.gone { justify-content: space-between; padding: 0 10px; color: var(--muted); font-size: 14px; }
+.tu-none { padding: 16px 12px 0; color: var(--muted); font-size: 12.5px; text-align: center; }
+.open .tu-past > * { animation: dq-land-s var(--m-land) var(--out) backwards; }
+.tu-size[aria-pressed='true'] path:first-child, .tu-size[aria-pressed='false'] path:last-child { display: none; }
+
+/* what a card points at in the page */
+/* a typo: a side note, nothing like the card for a slip in the maths */
+.tu-reply .tu-typo { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 7px; margin: 0 4px; color: var(--muted); font-size: 12.5px; line-height: 1.4; }
+.tu-typo s { text-decoration-color: color-mix(in srgb, currentColor 60%, transparent); }
+.tu-typo b { color: var(--ink-2); font-weight: 600; }
+/* where a reply is in the task: a line over it in the chat, and a light over that part of the page */
+.tu-spot { display: inline-flex; align-items: center; align-self: flex-start; gap: 6px; margin: 4px 0 -2px 2px; padding: 3px 0; border: 0; background: none; color: var(--accent-text); font: 650 13.5px var(--font); cursor: pointer; }
+.tu-spot .ic { width: 15px; height: 15px; transition: transform 0.24s var(--out); }
+@media (hover: hover) { .tu-spot:hover .ic { transform: translateX(3px); } }
+/* a place of Desq named in the text: no line under it, only the colour of the space it stands in */
+.tu-link { border-radius: var(--r-xs); color: var(--accent-text); font-weight: 550; cursor: pointer; transition: color 0.2s var(--out); }
+.live .tu-link.tu-w { display: inline; }
+.tu-link:active { opacity: 0.7; }
+@media (hover: hover) { .tu-link:hover { color: color-mix(in srgb, var(--accent-text) 72%, var(--ink)); } }
+.tu-lit { position: relative; scroll-margin-top: 128px; } /* clear of the bars at the top */
+.tu-lit::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--accent); opacity: 0; pointer-events: none; animation: tu-lit 3.4s ease-in-out; }
+@keyframes tu-lit { 14%, 46% { opacity: 0.13; } 30% { opacity: 0.06; } }
+.tu-point { position: relative; z-index: 1; }
+.tu-point::after { content: ''; position: absolute; inset: -7px -10px; border-radius: var(--r-ctl); background: color-mix(in srgb, var(--accent) 20%, transparent); pointer-events: none; animation: tu-point 1.5s ease-in-out infinite; }
+@keyframes tu-point { 50% { opacity: 0.25; transform: scale(1.06, 1.18); } }
+
+@media (hover: hover) {
+  .tu-chip:hover { transform: translateY(-1px); }
+  .tu-chat:hover { background: var(--hover); }
+  .tu-chat.here:hover { background: var(--accent-soft); }
+  .tu-chat:not(:hover, :focus-within) .ibtn { opacity: 0; }
+  .tu-report:hover { color: var(--ink); }
+  .tu-chip.quiet:hover, .tu-more:hover { text-decoration: none; color: var(--ink); }
+  .tu-row:hover > .ic { transform: translateX(3px); }
+  button.tu-topic:hover, .tu-course:hover, .tu-prow:hover { background: var(--accent-soft); }
+}
+
+/* ---- a tour (public/tutor-tour.js): the page dims but for one thing, and a sentence stands beside it. The light glides
+   from one thing to the next; the page under it can be used */
+.tu-card.tu-tour { position: static; }
+.tu-card.tu-tour .btn { width: 100%; margin-top: 12px; }
+body > .tu-tour { position: fixed; z-index: 421; inset: 0; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity 300ms var(--ease); color: var(--ink); }
+body > .tu-tour.on { opacity: 1; }
+.tu-hole { position: absolute; top: 0; left: 0; border-radius: var(--r-card); box-shadow: 0 0 0 200vmax rgb(13 23 33 / 0.34); }
+:root[data-theme='dark'] .tu-hole { box-shadow: 0 0 30px 2px color-mix(in srgb, var(--accent-fill) 45%, transparent), 0 0 0 200vmax rgb(0 0 0 / 0.46); }
+:root[data-theme='dark'] .tu-says { background: color-mix(in srgb, var(--panel) 86%, #fff); }
+.tu-says { position: absolute; top: 0; left: 0; display: grid; grid-template-columns: auto 1fr; align-items: start; gap: 12px; box-sizing: border-box; width: min(360px, calc(100vw - 24px)); padding: 14px; border-radius: var(--r-card); background: var(--panel); box-shadow: var(--sh-float); pointer-events: auto; outline: none; }
+.tu-says p { margin: 0; padding-top: 3px; font-size: 15px; line-height: 1.42; text-wrap: pretty; }
+.tu-says .btn[hidden] { display: none; }
+.tu-says footer { grid-column: 1 / -1; display: flex; align-items: center; gap: 4px; }
+.tu-dots { display: flex; gap: 5px; margin-right: auto; padding-left: 4px; }
+.tu-dots i { width: 6px; height: 6px; border-radius: var(--r-pill); corner-shape: round; background: color-mix(in srgb, var(--muted) 35%, transparent); transition: background 300ms var(--ease); }
+.tu-dots i.on { background: var(--accent-text); }
+/* the first stop is where it is at once; after that light and sentence travel */
+.tu-tour.on .tu-hole { transition: transform 460ms var(--out), width 460ms var(--out), height 460ms var(--out); }
+.tu-tour.on .tu-says { transition: transform 460ms var(--out); }
+.tu-tour.on .tu-says p { transition: opacity 200ms var(--ease); }
+.tu-tour.going .tu-says p { opacity: 0.35; }
+/* the mark goes along with the sentence */
+.touring .tu-line, .touring .tu-wing { opacity: 0; visibility: hidden; transition: opacity 200ms var(--ease), visibility 0s 200ms; }
+
+/* ---- where it stands: over the action bar of a task on narrower windows, clear of the paper's own buttons */
+@media (max-width: 1280px) {
+  html.on-results:not(#x) .tutor { --tu-b: calc(16px + var(--dock)); }
+}
+@media (max-width: 900px), (pointer: coarse) and (max-height: 500px) and (max-width: 1000px) {
+  .tutor { --tu-r: max(14px, env(safe-area-inset-right)); --tu-b: calc(var(--bar-b, 12px) + 76px); }
+  html.on-results:not(#x) .tutor { --tu-b: calc(var(--bar-b, 12px) + 76px); }
+  .tutor { --tu-s: 48px; }
+  .tu-wing { display: none; }
+  .tu-line, .tu-bubble { width: 48px; height: 48px; }
+  /* the chat is a sheet from below that leaves the top of the page in view */
+  .tu-panel { right: 6px; left: 6px; bottom: 6px; width: auto; max-width: 560px; height: min(76dvh, 660px); margin-inline: auto; --tu-sheet: 1; transform: translateY(105%); transition: transform 320ms var(--ease), visibility 0s 320ms; }
+  .tutor:not(.open) { z-index: 44; } /* the mark stays under the sheets of a phone, the open chat is one */
+  .open .tu-panel { transform: none; transition: transform 520ms var(--out), visibility 0s; }
+  .tu-body { border-radius: var(--r-hero); }
+  .tu-size { display: none; }
+  .tu-field textarea[name='q'] { font-size: 16px; } /* smaller, and Safari zooms the page */
+  .tu-head .ibtn { width: 44px; height: 44px; }
+  body.kb-up .tutor:not(.open) { display: none; }
+  body:not(.sidebar-collapsed) .tutor:not(.open) .tu-line { visibility: hidden; }
+}
+/* the keyboard of a tablet or a phone is up (touchnav.js): the chat has the room that is left over it */
+html.kb-chat .tutor { --pb: calc(var(--kb) + 8px); --tu-h: min(640px, var(--seen) - 16px); }
+html.kb-chat .tutor .tu-panel { bottom: var(--pb); height: var(--tu-h); }
+body.palette-open .tu-line, body.palette-open .tu-wing, body.palette-open .tu-pod.on, html:root.on-modal :is(.tutor, .tu-tour) { visibility: hidden; }
+@media print { .tutor, body > .tu-tour { display: none; } }
+@media (prefers-reduced-motion: reduce) { .tutor *, .tu-tour, .tu-tour *, .tu-point::after, .tu-lit::after { animation: none !important; transition: none !important; } .tu-lit::after { opacity: 0.1; } }
+html.dq-still :is(.tutor *, .tu-tour, .tu-tour *, .tu-point::after, .tu-lit::after) { animation: none !important; transition: none !important; }
+html.dq-still .tu-lit::after { opacity: 0.1; }

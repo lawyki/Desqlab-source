@@ -1,0 +1,52 @@
+/* ================================================================ tone: brand blue, a calmer Mathematics, deeper dark
+   Only tokens and the mark. Loaded after arrange.css, before lobbymap.css and corners.css.
+   - Brand blue: a deep cobalt with a soft sheen. Physics keeps its purple mark, Assembly its ink and amber.
+   - Mathematics: hue 250° with low chroma (oklch 0.47 0.105 252): ink-blue, not signal blue.
+   - Dark: true black behind (L 0.10), panels just above it (L 0.165), the band a clearly blue or purple night. */
+
+/* ---------------------------------------------------------------- Mathematics, light */
+:root, body[data-space='math'] {
+  --accent: #295d94; --accent-fill: #295d94; --accent-text: #235488; --accent-soft: #dfebf8; --accent-line: #c1d7ee;
+  --pbg: #e5f0fa; --glow: rgba(41, 93, 148, 0.1);
+  --brand-top: #337fc0; --brand-bot: #154784;
+}
+
+/* ---------------------------------------------------------------- dark: true black, deeper bands */
+:root[data-theme='dark'], :root[data-theme='dark'] body[data-space='math'] {
+  --frame: #06070a; --bg: #030305; --panel: #0b0f14; --panel-2: #07090d; --field: #010102; --hover: #161b21; --track: #21272e;
+  --line-strong: #2c343d;
+  --accent: #7fb6ee; --accent-fill: #73b0ee; --accent-on: #00101f; --accent-text: #9dc9f7; --accent-soft: rgba(127, 182, 238, 0.14); --accent-line: rgba(127, 182, 238, 0.28);
+  --pbg: #051427; --glow: rgba(41, 120, 200, 0.24);
+  --glass: rgba(3, 3, 5, 0.66); --overlay: rgba(0, 0, 0, 0.7);
+}
+:root[data-theme='dark'] body[data-space='physics'] {
+  --frame: #07070b; --bg: #030305; --panel: #0f0d14; --panel-2: #09080e; --field: #010102; --hover: #1b1921; --track: #27252e;
+  --line-strong: #35323e;
+  --pbg: #160e27;
+  --glass: rgba(3, 3, 5, 0.66); --overlay: rgba(0, 0, 0, 0.7);
+}
+:root[data-theme='dark'] body[data-space='assembly'] {
+  --frame: #070708; --bg: #030304; --panel: #111214; --panel-2: #0b0b0d; --field: #010101; --hover: #1d1e21; --track: #2a2b2f;
+  --pbg: #141416;
+  --glass: rgba(3, 3, 4, 0.66); --overlay: rgba(0, 0, 0, 0.7);
+}
+/* on true black a panel needs a hairline of light on its top edge to sit above the page (no outline) */
+:root[data-theme='dark'] { --hi: inset 0 1px 0 rgba(255, 255, 255, 0.06); }
+
+/* ---------------------------------------------------------------- the mark */
+body[data-space='math'] .logo, body:not([data-space]) .logo {
+  background-color: var(--brand-bot);
+  background-image: linear-gradient(150deg, var(--brand-top), var(--brand-bot) 72%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(0, 0, 0, 0.18), 0 1px 2px rgb(var(--shc) / 0.22), 0 6px 14px -6px rgba(21, 71, 132, 0.55);
+  color: #fff;
+}
+:root[data-theme='dark'] body[data-space='math'] .logo {
+  background-image: linear-gradient(150deg, #4a95d6, #1d5aa0 72%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 0 0 1px rgba(127, 182, 238, 0.12), 0 8px 18px -8px rgba(41, 120, 200, 0.6);
+}
+
+/* ---------------------------------------------------------------- Today's first card
+   In the space's own colour, with the area as a small dot: solid amber looked like Assembly. */
+.quest.first, .quest.first.a-none { --qf: var(--accent-fill); }
+.quest.first:not(.a-none) .k::after { content: ''; display: inline-block; width: 8px; height: 8px; margin-left: 8px; border-radius: 50%; vertical-align: 1px; background: var(--ac); box-shadow: 0 0 0 2px rgb(255 255 255 / 0.35); }
+:root[data-theme='dark'] .quest.first:not(.a-none) .k::after { box-shadow: 0 0 0 2px rgb(0 0 0 / 0.25); }

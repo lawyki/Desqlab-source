@@ -1,0 +1,77 @@
+/* Windows between a phone and a computer. Everything here holds only from 761 to 1199 px (and for a phone on its side), so
+   the usual phone and computer layouts can't change by it. Only the names on the map are for phones too. After phone.css, which it adds to.
+   Tests: tests/browser/b101-between.mjs. */
+
+/* ---- the phone's shell on a wide window: phone.css speaks up to 900px, many rules it counts on stop at 760 */
+@media (min-width: 761px) and (max-width: 900px), (min-width: 761px) and (pointer: coarse) and (max-height: 500px) and (max-width: 1000px) {
+  /* Search is its icon: its words lay under the moon */
+  .top .palette-btn { justify-content: center; padding: 0; }
+  .top .palette-btn .kb { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .top-tools > :is(.palette-btn, .ibtn) .ic { width: 20px; height: 20px; stroke-width: 1.7; }
+
+  /* Today: the note stands under the greeting, the week's ring beside both */
+  #home-body .hello-l.has-nudge { display: flex; }
+  #home-body .hello-l.has-nudge ~ .goal { grid-row: auto; }
+  #home-body .hello-l > .mebtn p { display: none; }
+  #home-body .hello-l > .nudge, #home-body .hello-l.has-nudge > .nudge { margin-top: 10px; }
+  /* the Visualizers take the row unless Review stands beside them */
+  #home-body .plan:not(:has(> .quest:not(.first, .quiet, .vizwin))) > .vizwin { grid-column: 1 / -1; }
+  #home-body .plan:not(:has(> .quest:not(.first, .quiet, .vizwin))) .vz-pic { aspect-ratio: 16 / 9; }
+}
+
+/* a low one: Continue ends before the mark of Desq AI, which would stand on its button */
+@media (min-width: 761px) and (max-width: 900px) and (max-height: 500px), (min-width: 761px) and (pointer: coarse) and (max-height: 500px) and (max-width: 1000px) {
+  #home-body .hello.lit ~ .plan > .quest.first:first-child { width: auto; margin-right: 72px; }
+}
+
+/* ---- the computer's shell on a narrow window */
+@media (min-width: 901px) and (max-width: 1199px) and (min-height: 501px), (min-width: 901px) and (max-width: 1199px) and (pointer: fine), (min-width: 1001px) and (max-width: 1199px) {
+  /* the areas of the map over their lobbies, which wrap: five in a row left one letter of a name */
+  .ymap .ya { grid-template-columns: minmax(0, 1fr); gap: 6px; padding-bottom: 6px; }
+  .ymap .ya-l { grid-auto-flow: row; }
+  .map-card > div { min-width: 0; }
+}
+@media (min-width: 901px) and (max-width: 1099px) and (min-height: 501px), (min-width: 901px) and (max-width: 1099px) and (pointer: fine), (min-width: 1001px) and (max-width: 1099px) {
+  /* Today: the goal is its ring, so the note beside it can be read; the third card fills its row */
+  #home-body .hello { flex-wrap: nowrap; padding-left: 36px; }
+  #home-body .hello h1 { font-size: 36px; line-height: 44px; }
+  #home-body .hello.lit .goal { flex: none; width: auto; min-width: 0; padding: 0; background: none; box-shadow: none; }
+  #home-body .hello .goal > div:not(.ring, .won) { display: none; }
+  #home-body .plan > .vizwin:nth-child(3):last-child { grid-column: 1 / -1; }
+
+  /* a lobby and a topic: how far one is stands under the name, over the whole width */
+  #lobby-body .aband { flex-wrap: wrap; }
+  #lobby-body .lobby-hall .lh-main { flex-basis: 100%; }
+  #lobby-body .tband > .ab-main { flex: 1 1 60%; }
+  #lobby-body .aband > .you { width: 100%; margin-left: 0; }
+
+  /* a setting with several choices has them under its words */
+  .set-item:has(> .pal-seg, > * > .pal-seg) { grid-template-columns: 28px minmax(0, 1fr); }
+  .set-item > :is(.pal-seg, :has(> .pal-seg)) { grid-column: 2; justify-self: start; }
+}
+
+/* ---- both, and phones: the names of the lobbies on the map can be read */
+@media (max-width: 1199px) {
+  .ymap .ya-l { grid-template-columns: repeat(auto-fill, minmax(min(166px, calc(50% - 3px)), 1fr)); }
+  .ymap .yl-n { position: relative; white-space: normal; text-wrap: balance; }
+  :root:lang(fi) .ymap .yl.planned .yl-m { display: none; } /* long words need the room; the dotted line says the same */
+  .ymap .yl.uni .yl-n { padding-left: 12px; }
+  .ymap .yl.uni .yl-n::before { position: absolute; left: 0; top: 5px; margin: 0; }
+  /* the word that comes under the pointer kept its room from the name */
+  #home-body .ymap .yl.todo .yl-go { margin-left: -60px; }
+}
+/* a phone has two beside each other: the count goes down beside its bar and the name has the whole width */
+@media (max-width: 520px) {
+  .ymap .yl .yl-n { grid-column: 1 / -1; grid-row: 1; }
+  #home-body .ymap .ya-l .yl:is(.todo, .way, .done, .planned) .yl-m { grid-column: 2; grid-row: 2; align-self: center; line-height: 1; }
+  .ymap .yl .yl-bar { grid-column: 1; grid-row: 2; align-self: center; }
+  #home-body .ymap .yl.todo .yl-go { display: none; }
+  .trow .n .tt { white-space: normal; text-wrap: balance; line-height: 1.25; }
+}
+@media (min-width: 761px) and (max-width: 1099px) { .map-card .lv-long { display: none; } } /* the levels' names ran into each other */
+@media (min-width: 1100px) and (max-width: 1199px) { :root:lang(fi) .map-card .lv-long { display: none; } }
+@media (min-width: 901px) and (max-width: 1023px) { /* a cell has room for its count and one thing more */
+  #home-body .map-card .cell .sc { display: none; }
+  #home-body .map-card .cell em { padding: 0 5px; font-size: 10px; letter-spacing: 0.02em; }
+  .map-card .trow { grid-template-columns: minmax(140px, 1.2fr) repeat(var(--lvn, 5), minmax(0, 1fr)); }
+}

@@ -1,0 +1,107 @@
+// Desq's own sign-in session, so the one-hour Google token stops mattering (Safari cannot renew it quietly).
+// - 32 random bytes in the desq_session cookie: HttpOnly, Secure, SameSite=Lax, 60 days from the last use
+// - R2 keeps only the hash: sys/sessions/<hash>.json { email, created, expires, seen }, with shown and by for Microsoft
+//   (email is the account there, ms:<directory>:<person>; shown is the address, which proves nothing)
+// - signing out deletes the record; "Sign out everywhere" deletes all of that person's
+
+export const COOKIE = 'desq_session'
+export const TTL_MS = 60 * 24 * 3600 * 1000
+const RENEW_AFTER_MS = 24 * 3600 * 1000
+const PREFIX = 'sys/sessions/'
+const ID_RE = /^[A-Za-z0-9_-]{43}$/
+
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('')
+const keyFor = async (id) => PREFIX + hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(id))) + '.json'
+// whose session it is, as a hash beside the record, so that all of one person's can be found without opening each
+const whoseOf = async (email) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('desq-account:' + String(email).toLowerCase()))).slice(0, 32)
+const stored = async (rec) => ({ httpMetadata: { contentType: 'application/json' }, customMetadata: { whose: await whoseOf(rec.email) } })
+const b64url = (u8) => btoa(String.fromCharCode(...u8)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+
+// a few seconds of memory per Worker instance, so a burst of requests reads R2 once
+const cache = new Map()
+const CACHE_MS = 30 * 1000
+
+export function readCookie(request, name = COOKIE) {
+  const m = (request.headers.get('cookie') || '').match(new RegExp('(?:^|;\\s*)' + name + '=([^;]+)'))
+  return m ? m[1] : null
+}
+
+export function cookieHeader(id, { secure = true, maxAgeMs = TTL_MS } = {}) {
+  const flags = `Path=/; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`
+  return id ? `${COOKIE}=${id}; Max-Age=${Math.floor(maxAgeMs / 1000)}; ${flags}` : `${COOKIE}=; Max-Age=0; ${flags}`
+}
+
+// a new session for this e-mail: returns the id for the cookie (never stored as is)
+export async function create(bucket, email, now = Date.now(), { shown, by } = {}) {
+  const id = b64url(crypto.getRandomValues(new Uint8Array(32)))
+  const rec = { email: String(email).toLowerCase(), created: new Date(now).toISOString(), expires: now + TTL_MS, seen: now, ...(shown ? { shown } : {}), ...(by ? { by } : {}) }
+  await bucket.put(await keyFor(id), JSON.stringify(rec), await stored(rec))
+  return { id, expires: rec.expires }
+}
+
+// a live session as { email, shown, by }, or null; renews it when it was last renewed over a day ago.
+// `later` (ctx.waitUntil) lets the renewal finish after the response.
+export async function open(bucket, id, { now = Date.now(), later } = {}) {
+  if (!id || !ID_RE.test(id)) return null
+  const key = await keyFor(id)
+  const hit = cache.get(key)
+  if (hit && now - hit.at < CACHE_MS && hit.expires > now) return hit.who
+  const obj = await bucket.get(key)
+  if (!obj) return null
+  let rec
+  try {
+    rec = await obj.json()
+  } catch {
+    return null
+  }
+  if (!rec?.email || !(rec.expires > now)) {
+    cache.delete(key)
+    return null
+  }
+  if (now - (rec.seen || 0) > RENEW_AFTER_MS) {
+    const renewed = { ...rec, seen: now, expires: now + TTL_MS }
+    const put = bucket.put(key, JSON.stringify(renewed), await stored(renewed)).catch(() => {})
+    if (later) later(put)
+    else await put
+    rec = renewed
+  }
+  const who = { email: rec.email, shown: rec.shown || rec.email, by: rec.by || 'google' }
+  cache.set(key, { at: now, who, expires: rec.expires })
+  return who
+}
+// only the account of a live session, or null
+export const read = async (bucket, id, opts) => (await open(bucket, id, opts))?.email ?? null
+
+export async function end(bucket, id) {
+  if (!id || !ID_RE.test(id)) return
+  const key = await keyFor(id)
+  cache.delete(key)
+  await bucket.delete(key)
+}
+
+// Ends every session of this person, on all their devices; returns how many. (Another Worker instance may let a
+// session it has just checked through for up to CACHE_MS more.)
+export async function endAll(bucket, email) {
+  const whose = await whoseOf(email)
+  const mine = String(email).toLowerCase()
+  let ended = 0
+  let cursor
+  do {
+    const page = await bucket.list({ prefix: PREFIX, cursor, include: ['customMetadata'] })
+    const keys = []
+    for (const o of page.objects) {
+      const theirs = o.customMetadata?.whose
+      // a session from before the hash was kept: look inside
+      if (theirs ? theirs === whose : (await bucket.get(o.key).then((x) => x?.json()).catch(() => null))?.email === mine) keys.push(o.key)
+    }
+    if (keys.length) await bucket.delete(keys)
+    for (const k of keys) cache.delete(k)
+    ended += keys.length
+    cursor = page.truncated ? page.cursor : undefined
+  } while (cursor)
+  return ended
+}
+
+// for the tests
+export const _keyFor = keyFor
+export const _clearCache = () => cache.clear()

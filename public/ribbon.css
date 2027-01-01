@@ -1,0 +1,90 @@
+/* The bar over the writing (public/ribbon.js): Typeset first and filled, the tools after it, the size of a heading,
+   and the bar while it is worked on with the wrench (public/arrange.js). */
+.ribbon > .rb-off.rb-off { display: none !important; }
+.ribbon .rb-main { gap: 8px; margin-right: 8px; padding: 0 14px 0 11px; color: var(--accent-on); font-weight: 650; box-shadow: 0 1px 2px rgb(0 0 0 / 0.16), 0 5px 12px -8px rgb(0 0 0 / 0.5); }
+@media (hover: hover) { .ribbon .rb-main:hover { color: var(--accent-on); box-shadow: 0 1px 2px rgb(0 0 0 / 0.16), 0 7px 14px -8px rgb(0 0 0 / 0.6); } }
+:root:not([data-theme='dark']) body[data-space='assembly'] .ribbon .rb-main .ic { stroke: var(--asm-amber); }
+.rb-pair { display: inline-flex; flex: none; }
+/* less room: the bar closes up, and Print is its icon, so that all of it is in sight beside two open panels */
+@media (min-width: 761px) and (max-width: 1560px) { #rb-print .rb-label { display: none; } #rb-print .ic { margin: 0; } .ribbon .rb-main { margin-right: 4px; } }
+/* (a class on the button, not :has(): that made the browser look at every icon again at each change of the page) */
+@media (min-width: 761px) and (max-width: 1560px) { .ribbon .rb-word1 { display: none; } .ribbon .btn.rb-w1 { padding-inline: 8px; } .ribbon .rb-w1 > .ic { margin: 0; } }
+@media (min-width: 761px) and (max-width: 1400px) { .ribbon .rb-word2 { display: none; } .ribbon .btn.rb-w2 { padding-inline: 8px; } .ribbon .rb-w2 > .ic { margin: 0; } }
+@media (min-width: 761px) and (max-width: 1480px) { .ribbon { gap: 0; padding-inline: 8px; } .ribbon > .btn.ghost, .rb-head > .btn, .rb-calc > .btn { padding-inline: 5px; gap: 5px; } .ribbon .rb-main { padding: 0 11px 0 9px; gap: 6px; } }
+
+/* ---------------------------------------------------------------- Heading and its size
+   The button never moves. The slider is there all the time, cut away at the button's edge: it is uncovered, and what
+   stands behind it moves over, without laying anything out again. At rest it lies on the left, where it gives the bar
+   nothing to scroll to. */
+.rb-head { --w: 212px; --at: 0.19; position: relative; flex: none; }
+.rb-head > .btn { transition: background-color var(--m-touch) var(--press), color var(--m-touch) var(--press), border-radius 0.2s var(--press); }
+/* the bold word keeps its room, so nothing shifts when the word grows heavier */
+.rb-word { display: inline-grid; }
+.rb-word > span, .rb-word > b { grid-area: 1 / 1; font-weight: 500; transition: font-weight 0.24s var(--out); }
+.rb-word > b { visibility: hidden; font-weight: 680; transition: none; }
+.rb-size { position: absolute; z-index: 1; top: 0; bottom: 0; left: 100%; width: var(--w); box-sizing: border-box; display: flex; align-items: center; gap: 2px; padding: 0 6px 0 4px; border-radius: 0 var(--r-ctl) var(--r-ctl) 0; background: linear-gradient(var(--hover) 0 0), var(--bg); clip-path: inset(0 100% 0 0); visibility: hidden; transition: clip-path 0.34s var(--out), visibility 0s 0.34s; }
+.rb-size > * { opacity: 0; translate: -10px 0; transition: opacity 0.16s var(--press), translate 0.34s var(--out); }
+.rb-head.left > .rb-size { left: auto; right: 100%; padding: 0 4px 0 6px; border-radius: var(--r-ctl) 0 0 var(--r-ctl); clip-path: inset(0 0 0 100%); }
+.rb-head.left > .rb-size > * { translate: 10px 0; }
+.rb-head.still, .rb-head.still * { transition: none !important; }
+.rb-head.open > .btn { background: var(--hover); color: var(--ink); border-radius: var(--r-ctl) 0 0 var(--r-ctl); }
+.rb-head.open.left > .btn { border-radius: 0 var(--r-ctl) var(--r-ctl) 0; }
+.rb-head.open .rb-word > span { font-weight: 680; }
+.rb-head.open > .rb-size { clip-path: inset(0); visibility: visible; transition: clip-path 0.34s var(--out), visibility 0s; }
+.rb-head.open > .rb-size > * { opacity: 1; translate: 0 0; transition: opacity 0.24s var(--press) 0.06s, translate 0.34s var(--out); }
+.ribbon > [data-bar] { transition: translate 0.34s var(--out), background-color var(--m-touch) var(--press), color var(--m-touch) var(--press); }
+.rb-head.open:not(.left) ~ [data-bar] { translate: calc(var(--w, 212px) + 4px) 0; }
+/* the two calculators, out of the side of their button in the same way */
+.rb-calc { --w: 184px; position: relative; flex: none; }
+.rb-calc > .btn { transition: background-color var(--m-touch) var(--press), color var(--m-touch) var(--press), border-radius 0.2s var(--press); }
+.rb-two { position: absolute; z-index: 1; top: 0; bottom: 0; left: 100%; width: var(--w); box-sizing: border-box; display: flex; align-items: center; gap: 2px; padding: 0 4px 0 2px; border-radius: 0 var(--r-ctl) var(--r-ctl) 0; background: linear-gradient(var(--hover) 0 0), var(--bg); clip-path: inset(0 100% 0 0); visibility: hidden; transition: clip-path 0.34s var(--out), visibility 0s 0.34s; }
+.rb-two > button { flex: auto; height: calc(100% - 6px); padding: 0 8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink-2); font: 500 13px/1 var(--font); white-space: nowrap; cursor: pointer; opacity: 0; translate: -10px 0; transition: opacity 0.16s var(--press), translate 0.34s var(--out), background-color var(--m-touch) var(--press); }
+.rb-two > button[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-text, var(--accent)); }
+.rb-two > button:focus-visible { outline: none; box-shadow: var(--ring); }
+@media (hover: hover) { .rb-two > button:not([aria-pressed='true']):hover { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); } }
+.rb-calc.left > .rb-two { left: auto; right: 100%; padding: 0 2px 0 4px; border-radius: var(--r-ctl) 0 0 var(--r-ctl); clip-path: inset(0 0 0 100%); }
+.rb-calc.left > .rb-two > button { translate: 10px 0; }
+.rb-calc.still, .rb-calc.still * { transition: none !important; }
+.rb-calc.open > .btn { background: var(--hover); color: var(--ink); border-radius: var(--r-ctl) 0 0 var(--r-ctl); }
+.rb-calc.open.left > .btn { border-radius: 0 var(--r-ctl) var(--r-ctl) 0; }
+.rb-calc.open > .rb-two { clip-path: inset(0); visibility: visible; transition: clip-path 0.34s var(--out), visibility 0s; }
+.rb-calc.open > .rb-two > button { opacity: 1; translate: 0 0; transition: opacity 0.24s var(--press) 0.06s, translate 0.34s var(--out), background-color var(--m-touch) var(--press); }
+.rb-calc.open:not(.left) ~ [data-bar] { translate: 188px 0; }
+@media (pointer: coarse) { .rb-calc { --w: 204px; } .rb-calc.open:not(.left) ~ [data-bar] { translate: 208px 0; } }
+@media (max-width: 760px) { .rb-calc:not(.open) > .rb-two { display: none; } }
+:lang(fi) .rb-calc { --w: 196px; }
+:lang(fi) .rb-calc.open:not(.left) ~ [data-bar] { translate: 200px 0; }
+.rb-size > button { width: 24px; height: 24px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink-2); cursor: pointer; }
+.rb-size > button svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+.rb-size > button:active { background: color-mix(in srgb, var(--ink) 12%, transparent); }
+@media (hover: hover) { .rb-size > button:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 7%, transparent); } }
+.rb-track { position: relative; flex: 1; height: 24px; margin: 0 9px; border-radius: var(--r-sm); cursor: pointer; touch-action: none; container-type: inline-size; }
+.rb-track:focus-visible { outline: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 40%, transparent); }
+.rb-track::before, .rb-track::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 4px; margin-top: -2px; border-radius: 2px; background: color-mix(in srgb, var(--ink) 14%, transparent); }
+.rb-track::after { background: var(--accent); transform-origin: 0 50%; scale: var(--at) 1; }
+body[data-space='assembly'] .rb-track::after { background: var(--asm-amber); }
+.rb-track > i { position: absolute; z-index: 1; left: 0; top: 50%; width: 14px; height: 14px; margin: -7px; border-radius: var(--r-pill); corner-shape: round; background: var(--ink); box-shadow: 0 0 0 2px var(--panel); translate: calc(var(--at) * 100cqw) 0; }
+.rb-size > .rb-num { width: 34px; height: 24px; flex: none; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: 650 13px/1 var(--font); font-variant-numeric: tabular-nums; text-align: center; box-shadow: none; }
+.rb-size > .rb-num:focus { outline: none; background: var(--panel); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
+@media (hover: hover) { .rb-size > .rb-num:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); } }
+/* a finger takes the line and the steps anywhere in the height of the bar */
+@media (pointer: coarse) { .rb-track, .rb-size > button { height: 100%; } .rb-size > button { width: 32px; } .rb-head { --w: 236px; } }
+@media (max-width: 760px) { .rb-head:not(.open) > .rb-size { display: none; } }
+
+/* ---------------------------------------------------------------- worked on with the wrench */
+body.arranging .ribbon > [data-bar] { position: relative; margin-right: 5px; cursor: grab; touch-action: none; transition: translate 0.26s var(--out), background-color var(--m-touch) var(--press); }
+body.arranging .ribbon.rb-long > [data-bar] { touch-action: pan-x; }
+body.arranging .ribbon > [data-bar] > .btn { cursor: inherit; }
+body.arranging .ribbon > .rb-held { z-index: 2; transition: none; cursor: grabbing; background-color: var(--panel); border-radius: var(--r-ctl); box-shadow: 0 2px 4px rgb(0 0 0 / 0.12), 0 10px 22px -8px rgb(0 0 0 / 0.35); }
+body.arranging .ribbon > .rb-main.rb-held { background-color: var(--accent-fill); }
+.rb-rm { position: absolute; top: -2px; right: -6px; width: 15px; height: 15px; display: grid; place-items: center; border-radius: var(--r-pill); corner-shape: round; background: #5d5f67; color: #fff; box-shadow: 0 0 0 2px var(--bg); cursor: pointer; animation: ar-fade 200ms var(--ease); }
+.rb-rm::after { content: ''; position: absolute; inset: -6px; } /* a finger's width to press */
+.rb-rm svg { width: 9px; height: 9px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+@media (hover: hover) { .rb-rm:hover { background: var(--err); } }
+.rb-held > .rb-rm { visibility: hidden; }
+.rb-add { position: sticky; z-index: 3; right: 0; flex: none; margin-left: 4px; background: var(--accent-soft); color: var(--ink); box-shadow: 14px 0 0 4px var(--bg), -6px 0 0 4px var(--bg); }
+:root[data-theme='dark'] .ribbon > .rb-add[aria-expanded='true'] { background: var(--accent-fill); }
+@media (hover: hover) { :root[data-theme='dark'] .ribbon > .rb-add:hover { background: var(--accent-fill); } }
+.rb-pop { position: fixed; top: auto; right: auto; z-index: 60; max-height: calc(100vh - 130px); overflow-y: auto; }
+.rb-pop .ts-pick:not([aria-pressed='true']) { color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .ribbon > [data-bar], .rb-size, .rb-size > *, .rb-two, .rb-two > button, .rb-calc > .btn, .rb-head > .btn, .rb-word > span { transition: none !important; } }

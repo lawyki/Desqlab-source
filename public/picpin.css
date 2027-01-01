@@ -1,0 +1,28 @@
+/* The task's picture, kept in view (public/picpin.js): a card at the foot of the grading's column, or in the corner of
+   the page where there is no column. In the column it takes its own room, so it never lies over a grading. */
+.pic-pin { display: flex; flex-direction: column; overflow: hidden; background: var(--panel); color: var(--ink); border-radius: var(--r-card); box-shadow: var(--sh-pop); }
+/* Desq AI's mark stands under it, in the corner */
+.results > .pic-pin { flex: none; margin: 10px 14px 72px; }
+.pp-head { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 4px 2px 14px; }
+.pp-name { min-width: 0; margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); font-weight: 600; color: var(--muted); }
+.pp-which { flex: none; }
+.pp-which button { min-width: 28px; min-height: 26px; padding: 0 8px; font-size: var(--fs-sm); }
+.pp-pic { display: block; width: 100%; margin: 0; padding: 0 12px 12px; border: 0; background: none; cursor: zoom-in; touch-action: manipulation; }
+.pp-pic:focus-visible { outline: none; box-shadow: var(--ring) inset; }
+.pic-pin .pp-pic img { display: block; width: auto; max-width: 100%; height: auto; max-height: min(32dvh, 300px); margin: 0 auto; box-shadow: none; object-fit: contain; border-radius: var(--r-sm); }
+
+/* the corner of the page: no room of its own, so nothing on the page moves when it comes */
+.pic-dock { display: none; justify-content: flex-end; align-items: flex-start; position: sticky; z-index: 5; top: calc(var(--ptabs-h) + var(--ribbon-h) + var(--rte-tb-h) + 10px); height: 0; margin-bottom: -16px; }
+.pic-dock > .pic-pin { flex: none; }
+.pic-pin[data-kind='small'] .pp-head { display: none; }
+.pic-pin[data-kind='small'] .pp-pic { width: auto; padding: 5px; }
+.pic-pin[data-kind='small'] .pp-pic img { max-width: 92px; max-height: 68px; }
+.pic-pin[data-kind='large'] { width: min(640px, 100%); }
+.pic-pin[data-kind='large'] .pp-pic { cursor: zoom-out; }
+.pic-pin[data-kind='large'] .pp-pic img { width: 100%; max-height: 62dvh; }
+@media (max-width: 760px) {
+  .pic-dock { top: calc(var(--header-h) + var(--ribbon-h) + 8px); }
+  .pp-head .ibtn { width: 44px; height: 44px; }
+  .pp-which button { min-width: 40px; min-height: 40px; }
+}
+@media print { .pic-pin, .pic-dock { display: none !important; } }

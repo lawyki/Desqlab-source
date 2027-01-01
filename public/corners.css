@@ -1,0 +1,32 @@
+/* ================================================================ corners (every page; load it last)
+   Every radius on the site is one of these tokens:
+
+     --r-xs  kbd, marks, tiny tags          --r-card  cards, blocks, tables, rows
+     --r-sm  chips, tree rows, thumbs       --r-pop   modals, menus, toasts
+     --r-ctl buttons, inputs, editors       --r-band  the page sheet, tinted bands, big panels
+     --r-sheet phone bottom sheets          --r-hero  the greeting band (the largest surface)
+     --r-pill  pills and capsules
+
+   Where the browser can, a corner is a superellipse ("squircle"); it reads sharper, so the scale is larger there (--rk).
+   New CSS: use a token, never a pixel radius. A circle or pill (50% or --r-pill) also sets `corner-shape: round`. */
+:root {
+  --rk: 1.125;
+  --corner: round;
+  --r-xs: calc(4px * var(--rk));
+  --r-sm: calc(6px * var(--rk));
+  --r-ctl: calc(8px * var(--rk));
+  --r-card: calc(12px * var(--rk));
+  --r-pop: calc(16px * var(--rk));
+  --r-sheet: calc(16px * var(--rk));
+  --r-band: calc(24px * var(--rk));
+  --r-hero: calc(32px * var(--rk));
+  --r-pill: 999px;
+  --radius: var(--r-ctl);
+}
+@supports (corner-shape: superellipse(1.5)) {
+  :root { --rk: 1.375; --corner: superellipse(1.6); }
+  *, *::before, *::after { corner-shape: var(--corner); }
+  /* the moving panel of a page move (public/morph.css) wears the page's corners, or it lands rounder than the panel it becomes */
+  ::view-transition-group(*), ::view-transition-image-pair(*) { corner-shape: var(--corner); }
+  ::view-transition-group-children(*) { corner-shape: var(--corner); } /* its own rule: a browser that does not know it drops the whole list */
+}

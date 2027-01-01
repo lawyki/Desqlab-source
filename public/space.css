@@ -1,0 +1,68 @@
+/* The 3D builder (public/spaceui.js). It wears the graph builder's look (graph.css); here is only what is its own. */
+.sp-modal .gr-paper { cursor: grab; }
+.sp-modal .drawing .gr-paper { cursor: crosshair; }
+
+/* what is written becomes a thing of the list */
+.sp-write { display: grid; grid-template-columns: minmax(0, 1fr) 32px; align-items: center; gap: 2px; }
+.sp-write .gr-line { background: var(--gr-field); }
+.sp-write:not(.blank) .gr-ph { display: none; }
+.sp-write .gr-ph, .sp-write .gr-line:focus-within .gr-ph { left: 13px; }
+.sp-write .gr-f, .sp-form .gr-f { background: transparent; }
+.sp-write .gr-x { color: var(--accent-text); opacity: 1; }
+.sp-modal .gr-mf { border: 0; outline: 0; box-shadow: none; }
+.sp-err { margin: 0; }
+.sp-it { grid-template-columns: 26px minmax(0, 1fr) 32px; border-radius: var(--r-ctl); }
+.sp-it.on { background: var(--accent-soft); }
+.sp-it .gr-dot { height: 36px; }
+.sp-nm { display: flex; align-items: baseline; gap: 7px; min-width: 0; height: 36px; padding: 0 4px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 14px; line-height: 36px; text-align: left; white-space: nowrap; overflow: hidden; cursor: pointer; }
+.sp-nm b { flex: none; font-weight: 550; }
+.sp-nm i { flex: none; font-style: normal; font-size: 16px; }
+.sp-nm > span { overflow: hidden; text-overflow: ellipsis; color: var(--ink-2); }
+.sp-it.off .sp-nm { opacity: 0.5; }
+.sp-list:not(:empty) { padding-top: 6px; }
+
+/* the numbers of what is selected */
+.sp-own[hidden], .sp-all[hidden] { display: none; }
+.sp-nums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 4px 0; }
+.sp-own label > span:first-child { display: block; margin-bottom: 2px; font-size: 12.5px; color: var(--ink-2); }
+.sp-own h4 { margin: 8px 0 0; }
+.sp-nums span { white-space: nowrap; }
+.sp-wide { display: block; padding: 4px 0; }
+.sp-form { gap: 4px; margin: 4px 0; background: var(--gr-field); }
+.sp-lead { flex: none; font-size: 17px; }
+.sp-form.bad { background: var(--err-soft); }
+.sp-slide { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; padding: 4px 0; --bg: var(--gr-white); }
+
+/* every part by its name, over the bar */
+.sp-all { display: grid; gap: 10px; box-sizing: border-box; width: min(760px, 100%); max-height: min(590px, 62vh); padding: 12px; overflow: auto; overscroll-behavior: contain; border-radius: var(--r-card); background: var(--gr-white); box-shadow: var(--gr-sh); pointer-events: auto; }
+.sp-all .gr-in { width: 100%; box-sizing: border-box; height: 38px; padding: 0 11px; border: 0; border-radius: var(--r-ctl); background: var(--gr-field); color: var(--ink); font: inherit; font-size: 15px; }
+.sp-all .gr-in:focus-visible { outline: none; box-shadow: var(--ring); }
+.sp-parts { columns: 3 190px; column-gap: 12px; }
+.sp-parts section { break-inside: avoid; padding-bottom: 10px; }
+.sp-parts h4 { margin: 0; padding: 4px 8px; font-size: 13px; font-weight: 500; color: var(--ink-2); }
+.sp-parts button { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 34px; padding: 0 8px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--ink); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.sp-parts svg { color: var(--ink-2); }
+.sp-parts p { margin: 0; padding: 4px 8px; font-size: 14px; color: var(--ink-2); }
+
+/* where one looks from */
+.sp-views { display: flex; align-items: center; gap: 1px; padding: 3px; border-radius: var(--r-ctl); background: var(--gr-glass); box-shadow: var(--gr-sh); }
+.sp-views button { min-height: 32px; padding: 0 10px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink-2); font: inherit; font-size: 13.5px; cursor: pointer; }
+.sp-views button[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-text); }
+.sp-views i { width: 1px; height: 20px; margin: 0 5px; background: var(--gr-g2); }
+
+:is(.sp-views, .sp-parts) button:focus-visible, .sp-nm:focus-visible { outline: none; box-shadow: inset var(--ring); }
+@media (hover: hover) {
+  :is(.sp-views, .sp-parts) button:not([aria-pressed='true']):hover { background: var(--hover); color: var(--ink); }
+  .sp-it:not(.on):hover { background: var(--hover); }
+  .sp-it .gr-dot:hover { background: transparent; }
+}
+/* no room beside the buttons that close the window: the looks go under them */
+@container builder (max-width: 1080px) { .sp-modal .gr-head { flex-wrap: wrap; justify-content: end; max-width: 360px; } .sp-views { order: 9; } }
+@media (max-width: 760px) {
+  .sp-modal .gr-head { max-width: none; left: 8px; }
+  .sp-views button { min-height: 40px; }
+  .sp-views i { margin: 0 2px; }
+  .sp-it .gr-dot, .sp-nm { height: 44px; line-height: 44px; }
+  .sp-parts button { min-height: 44px; }
+  .sp-all { max-height: 46vh; }
+}

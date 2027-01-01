@@ -1,0 +1,294 @@
+/* The calculator in an answer (public/calcui.js) and the window it leaves in the text (public/calc.js).
+   In the dark a formula's picture is inverted (style.css), so the window's paper is given as it is in the light. */
+img[src*="/math.svg"][src*="&calc="] { display: block; height: auto !important; box-sizing: content-box; max-width: calc(100% - 32px); margin: 8px 0; padding: 12px 16px; border-radius: var(--r-card); background: #eef2f6; object-fit: contain; object-position: left center; }
+.editor-host [contenteditable] img[src*="/math.svg"][src*="&calc="] { display: block !important; margin: 8px 0; padding: 12px 16px !important; border-radius: var(--r-card); background: #eef2f6 !important; cursor: pointer; transition: background-color var(--dur-2) var(--ease); }
+@media (hover: hover) { :root .editor-host [contenteditable] img[src*="/math.svg"][src*="&calc="]:hover { background: #e4eaf1 !important; } }
+/* also while its picture is still being drawn (img.math-wait in style.css). Only with an open window over it: nothing
+   that is left behind may hide it */
+:root:root:root .editor-host.cas-on:not(.cas-away) [contenteditable] img.cas-open[src*="&calc="] { box-sizing: border-box !important; width: 100% !important; max-width: 100% !important; height: var(--cas-h, 180px) !important; animation: none; visibility: hidden; }
+
+:root[data-theme='dark'] .editor-host [contenteditable] img[src*="/math.svg"][src*="&calc="], :root[data-theme='dark'] img[src*="/math.svg"][src*="&calc="] { background: #e6effa !important; }
+/* its paper is whole, so it needs no second layer (--formula-dark), which would draw a light line round its corners */
+@media screen { :root[data-theme='dark'] img[src*="/math.svg"][src*="&calc="]:not(.math-wait) { filter: invert(0.95) hue-rotate(180deg); } }
+/* Tab puts it in the middle, like every line */
+.dq-display img[src*="/math.svg"][src*="&calc="], .editor-host [contenteditable] .dq-display img[src*="/math.svg"][src*="&calc="] { margin-inline: auto; }
+/* in a line of words it is a part of the line (display.js): its baseline is the text's, and its paper takes no room over
+   and under it, so the margins take the padding back. While it is open it has the row for itself. */
+img.dq-in[src*="/math.svg"][src*="&calc="]:not(.cas-open), .editor-host [contenteditable] img.dq-in[src*="/math.svg"][src*="&calc="]:not(.cas-open), .editor-host [contenteditable] .dq-display img.dq-in[src*="/math.svg"][src*="&calc="]:not(.cas-open) { display: inline-block !important; margin: -4px 3px !important; padding: 4px 8px !important; border-radius: var(--r-ctl); max-width: calc(100% - 22px); }
+
+.cas { position: absolute; z-index: 3; box-sizing: border-box; padding: 8px 8px 6px; border-radius: var(--r-card); background: var(--panel); color: var(--ink); box-shadow: 0 0 0 1px var(--line), 0 6px 20px -8px var(--shadow); font-size: var(--fs-md); animation: cas-in 160ms var(--ease) both; }
+/* clear of the bars at the top and the bottom of the page when it is scrolled into view */
+.cas:focus { outline: 0; }
+.cas { scroll-margin: 150px 0 88px; }
+/* the answer stays paper while the calculator is open, wherever in it the focus is */
+.editor-host.has-cas:where(:not(.cas-away)) .rich-text-editor { background: none; }
+.cas-row { scroll-margin: 150px 0 180px; }
+.cas.closing { animation: cas-out 130ms var(--ease) both; pointer-events: none; }
+@keyframes cas-in { from { opacity: 0; transform: translateY(4px); } }
+@keyframes cas-out { to { opacity: 0; } }
+
+/* a unit is seen in the moment it is typed: its own colour, and a variable (\\m) stands upright beside it and
+   is black until it has a value. The line under what is written says the same in words */
+:root { --unit: #a3177a; --constant: #0a6a7c; --own: #1b55c0; --function: #6d2fc4; }
+:root[data-theme='dark'] { --unit: #ff9bdc; --constant: #74dcef; --own: #a5c4ff; --function: #c9a8ff; }
+.dq-fn { color: var(--function); }
+.dq-unit { color: var(--unit); }
+.dq-const, .math-editor-equation-field .dq-const + .mq-supsub .mq-sub { color: var(--constant); }
+.dq-mine, .math-editor-equation-field .dq-mine + .mq-supsub .mq-sub { color: var(--own); }
+.cas-legend { display: flex; flex-wrap: wrap; gap: 0 18px; min-height: 26px; margin: 0; padding: 6px 12px 0; box-sizing: border-box; font-size: var(--fs-sm); line-height: 20px; color: var(--muted); }
+.cas-legend b { font-family: "Desq TeX", "Latin Modern Math", serif; font-size: 1.1em; font-weight: 500; font-style: italic; margin-right: 3px; }
+.cas-legend :is(.up, .dq-fn) { font-style: normal; }
+
+/* a line: what is written, its result behind it, what can be done with it at the end; each goes under the one before
+   where there is no room */
+.cas-row { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 44px; box-sizing: border-box; padding: 4px 40px 4px 12px; border-radius: var(--r-ctl); background: transparent; box-shadow: none; cursor: text; }
+.cas .cas-row:not(:focus-within) { background: transparent; } /* .empty means something else elsewhere on the page */
+.cas-row:focus-within { background: var(--line-band, var(--hover)); }
+.cas .cas-f { display: block; flex: 0 1 auto; min-width: 2ch; max-width: 100%; box-sizing: border-box; margin: 0; padding: 4px 0 !important; font-size: 18px; text-align: left; background: transparent !important; color: var(--ink); }
+.cas-row.empty { padding-right: 8px; }
+.cas-hint { display: none; color: var(--muted); font-size: var(--fs-sm); pointer-events: none; }
+.cas-row.empty:only-child .cas-hint { display: block; }
+.cas .cas-f .mq-root-block { padding: 3px 1px; }
+.cas .cas-f .mq-hasCursor:empty, .cas .cas-f .mq-empty { background: color-mix(in srgb, var(--accent-fill) 12%, transparent); }
+.cas .cas-f .mq-root-block.mq-empty { background: transparent; }
+.cas-x { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--muted); cursor: pointer; }
+.cas-x svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.cas-row .cas-x { position: absolute; top: 8px; right: 6px; opacity: 0; }
+.cas-row:focus-within:not(.empty) .cas-x, .cas-row .cas-x:focus-visible { opacity: 1; }
+.cas-out { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-width: 0; max-width: 100%; font-size: 16.5px; }
+.cas-out:empty { display: none; }
+/* a result of the line as it is being written, or one that a change further up has made old */
+.cas-out.pale .cas-res, .cas-out.pale > img { opacity: .46; }
+.cas-out .cas-res, .cas-out > img { transition: opacity 140ms var(--ease); }
+.cas-out img { max-width: 100%; }
+.cas-note, .cas-bad { font-size: var(--fs-sm); color: var(--muted); }
+.cas-bad { color: var(--err); }
+.cas-own { height: 28px; padding: 0 10px; border: 0; border-radius: var(--r-ctl); background: var(--accent-soft); color: var(--accent-text, var(--accent)); font: inherit; font-size: var(--fs-sm); font-weight: 500; cursor: pointer; }
+/* V ~ function V( )? The function is chosen; the unit comes out only under the pointer */
+.cas-ask { position: relative; display: inline-flex; font-size: var(--fs-sm); animation: cas-ask 140ms var(--ease) both; }
+.cas-ask button { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 12px; border: 0; border-radius: var(--r-ctl); background: var(--accent-soft); color: var(--accent-text, var(--accent)); font: inherit; white-space: nowrap; cursor: pointer; }
+.cas-ask i { font-family: "Desq TeX", "Latin Modern Math", serif; font-size: 1.15em; }
+.cas-ask svg { width: 14px; height: 14px; margin-right: 2px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.cas-ask [data-ask="unit"] { position: absolute; left: calc(100% + 4px); background: color-mix(in srgb, var(--unit) 10%, transparent); color: var(--unit); opacity: 0; visibility: hidden; transform: translateX(-8px); transition: opacity 140ms var(--ease), transform 140ms var(--ease), visibility 140ms; }
+.cas-ask [data-ask="unit"]::before { content: ""; position: absolute; inset: 0 100% 0 -6px; } /* the pointer crosses the gap */
+.cas-ask.unit [data-ask="unit"] { opacity: 1; visibility: visible; transform: none; background: var(--unit); color: var(--panel, #fff); }
+.cas-ask.unit [data-ask="fn"] { background: transparent; color: var(--muted); }
+@keyframes cas-ask { from { opacity: 0; transform: translateX(-4px); } }
+@media (hover: hover) { .cas-ask:hover [data-ask="unit"] { opacity: 1; visibility: visible; transform: none; } }
+@media (hover: none) { .cas-ask { gap: 4px; } .cas-ask [data-ask="unit"] { position: relative; left: 0; opacity: 1; visibility: visible; transform: none; } }
+.cas-row.busy .cas-f { animation: cas-busy 1.1s ease-in-out infinite; }
+@keyframes cas-busy { 50% { opacity: 0.5; } }
+
+.cas-ops { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 4px 0 4px auto; }
+.cas-ops span { margin-right: 4px; font-size: var(--fs-sm); color: var(--muted); }
+.cas-ops button, .cas-keys button { height: 28px; padding: 0 10px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.cas-ops button[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-text, var(--accent)); }
+.cas-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 4px 6px; }
+.cas-keys { container-type: inline-size; display: grid; grid-template: 1fr / minmax(0, 1fr); padding: 6px 4px 0; transition: grid-template-rows 200ms var(--ease), opacity 160ms var(--ease), visibility 200ms; }
+.cas-keys.folded { grid-template-rows: 0fr; opacity: 0; visibility: hidden; }
+.cas-keys.folded .cas-pad { overflow: hidden; }
+.cas-fold { display: inline-flex; align-items: center; gap: 4px; }
+.cas .cas-fold svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; transition: transform 200ms var(--ease); }
+.cas-fold[aria-expanded='false'] svg { transform: rotate(-90deg); }
+.cas-pad { min-height: 0; display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 2px; }
+.cas-pad.many { grid-template-columns: repeat(11, minmax(0, 1fr)); }
+.cas-keys button { display: grid; grid-template-rows: 24px 16px; align-content: center; justify-items: center; height: 50px; padding: 0 2px; }
+.cas-keys button span { display: grid; grid-auto-flow: column; align-items: center; color: var(--ink); font-family: var(--mth, serif); font-size: 17px; line-height: 1; }
+.cas-keys button b { overflow: hidden; max-width: 100%; font-size: 11.5px; font-weight: 400; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
+@container (max-width: 660px) { .cas-pad.many { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
+.cas-keys button sup { font-size: 0.7em; line-height: 0; }
+.cas-box { display: inline-block; width: 9px; height: 9px; margin: 0 1px; border: 1px dashed currentColor; border-radius: 2px; vertical-align: -1px; opacity: 0.75; }
+.cas .cas-keys button svg.wide { width: 21px; }
+.cas-box-line { stroke-width: 1; stroke-dasharray: 2 1.4; opacity: 0.75; }
+/* a matrix in a line: brackets as tall as its rows, whatever they hold */
+:is(.cas, .gr-mf) .mq-matrix { display: inline-flex; align-items: stretch; margin: 2px 0.12em; vertical-align: middle; }
+:is(.cas, .gr-mf) .mq-matrix > .mq-paren { flex: none; align-self: stretch; width: 0.42em; margin: 0; padding: 0; background: currentColor; font-size: 1em; color: inherit; text-indent: -99em; overflow: hidden; transform: none !important; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 40' preserveAspectRatio='none'%3E%3Cpath d='M7.5.5C-.5 12-.5 28 7.5 39.5' fill='none' stroke='%23000' stroke-width='1.5' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 40' preserveAspectRatio='none'%3E%3Cpath d='M7.5.5C-.5 12-.5 28 7.5 39.5' fill='none' stroke='%23000' stroke-width='1.5' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat; }
+:is(.cas, .gr-mf) .mq-matrix > .mq-paren:last-child { scale: -1 1; }
+:is(.cas, .gr-mf) .mq-matrix-cases > .mq-paren { width: 0.62em; -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 40' preserveAspectRatio='none'%3E%3Cpath d='M11 .8C5 .8 7 6 7 12S5.500 19 1.500 20C5.500 21 7 22 7 28S5 39.200 11 39.200' fill='none' stroke='%23000' stroke-width='1.5' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 40' preserveAspectRatio='none'%3E%3Cpath d='M11 .8C5 .8 7 6 7 12S5.500 19 1.500 20C5.500 21 7 22 7 28S5 39.200 11 39.200' fill='none' stroke='%23000' stroke-width='1.5' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E"); }
+:is(.cas, .gr-mf) .mq-matrix table { width: auto; margin: 0; border: 0; border-collapse: separate; border-spacing: 0.5em 0.16em; }
+:is(.cas, .gr-mf) .mq-matrix td { min-width: 0.9em; padding: 0; border: 0; text-align: center; vertical-align: baseline; }
+:is(.cas, .gr-mf) .mq-matrix-cases td { min-width: 1.6em; text-align: left; }
+:is(.cas, .gr-mf) .mq-matrix-cases table { border-spacing: 0.7em 0.2em; margin-left: -0.35em; }
+:is(.cas, .gr-mf) .mq-matrix td.mq-empty { border-radius: var(--r-xs); background: var(--hover, color-mix(in srgb, currentColor 9%, transparent)); }
+:is(.cas, .gr-mf) .mq-matrix td.mq-empty::before { content: '\200b'; }
+/* a press copies the result */
+.cas-res { position: relative; display: inline-flex; max-width: 100%; margin: -3px -6px; padding: 3px 6px; border: 0; border-radius: var(--r-ctl); background: transparent; color: inherit; font: inherit; cursor: copy; }
+.cas-res.copied { background: var(--accent-soft); }
+.cas-end { display: flex; align-items: center; gap: 4px; }
+.cas-say { margin: 0; padding: 8px 12px 4px; font-size: var(--fs-sm); color: var(--muted); }
+.cas-say:empty { display: none; }
+.cas-say.bad { color: var(--err); }
+.cas button:focus-visible { outline: none; box-shadow: var(--ring); }
+@media (hover: hover) {
+  .cas-row:hover:not(.empty) .cas-x { opacity: 1; }
+  .cas-res:not(.copied):hover, .cas-x:hover, .cas-ops button:hover, .cas-keys button:hover { background: var(--hover); color: var(--ink); }
+}
+@media (hover: none) {
+  .cas-row:not(.empty) .cas-x { opacity: 1; }
+  .cas-ops button { height: 36px; }
+}
+/* ---- the tabs and the spreadsheet (public/sheetui.js) */
+.cas-tabs { display: flex; gap: 2px; }
+.cas-tabs button { height: 30px; padding: 0 12px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-weight: 500; cursor: pointer; }
+.cas-tabs button[aria-selected='true'] { background: var(--accent-soft); color: var(--accent-text, var(--accent)); }
+.cas [hidden] { display: none !important; }
+.cs-scroll { --cs-line: color-mix(in srgb, var(--ink) 9%, transparent); }
+.cas-sheet { padding: 0 4px; }
+.cs-from:empty { display: none; }
+.cs-from:not(:empty) { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 0 8px; }
+.cs-what { color: var(--muted); font-weight: 400; }
+.cs-scroll { position: relative; max-height: min(340px, 46vh); overflow: auto; overscroll-behavior: contain; border-radius: var(--r-ctl); background: var(--panel-2, var(--hover)); outline: none; scrollbar-width: thin; }
+.cs-grid { border-collapse: separate; border-spacing: 0; margin: 0; font-size: var(--fs-md); font-variant-numeric: tabular-nums; user-select: none; }
+.cs-grid :is(th, td) { box-sizing: border-box; height: 28px; border: 0; border-right: 1px solid var(--cs-line); border-bottom: 1px solid var(--cs-line); }
+.cs-grid td { min-width: var(--cs-w, 104px); max-width: 200px; padding: 0 8px; overflow: hidden; background: var(--panel); color: var(--ink); text-align: right; text-overflow: ellipsis; white-space: nowrap; cursor: cell; }
+.cs-grid td.words { text-align: left; }
+.cs-grid td.bad { color: var(--err); text-align: center; }
+.cs-grid td:is(.on, .pull) { background: var(--accent-soft); }
+.cs-grid tr.out td { color: var(--muted); text-decoration: line-through; }
+.cs-grid th { position: sticky; z-index: 2; padding: 0; background: var(--panel-2, var(--panel)); color: var(--muted); font-size: var(--fs-xs); font-weight: 500; }
+.cs-grid thead th { top: 0; }
+.cs-grid thead th:first-child { left: 0; z-index: 3; }
+.cs-grid tbody th { left: 0; width: 34px; min-width: 34px; text-align: center; cursor: pointer; }
+.cs-grid thead th > span { display: block; padding-top: 3px; line-height: 13px; cursor: pointer; }
+.cs-scroll .cs-name { display: block; box-sizing: border-box; width: 100%; height: 26px; margin: 0; padding: 0 6px; border: 0; background: transparent; color: var(--ink); font: 500 var(--fs-sm) / 1 inherit; font-family: inherit; text-align: center; outline: none; }
+/* the name as maths lies over its field, which is written in as it is */
+.cs-face { position: absolute; left: 0; right: 0; bottom: 0; height: 26px; padding: 0 4px; overflow: hidden; color: var(--ink); font-size: var(--fs-sm); font-style: normal; font-weight: 500; line-height: 26px; text-align: center; white-space: nowrap; pointer-events: none; }
+.cs-name:focus + .cs-face, .dq-plain-names .cs-face { display: none; }
+.cs-scroll .cs-name:not(:focus, :placeholder-shown) { color: transparent; }
+.dq-plain-names .cs-scroll .cs-name:not(:focus, :placeholder-shown) { color: var(--ink); }
+.nm-u { color: var(--muted); font-size: 0.92em; }
+.nm-txt, .dq-plain-names .nm-tex { display: none; }
+.dq-plain-names .nm-txt { display: inline; }
+/* a list with drawn choices */
+.cs-drawn, .cs-drawn::picker(select) { appearance: base-select; }
+.cs-axes .cs-drawn { display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box; min-width: 0; }
+.cs-drawn > button { all: unset; }
+.cs-drawn::picker-icon { content: ''; width: 6px; height: 6px; margin: -4px 2px 0 2px; border: solid currentColor; border-width: 0 1.500px 1.500px 0; transform: rotate(45deg); }
+.cs-drawn::picker(select) { margin: 4px 0; padding: 4px; border: 0; border-radius: var(--r-ctl); background: var(--panel); color: var(--ink); box-shadow: 0 8px 28px var(--shadow); }
+.cs-drawn option { min-height: 32px; padding: 0 12px 0 8px; border-radius: var(--r-ctl); outline: none; }
+.cs-drawn option:checked { background: var(--accent-soft); }
+.cs-drawn option:focus-visible { background: var(--accent-soft); }
+.cs-drawn option::checkmark { font-size: 0.8em; }
+@media (hover: hover) { .cs-drawn option:hover { background: var(--hover); } }
+.cs-scroll .cs-name::placeholder { color: var(--muted); font-weight: 400; opacity: 0.7; }
+.cs-scroll .cs-name:focus { background: var(--accent-soft); }
+.cs-scroll .cs-in { position: absolute; z-index: 1; top: 0; left: 0; box-sizing: border-box; margin: 0; padding: 0 8px; border: 0; border-radius: 0; background: transparent; box-shadow: inset 0 0 0 2px var(--accent-fill); color: transparent; caret-color: transparent; font: inherit; font-size: var(--fs-md); text-align: right; outline: none; cursor: cell; }
+.cs-scroll .cs-in.editing { background: var(--panel); color: var(--ink); caret-color: auto; text-align: left; cursor: text; }
+.cs-pull { position: absolute; z-index: 1; top: 0; left: 0; width: 9px; height: 9px; background: var(--accent-fill); cursor: crosshair; touch-action: none; }
+.cs-pull::after { content: ''; position: absolute; inset: -8px; }
+.cs-data:not(:empty) { display: grid; gap: 8px; padding: 12px 0 4px; }
+.cs-data > :empty { display: none; }
+.cs-axes, .cs-set, .cs-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+:is(.cs-axes, .cs-set) label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--fs-sm); }
+.cs-axes select { height: 30px; padding: 0 8px; border: 0; border-radius: var(--r-ctl); background: var(--panel-2, var(--hover)); color: var(--ink); font: inherit; font-size: var(--fs-sm); }
+.cs-paper { overflow: hidden; border-radius: var(--r-ctl); background: #fff; }
+.cs-paper svg { display: block; width: 100%; max-width: 560px; height: auto; margin: 0 auto; }
+.cs-paper.fit [data-pt] { cursor: pointer; }
+.cs-paper [data-pt].out { fill: #fff; stroke: #8a94a3; stroke-width: 1.4; }
+.cs-eq { padding: 2px 4px; font-size: 16.5px; }
+.cs-eq img { max-width: 100%; }
+.cs-acts { gap: 6px; }
+/* what can be changed in the picture */
+.cs-set { gap: 6px 10px; }
+.cs-set i, .cs-chance i, .cs-nums i { font-style: normal; }
+.cas :is(.cs-set, .cs-chance) input[type='text'] { box-sizing: border-box; width: 76px; height: 30px; margin: 0; padding: 0 8px; border: 0; border-radius: var(--r-ctl); background: var(--panel-2, var(--hover)); color: var(--ink); font: inherit; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; text-align: center; outline: none; }
+.cas :is(.cs-set, .cs-chance) input[type='text']:focus { box-shadow: inset 0 0 0 2px var(--accent-fill); }
+.cas :is(.cs-set, .cs-chance) input[aria-invalid] { color: var(--err); }
+.cs-slide input { width: 120px; margin: 0; accent-color: var(--accent-fill); }
+.cs-slide + label { margin-left: -4px; }
+.cs-tog { height: 30px; padding: 0 10px; border: 0; border-radius: var(--r-ctl); background: var(--panel-2, var(--hover)); color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.cs-tog[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-text, var(--accent)); }
+.cs-kinds { display: inline-flex; gap: 2px; }
+.cs-kinds .cs-tog { width: 36px; padding: 0; }
+.cs-kinds svg { display: block; width: 20px; height: 20px; margin: auto; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; }
+.cs-kinds .in { fill: currentColor; fill-opacity: 0.5; stroke: none; }
+.cs-chance { display: grid; gap: 8px; }
+.cs-chance p { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; color: var(--ink); font-size: 16px; }
+.cas .cs-chance input[type='text'] { width: 82px; height: 32px; font-size: 15px; }
+.cas .cs-chance input[data-set='share'] { width: 96px; font-weight: 600; }
+.cs-why { margin: 0; padding: 26px 16px; color: #5b6472; font-size: var(--fs-sm); text-align: center; }
+.cs-edge { cursor: ew-resize; touch-action: none; }
+.cs-edge :first-child { fill: transparent; }
+.cs-edge :last-child { fill: #fff; stroke: #2563c9; stroke-width: 2; }
+.cs-paper.pulling { cursor: ew-resize; user-select: none; }
+.cs-nums > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 2px; }
+.cs-nums > div > * { display: grid; gap: 1px; min-width: 0; margin: 0; padding: 5px 8px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--ink); font: inherit; text-align: left; }
+.cs-nums span { color: var(--muted); font-size: var(--fs-xs); }
+.cs-nums b { overflow: hidden; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+.cs-nums button { cursor: pointer; }
+.cs-more { height: 30px; padding: 0 8px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); }
+/* a column's name, unit and digits */
+.cs-col { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 290px; box-sizing: border-box; padding: 12px 14px 14px; border-radius: var(--r-card); background: var(--fig-paper); box-shadow: var(--fig-sh); font-size: var(--fs-sm); }
+.cs-col > :is(p, .wide, fieldset) { grid-column: 1 / -1; }
+.cs-col p { display: flex; align-items: center; justify-content: space-between; margin: 0; font-size: 15px; }
+.cs-col label { display: grid; gap: 3px; min-width: 0; color: var(--muted); }
+.cs-col fieldset { display: flex; flex-wrap: wrap; align-items: end; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.cs-col fieldset :is(label, > input) { flex: 1; min-width: 0; }
+.cs-col legend { margin-bottom: 4px; padding: 0; color: var(--ink); font-weight: 500; }
+.cas .cs-col :is(input, select) { box-sizing: border-box; width: 100%; height: 32px; margin: 0; padding: 0 8px; border: 0; border-radius: var(--r-ctl); background: var(--fig-field); color: var(--ink); font: inherit; font-size: 14px; outline: none; }
+.cas .cs-col :is(input, select):focus { box-shadow: inset 0 0 0 2px var(--accent-fill); }
+.cs-shut { width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--muted); cursor: pointer; }
+.cs-shut svg { display: block; width: 14px; margin: auto; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+@media (hover: none) { .cas .cs-col :is(input, select) { height: 38px; font-size: 16px; } }
+/* only in the full screen (calcfull.css) */
+.cs-line, .cs-tools { display: none !important; }
+.cs-data.none .cs-none { display: none; }
+/* a list with heads of its own and a fixed number of columns, as the points of a graph */
+.cs-grid thead th b { display: block; padding: 5px 6px; color: var(--ink); font-size: var(--fs-sm); font-weight: 500; }
+.cs-scroll.no-A .cs-grid [data-c='0'], .cs-scroll.no-B .cs-grid [data-c='1'], .cs-scroll.no-C .cs-grid [data-c='2'] { display: none; }
+/* with room, the graph stands beside the table */
+.cas { container: cas / inline-size; }
+@container cas (min-width: 640px) {
+  .cas .cas-sheet.has-data { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); align-items: start; gap: 0 16px; }
+  .cs-from:not(:empty) { grid-column: 1 / -1; }
+  .cas .cas-sheet.has-data .cs-scroll { max-height: 392px; }
+  .cas .cas-sheet.has-data .cs-grid { --cs-w: 88px; }
+  .cs-data:not(:empty) { padding: 0; }
+}
+@media (hover: hover) {
+  .cas-tabs button:hover, .cs-more:hover { color: var(--ink); }
+  .cs-nums button:hover, .cs-tog:not([aria-pressed='true']):hover { background: var(--hover); }
+}
+@media (hover: none) { .cs-grid td, .cs-grid tbody th { height: 36px; } .cs-scroll .cs-in { font-size: 16px; } .cs-axes select, .cas-tabs button, .cs-tog { height: 36px; } .cas :is(.cs-set, .cs-chance) input[type='text'] { height: 36px; font-size: 16px; } }
+@media (max-width: 700px) {
+  .cas-keys { grid-template-columns: max-content; overflow-x: auto; scrollbar-width: none; }
+  .cas-keys .cas-pad { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 72px; }
+  .cas-top { flex-wrap: wrap; margin: 0 0 6px; gap: 2px; }
+  .cas-end { margin-left: auto; }
+  .cas-top button { padding-inline: 8px; }
+}
+@media (prefers-reduced-motion: reduce) { .cas, .cas.closing, .cas-ask, .cas-row.busy .cas-f { animation: none; } .cas-ask button, .cas-keys, .cas .cas-fold svg { transition: none; } }
+
+/* The result of a formula that is being written (public/live.js): faint behind it, or under its line when something
+   follows on the line. It lies over the text and takes no room. */
+.dq-live { position: absolute; z-index: 5; top: 0; left: 0; display: flex; align-items: center; gap: 4px 10px; width: max-content; max-width: min(100%, 640px); font-size: var(--fs-md); color: var(--muted); opacity: 0; pointer-events: none; }
+.dq-live.on { opacity: 1; pointer-events: auto; animation: dq-live-in 140ms var(--ease); }
+@keyframes dq-live-in { from { opacity: 0; } }
+.dq-live.under { flex-wrap: wrap; padding: 4px 10px 4px 4px; border-radius: var(--r-ctl); background: var(--panel); box-shadow: var(--sh-pop); }
+.dq-live button { white-space: nowrap; display: inline-flex; align-items: center; gap: 8px; min-height: 28px; padding: 2px 6px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.dq-live-tex { max-width: min(56vw, 420px); font-size: 17px; opacity: 0.55; }
+.dq-live.under .dq-live-tex { opacity: 0.9; }
+/* numbers alone: the line simply goes on, so there is no key to press */
+.dq-live.sum .dq-live-tex { opacity: 0.85; }
+.dq-live.sum :is(.dq-live-key, .dq-live-tap) { display: none; }
+.dq-live kbd { padding: 1px 6px; border: 0; border-radius: var(--r-xs); background: var(--hover); color: var(--muted); font: 600 11px/1.5 inherit; font-family: inherit; }
+.dq-live-tap { display: none; }
+.dq-live-with { display: inline-flex; padding-left: 6px; align-items: center; gap: 8px; min-width: 0; font-size: var(--fs-sm); overflow: hidden; }
+.dq-live-note { padding: 2px 6px; font-size: var(--fs-sm); color: var(--warn-text, var(--muted)); }
+.dq-live-from { max-width: 180px; font-size: 13.5px; opacity: 0.6; }
+@media (hover: hover) {
+  .dq-live button:hover { background: var(--hover); color: var(--ink); }
+  .dq-live button:hover .dq-live-tex { opacity: 0.9; }
+}
+@media (hover: none) and (pointer: coarse) {
+  .dq-live kbd { display: none; }
+  .dq-live button { min-height: 36px; }
+  .dq-live-tap { display: inline; color: var(--accent-text, var(--accent)); }
+}
+@media (prefers-reduced-motion: reduce) { .dq-live.on { animation: none; } }
+
+/* at the right edge, with the steps beside it (Tab twice, public/display.js). While it is open it has the whole width. */
+.dq-side img[src*="/math.svg"][src*="&calc="], .editor-host [contenteditable] .dq-side img[src*="/math.svg"][src*="&calc="] { margin: 0; max-width: calc(100% - 32px); }
+.dq-side.dq-side.dq-side:has(img.cas-open) { float: none; max-width: none; margin: 0; }
+.cas :is(.cas-ops, .cas-keys) button svg { width: 15px; height: 15px; margin: 0; vertical-align: -3px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.math-editor-equation-field .mq-binary-operator.dq-set { padding-left: 0; margin-left: -0.02em; }
